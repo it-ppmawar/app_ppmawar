@@ -11,7 +11,13 @@ self.addEventListener('push', (event) => {
     return;
   }
 
-  const data = event.data?.json() ?? {};
+  let data = {};
+  try {
+    data = event.data?.json() ?? {};
+  } catch {
+    data = { body: event.data?.text?.() || 'Ada pemberitahuan baru.' };
+  }
+
   const title = data.title || 'Pemberitahuan PPMA';
 
   // Mendukung data sebagai object (baru) atau string URL (lama)
@@ -20,32 +26,71 @@ self.addEventListener('push', (event) => {
     : { url: data.url || data.data || '/dashboard', type: 'general' };
 
   const actions = data.actions || [];
+  const isPanggilan = notifData.type === 'panggilan_santri';
 
   const options = {
     body: data.body || 'Ada pembaruan absensi.',
-    icon: '/logo.png',
-    badge: '/logo.png',
-    vibrate: data.vibrate || [200, 100, 200, 100, 200, 100, 200],
+    icon: data.icon || (isPanggilan ? '/icon-512-v2.png' : '/logo.png'),
+    badge: data.badge || (isPanggilan ? '/icon-192-v2.png' : '/logo.png'),
+    vibrate: data.vibrate || (isPanggilan
+      ? [600, 200, 600, 200, 600, 350, 600, 200, 600, 200, 800]
+      : [200, 100, 200, 100, 200, 100, 200]),
     data: notifData,
     requireInteraction: data.requireInteraction !== false,
-    tag: data.tag || notifData.type || 'general',
-    renotify: data.renotify || false,
+    tag: data.tag || notifData.tag || notifData.type || 'general',
+    renotify: Boolean(data.renotify || isPanggilan),
+    silent: false,
     actions: actions,
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, options),
+      // Jika halaman TOA sedang terbuka/background di memory, beri tahu agar langsung cek antrian
+      isPanggilan
+        ? clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+            clientList.forEach((client) => {
+              try {
+                const cUrl = new URL(client.url);
+                if (cUrl.pathname.startsWith('/dashboard/panggilan/toa')) {
+                  client.postMessage({
+                    type: 'NEW_PANGGILAN_PUSH',
+                    callId: notifData.callId,
+                    payload: notifData,
+                  });
+                }
+              } catch (_) {}
+            });
+          })
+        : Promise.resolve(),
+    ])
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
+  const notifData = event.notification.data || {};
+  const action = event.action;
+
+  // Aksi cepat dari notifikasi panggilan: tandai selesai tanpa perlu buka halaman
+  if (action === 'mark_done' && notifData && notifData.callId) {
+    event.notification.close();
+    event.waitUntil(
+      fetch(`/api/panggilan/${encodeURIComponent(notifData.callId)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'selesai' }),
+      }).catch(() => {})
+    );
+    return;
+  }
+
   // Untuk aksi input absen: JANGAN tutup notifikasi dulu.
   // Notifikasi akan ditutup secara manual oleh halaman setelah absen berhasil disubmit,
   // atau secara otomatis saat jadwal sudah lewat / tidak aktif.
-  if (event.action !== 'open_absen') {
+  if (action !== 'open_absen') {
     event.notification.close();
   }
-
-  const notifData = event.notification.data || {};
-  const action = event.action;
 
   // Tentukan URL tujuan berdasarkan action yang diklik
   let targetUrl = '/dashboard';
@@ -54,9 +99,10 @@ self.addEventListener('notificationclick', (event) => {
     // Backward compat: data lama berupa string URL
     targetUrl = notifData;
   } else {
-    // Data baru berupa object
     if (action === 'open_absen' && notifData.quickUrl) {
       targetUrl = notifData.quickUrl;
+    } else if (action === 'open_toa' && (notifData.toaUrl || notifData.url)) {
+      targetUrl = notifData.toaUrl || notifData.url;
     } else if (action === 'open_rekap' && notifData.rekapUrl) {
       targetUrl = notifData.rekapUrl;
     } else if (action === 'open_nilai' && notifData.nilaiUrl) {
@@ -73,21 +119,42 @@ self.addEventListener('notificationclick', (event) => {
     targetUrl = '/' + targetUrl;
   }
 
+  const isPanggilanClick = notifData && notifData.type === 'panggilan_santri';
+
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      // Khusus notifikasi panggilan: jika sudah ada tab TOA, fokuskan langsung TANPA reload agar AudioContext tidak ter-reset
+      if (isPanggilanClick) {
+        for (const client of clientList) {
+          try {
+            const clientUrl = new URL(client.url);
+            if (clientUrl.pathname.startsWith('/dashboard/panggilan/toa')) {
+              return client.focus().then((focused) => {
+                (focused || client).postMessage({
+                  type: 'OPEN_AND_PLAY_CALL',
+                  callId: notifData.callId,
+                  payload: notifData,
+                });
+              });
+            }
+          } catch (_) {}
+        }
+      }
+
       // Coba fokus window yang sudah ada dan navigasi ke URL tujuan
       for (const client of clientList) {
         const clientUrl = new URL(client.url);
-        const targetPath = targetUrl.startsWith('http')
-          ? new URL(targetUrl).pathname
-          : targetUrl.split('?')[0];
 
-        if (clientUrl.pathname.startsWith('/dashboard') || clientUrl.pathname.startsWith('/absen') || clientUrl.pathname.startsWith('/rekap') || clientUrl.pathname.startsWith('/rekapitulasi')) {
+        if (
+          clientUrl.pathname.startsWith('/dashboard') ||
+          clientUrl.pathname.startsWith('/absen') ||
+          clientUrl.pathname.startsWith('/rekap') ||
+          clientUrl.pathname.startsWith('/rekapitulasi')
+        ) {
           if ('navigate' in client) {
-            return client.navigate(targetUrl).then(c => c && c.focus());
+            return client.navigate(targetUrl).then((c) => c && c.focus());
           }
           return client.focus().then(() => {
-            // Kirim pesan ke client untuk navigasi jika navigate tidak tersedia
             client.postMessage({ type: 'NAVIGATE', url: targetUrl });
           });
         }
@@ -103,8 +170,8 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'DISMISS_NOTIFICATION') {
     const tag = event.data.tag;
     if (tag) {
-      self.registration.getNotifications({ tag }).then(notifications => {
-        notifications.forEach(n => n.close());
+      self.registration.getNotifications({ tag }).then((notifications) => {
+        notifications.forEach((n) => n.close());
       });
     }
   }

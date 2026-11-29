@@ -8,7 +8,13 @@ import {
   Volume2, Wifi, WifiOff, CheckCircle2, Megaphone, Settings,
   VolumeX, Play, Mic2, Layers, RefreshCw, AlertCircle, Radio,
   ChevronUp, ChevronDown, X, Sparkles, ArrowLeft, Zap, Home,
+  Bell, BellRing, Lock, Unlock, Smartphone,
 } from 'lucide-react';
+import {
+  checkPushNotificationStatus,
+  enablePushNotificationWithPrompt,
+  syncPushSubscriptionToServer,
+} from '@/lib/push/syncPushSubscription';
 
 interface Panggilan {
   id: number;
@@ -27,6 +33,8 @@ interface Panggilan {
 }
 
 const LS_VOICE_KEY = 'toa_voice_preset';
+const LS_WAKE_LOCK_KEY = 'toa_keep_awake';
+const LS_CHIME_KEY = 'toa_ring_chime';
 
 // ─── AudioContext Singleton ──────────────────────────────────────────────────
 function getAudioContext(): AudioContext | null {
@@ -42,6 +50,42 @@ function getAudioContext(): AudioContext | null {
     ctx.resume().catch(() => {});
   }
   return ctx || null;
+}
+
+// ─── Nada Bel / Chime Peringatan Panggilan ────────────────────────────────────
+async function playAttentionChime(volume: number = 1.0): Promise<void> {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    if (ctx.state !== 'running') return;
+
+    // 3 nada bel merdu (D5 - F#5 - A5) seperti pengumuman masjid/pesantren
+    const notes = [587.33, 739.99, 880.0];
+    const startTime = ctx.currentTime + 0.04;
+    const gainLevel = Math.min(Math.max(volume * 0.35, 0.05), 0.45);
+
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t0 = startTime + idx * 0.22;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(gainLevel, t0 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.48);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.5);
+    });
+
+    await new Promise((r) => setTimeout(r, 950));
+  } catch (_) {}
 }
 
 // ─── Universal Male Voice TTS Player ──────────────────────────────────────────
@@ -182,6 +226,11 @@ class AudioQueue {
 
     const vol  = p.volume ?? ((window as any).__toa_volume ?? 1.0);
     const rate = p.rate   ?? ((window as any).__toa_rate   ?? 0.88);
+    const useChime = (window as any).__toa_chime !== false;
+
+    if (useChime && vol > 0) {
+      await playAttentionChime(vol);
+    }
 
     for (let i = 0; i < repeat; i++) {
       await playTTS(p.teks_panggilan, reqBahasa, reqJenis, vol, rate);
@@ -206,9 +255,32 @@ function TOAContent() {
   const router       = useRouter();
   const searchParams = useSearchParams();
   const asramaParam  = searchParams.get('asrama') || '';
+  const callIdParam  = searchParams.get('call_id') || '';
+  const autoplayParam = searchParams.get('autoplay') === '1';
 
   const [asrama, setAsrama] = useState(asramaParam);
   const [lockedAsrama, setLockedAsrama] = useState<string | null>(null);
+
+  // ── Push Notification & Wake Lock State (Agar panggilan diterima walau HP tidur) ──
+  const [pushStatus, setPushStatus] = useState<{
+    supported: boolean;
+    permission: NotificationPermission | 'unsupported';
+    subscribed: boolean;
+    loading: boolean;
+    message?: string;
+  }>({ supported: true, permission: 'default', subscribed: false, loading: false });
+  const [showSleepTips, setShowSleepTips] = useState(false);
+
+  const [keepAwake, setKeepAwake] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem(LS_WAKE_LOCK_KEY) !== 'false' : true
+  );
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const wakeLockRef = useRef<any>(null);
+
+  const [ringChime, setRingChime] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem(LS_CHIME_KEY) !== 'false' : true
+  );
+  const [incomingPreview, setIncomingPreview] = useState<{ nama: string; kamar?: string; tujuan?: string } | null>(null);
 
   // ── Auth & Role Check ─────────────────────────────────────────────────────
   const [authChecked, setAuthChecked] = useState(false);
@@ -272,16 +344,83 @@ function TOAContent() {
   const heartbeatRef        = useRef<NodeJS.Timeout | null>(null);
   const mutedRef            = useRef(false);
   const sessionStartedRef   = useRef(false);
+  const asramaRef           = useRef(asrama);
 
   useEffect(() => { mutedRef.current = muted; }, [muted]);
   useEffect(() => { sessionStartedRef.current = sessionStarted; }, [sessionStarted]);
+  useEffect(() => { asramaRef.current = asrama; }, [asrama]);
 
   useEffect(() => {
     (window as any).__toa_volume = muted ? 0 : volume;
     (window as any).__toa_rate   = rate;
     (window as any).__toa_voice  = selectedVoice;
+    (window as any).__toa_chime  = ringChime;
     localStorage.setItem(LS_VOICE_KEY, selectedVoice);
-  }, [volume, rate, selectedVoice, muted]);
+    localStorage.setItem(LS_CHIME_KEY, String(ringChime));
+  }, [volume, rate, selectedVoice, muted, ringChime]);
+
+  useEffect(() => {
+    localStorage.setItem(LS_WAKE_LOCK_KEY, String(keepAwake));
+  }, [keepAwake]);
+
+  // Cek & sinkronkan Push Notification saat mount (agar tetap menerima panggilan meski HP terkunci/tertidur)
+  const refreshPushStatus = useCallback(async () => {
+    const st = await checkPushNotificationStatus();
+    if (st.permission === 'granted') {
+      const res = await syncPushSubscriptionToServer();
+      const updated = await checkPushNotificationStatus();
+      setPushStatus({
+        supported: updated.supported,
+        permission: updated.permission,
+        subscribed: updated.subscribed || res.ok,
+        loading: false,
+        message: !updated.subscribed && !res.ok && res.reason === 'missing_vapid'
+          ? 'Kunci VAPID server belum diset di .env.'
+          : undefined,
+      });
+    } else {
+      setPushStatus({
+        supported: st.supported,
+        permission: st.permission,
+        subscribed: st.subscribed,
+        loading: false,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    refreshPushStatus();
+  }, [authChecked, refreshPushStatus]);
+
+  const handleEnablePushAlarm = useCallback(async () => {
+    setPushStatus((prev) => ({ ...prev, loading: true, message: undefined }));
+    const result = await enablePushNotificationWithPrompt();
+    const st = await checkPushNotificationStatus();
+    setPushStatus({
+      supported: st.supported,
+      permission: result.permission,
+      subscribed: result.ok || st.subscribed,
+      loading: false,
+      message: result.ok
+        ? 'Notifikasi alarm layar mati aktif! Perangkat akan berdering/bergetar saat ada panggilan.'
+        : result.reason,
+    });
+    if (result.ok && 'serviceWorker' in navigator) {
+      try {
+        navigator.vibrate?.([300, 120, 300]);
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification('🔔 Alarm Panggilan TOA Aktif', {
+          body: 'Perangkat siap menerima notifikasi panggilan santri meski layar terkunci atau tertidur.',
+          icon: '/icon-512-v2.png',
+          badge: '/icon-192-v2.png',
+          vibrate: [300, 120, 300],
+          tag: 'toa_alarm_test',
+          renotify: true,
+        } as any);
+      } catch (_) {}
+    }
+  }, []);
 
   // Fetch format list untuk tes audio bergilir
   useEffect(() => {
@@ -319,7 +458,19 @@ function TOAContent() {
 
   useEffect(() => {
     audioQueueRef.current = new AudioQueue({
-      onStart: (p) => setCurrentPanggilan(p),
+      onStart: (p) => {
+        setCurrentPanggilan(p);
+        setIncomingPreview(null);
+        // Tutup notifikasi laci jika ada untuk panggilan ini agar tidak menumpuk
+        try {
+          if (p.id !== -1 && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
+            navigator.serviceWorker.controller.postMessage({
+              type: 'DISMISS_NOTIFICATION',
+              tag: `panggilan_santri_${p.id}`,
+            });
+          }
+        } catch (_) {}
+      },
       onEnd:   (p) => {
         setCurrentPanggilan(null);
         setTotalToday(prev => prev + 1);
@@ -342,7 +493,7 @@ function TOAContent() {
       fetch('/api/panggilan/devices', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_id: deviceIdRef.current, nama_asrama: asramaParam || null }),
+        body: JSON.stringify({ device_id: deviceIdRef.current, nama_asrama: asramaRef.current || asramaParam || null }),
       }).catch(() => {});
     };
     sendHeartbeat();
@@ -402,7 +553,63 @@ function TOAContent() {
       sseRef.current?.close();
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
     };
-  }, [sessionStarted, authChecked, asrama]);
+  }, [sessionStarted, authChecked, asrama, connectSSE]);
+
+  // ── Screen Wake Lock & Auto-Reconnect saat layar HP menyala kembali ──────────
+  useEffect(() => {
+    if (!sessionStarted || !keepAwake) {
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+      setWakeLockActive(false);
+      return;
+    }
+
+    let cancelled = false;
+    const requestWakeLock = async () => {
+      try {
+        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+          const lock = await (navigator as any).wakeLock.request('screen');
+          if (cancelled) {
+            lock.release().catch(() => {});
+            return;
+          }
+          wakeLockRef.current = lock;
+          setWakeLockActive(true);
+          lock.addEventListener('release', () => {
+            if (!cancelled) setWakeLockActive(false);
+          });
+        }
+      } catch (_) {
+        setWakeLockActive(false);
+      }
+    };
+
+    requestWakeLock();
+
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === 'visible') {
+        requestWakeLock();
+        retryCountRef.current = 0;
+        connectSSE();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+    window.addEventListener('online', handleVisibilityOrOnline);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      window.removeEventListener('online', handleVisibilityOrOnline);
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+      setWakeLockActive(false);
+    };
+  }, [sessionStarted, keepAwake, connectSSE]);
 
   const handleStartSession = useCallback(() => {
     const ctx = getAudioContext();
@@ -423,6 +630,7 @@ function TOAContent() {
 
     setSessionStarted(true);
     sessionStartedRef.current = true;
+    setIncomingPreview(null);
 
     setTimeout(() => {
       const pending = [...pendingQueueRef.current];
@@ -431,6 +639,87 @@ function TOAContent() {
       pending.forEach(p => audioQueueRef.current?.push(p));
     }, 400);
   }, []);
+
+  // ── Cek preview panggilan menunggu & dengarkan event Push dari Service Worker ──
+  useEffect(() => {
+    if (!authChecked) return;
+
+    const loadPendingPreview = async () => {
+      if (sessionStartedRef.current) return;
+      try {
+        const qUrl = `/api/panggilan?status=pending${asrama ? `&asrama=${encodeURIComponent(asrama)}` : ''}`;
+        const res = await fetch(qUrl, { cache: 'no-store' });
+        const d = await res.json();
+        if (d.success && Array.isArray(d.data)) {
+          setPendingCount((prev) => Math.max(prev, d.data.length));
+          const target = callIdParam
+            ? d.data.find((item: any) => String(item.id) === String(callIdParam)) || d.data[0]
+            : d.data[0];
+          if (target) {
+            setIncomingPreview({
+              nama: target.santri_nama,
+              kamar: target.nama_kamar || undefined,
+              tujuan: target.tujuan || undefined,
+            });
+          }
+        }
+      } catch (_) {}
+    };
+
+    loadPendingPreview();
+
+    // Jika dibuka dari klik notifikasi (?autoplay=1), coba aktifkan sesi otomatis bila AudioContext diizinkan browser
+    if (autoplayParam && !sessionStartedRef.current) {
+      const ctx = getAudioContext();
+      if (ctx) {
+        ctx.resume().then(() => {
+          if (ctx.state === 'running' && !sessionStartedRef.current) {
+            handleStartSession();
+          }
+        }).catch(() => {});
+      }
+    }
+
+    const handleSwMessage = (event: MessageEvent) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'NEW_PANGGILAN_PUSH' || msg.type === 'OPEN_AND_PLAY_CALL') {
+        if (msg.payload?.santriNama) {
+          setIncomingPreview({
+            nama: msg.payload.santriNama,
+            kamar: msg.payload.namaKamar || undefined,
+          });
+        }
+        if (msg.type === 'OPEN_AND_PLAY_CALL' && !sessionStartedRef.current) {
+          const ctx = getAudioContext();
+          if (ctx) {
+            ctx.resume().then(() => {
+              if (ctx.state === 'running') {
+                handleStartSession();
+              } else {
+                loadPendingPreview();
+              }
+            }).catch(() => loadPendingPreview());
+          } else {
+            loadPendingPreview();
+          }
+          return;
+        }
+        if (sessionStartedRef.current) {
+          getAudioContext()?.resume().catch(() => {});
+          retryCountRef.current = 0;
+          connectSSE();
+        } else {
+          loadPendingPreview();
+        }
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+      return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    }
+  }, [authChecked, asrama, callIdParam, autoplayParam, connectSSE, handleStartSession]);
 
   const handleTest = () => {
     getAudioContext();
@@ -474,6 +763,7 @@ function TOAContent() {
 
   // ── GATE SCREEN ────────────────────────────────────────────────────────────
   if (!sessionStarted) {
+    const isPushReady = pushStatus.permission === 'granted' && pushStatus.subscribed;
     return (
       <div className="min-h-screen bg-[#0a0f1e] text-white flex flex-col select-none">
         <div className="px-5 pt-4 pb-3 border-b border-white/10 bg-white/5 text-center">
@@ -481,13 +771,28 @@ function TOAContent() {
           <p className="text-[11px] text-gray-400 mt-0.5">{asrama ? `Asrama: ${asrama}` : 'Semua Asrama'}</p>
         </div>
 
-        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-8">
+        <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-8 text-center gap-6">
           <div className="relative">
             <div className="absolute inset-0 rounded-full bg-orange-500/10 animate-ping" style={{ animationDuration: '2.5s' }} />
             <div className="relative w-28 h-28 rounded-full bg-orange-500/10 border border-orange-500/30 flex items-center justify-center">
               <Megaphone size={44} className="text-orange-400" />
             </div>
           </div>
+
+          {incomingPreview && (
+            <div className="w-full max-w-sm px-4 py-3.5 rounded-2xl bg-gradient-to-r from-orange-500/20 to-amber-500/20 border border-orange-400/50 text-left space-y-1 animate-pulse">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-orange-300 uppercase tracking-wide">
+                <BellRing size={14} className="text-orange-400 shrink-0" />
+                <span>Panggilan Masuk Menunggu</span>
+              </div>
+              <p className="text-base font-black text-white">{incomingPreview.nama}</p>
+              {(incomingPreview.kamar || incomingPreview.tujuan) && (
+                <p className="text-xs text-amber-200/90">
+                  {[incomingPreview.kamar, incomingPreview.tujuan ? `Menuju ${incomingPreview.tujuan}` : ''].filter(Boolean).join(' · ')}
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2 max-w-xs">
             <h2 className="text-2xl font-black">Siap Memulai Sesi TOA</h2>
@@ -507,8 +812,70 @@ function TOAContent() {
             className="flex items-center gap-3 px-8 py-4 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-lg rounded-2xl shadow-2xl shadow-orange-500/30 active:scale-95 transition-all"
           >
             <Zap size={22} />
-            Mulai Sesi TOA
+            {incomingPreview ? 'Putar Panggilan & Mulai TOA' : 'Mulai Sesi TOA'}
           </button>
+
+          {/* Kartu Status & Aktivasi Alarm Saat HP Tertidur / Terkunci */}
+          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-white/5 p-4 text-left space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className={`p-2 rounded-xl shrink-0 ${isPushReady ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'}`}>
+                  {isPushReady ? <BellRing size={16} /> : <Bell size={16} />}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-white">Notifikasi Saat Layar Mati</p>
+                  <p className="text-[11px] text-gray-400">
+                    {isPushReady
+                      ? 'Aktif — HP akan berdering/bergetar saat ada panggilan masuk meski tertidur.'
+                      : 'Aktifkan agar panggilan tetap masuk meski HP terkunci atau aplikasi ditutup.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {!isPushReady ? (
+              <button
+                type="button"
+                onClick={handleEnablePushAlarm}
+                disabled={pushStatus.loading}
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-60"
+              >
+                <BellRing size={14} />
+                <span>{pushStatus.loading ? 'Mengaktifkan...' : 'Aktifkan Alarm Notifikasi HP'}</span>
+              </button>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-400">
+                  <CheckCircle2 size={13} /> Siaga Layar Mati Aktif
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowSleepTips(!showSleepTips)}
+                  className="text-[11px] font-bold text-gray-400 hover:text-white underline"
+                >
+                  {showSleepTips ? 'Tutup Tips' : 'Tips Android'}
+                </button>
+              </div>
+            )}
+
+            {pushStatus.message && (
+              <p className={`text-[11px] leading-relaxed ${isPushReady ? 'text-emerald-300' : 'text-amber-300'}`}>
+                {pushStatus.message}
+              </p>
+            )}
+
+            {showSleepTips && (
+              <div className="p-3 rounded-xl bg-black/30 border border-white/10 text-[11px] text-gray-300 space-y-1.5 leading-relaxed">
+                <p className="font-bold text-orange-300 flex items-center gap-1.5">
+                  <Smartphone size={12} /> Agar seperti panggilan telepon saat HP tidur:
+                </p>
+                <ol className="list-decimal pl-4 space-y-1 text-gray-400">
+                  <li>Buka <strong>Pengaturan HP → Aplikasi → Chrome/PpMawar → Notifikasi</strong>, pilih nada dering yang lantang &amp; aktifkan pop-up layar kunci.</li>
+                  <li>Atur penggunaan baterai aplikasi ke <strong>Tidak dibatasi (Unrestricted)</strong> agar notifikasi tidak tertunda saat layar mati.</li>
+                </ol>
+              </div>
+            )}
+          </div>
 
           {/* Sembunyikan tombol Kembali jika akun petugas_panggilan */}
           {!isPetugasOnly && (
@@ -577,6 +944,36 @@ function TOAContent() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => {
+                if (pushStatus.permission === 'granted' && pushStatus.subscribed) {
+                  setShowSettings((s) => !s);
+                } else {
+                  handleEnablePushAlarm();
+                }
+              }}
+              title={pushStatus.permission === 'granted' && pushStatus.subscribed ? 'Notifikasi Alarm Layar Mati Aktif' : 'Aktifkan Notifikasi Alarm Saat HP Tidur'}
+              className={`p-2 rounded-xl transition-colors ${
+                pushStatus.permission === 'granted' && pushStatus.subscribed
+                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse'
+              }`}
+            >
+              {pushStatus.permission === 'granted' && pushStatus.subscribed ? <BellRing size={14} /> : <Bell size={14} />}
+            </button>
+            <button
+              onClick={() => setKeepAwake((v) => !v)}
+              title={keepAwake ? 'Mode Anti-Tidur Aktif (Layar tetap menyala)' : 'Mode Anti-Tidur Nonaktif (Izinkan layar redup/tidur)'}
+              className={`p-2 rounded-xl transition-colors ${
+                keepAwake && wakeLockActive
+                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                  : keepAwake
+                  ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30'
+                  : 'bg-white/10 text-gray-400 hover:bg-white/15'
+              }`}
+            >
+              {keepAwake ? <Lock size={14} /> : <Unlock size={14} />}
+            </button>
             <button onClick={() => setMuted(!muted)} title={muted ? 'Aktifkan audio' : 'Matikan audio'}
               className={`p-2 rounded-xl transition-colors ${muted ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-white/10 text-gray-300 hover:bg-white/15'}`}>
               {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
@@ -648,7 +1045,63 @@ function TOAContent() {
                 </div>
               )}
             </div>
-            <div className="sm:col-span-2">
+            <div className="space-y-2">
+              <label className="text-[11px] text-gray-400 mb-1 block font-bold uppercase tracking-wide">Mode Siaga &amp; Alarm</label>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setKeepAwake((v) => !v)}
+                  className={`w-full px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-between transition-colors ${
+                    keepAwake
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                      : 'bg-gray-800 border-gray-700 text-gray-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    {keepAwake ? <Lock size={13} /> : <Unlock size={13} />}
+                    Cegah Layar Tidur (Anti-Sleep)
+                  </span>
+                  <span>{keepAwake ? (wakeLockActive ? 'AKTIF' : 'ON') : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRingChime((v) => !v)}
+                  className={`w-full px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-between transition-colors ${
+                    ringChime
+                      ? 'bg-orange-500/15 border-orange-500/30 text-orange-300'
+                      : 'bg-gray-800 border-gray-700 text-gray-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <BellRing size={13} />
+                    Bel Dering Sebelum Pengumuman
+                  </span>
+                  <span>{ringChime ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+            </div>
+            <div className="sm:col-span-2 space-y-2">
+              <div className="px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <p className="font-bold text-gray-200 flex items-center gap-1.5">
+                    <BellRing size={13} className={pushStatus.permission === 'granted' && pushStatus.subscribed ? 'text-emerald-400' : 'text-amber-400'} />
+                    Push Alarm Saat HP Tertidur / Ditutup: {pushStatus.permission === 'granted' && pushStatus.subscribed ? 'Aktif' : 'Belum Aktif'}
+                  </p>
+                  <p className="text-[11px] text-gray-400 mt-0.5">
+                    Mengirim notifikasi getar &amp; nada dering sistem ke HP meski browser sedang ditutup atau layar terkunci.
+                  </p>
+                </div>
+                {!(pushStatus.permission === 'granted' && pushStatus.subscribed) && (
+                  <button
+                    type="button"
+                    onClick={handleEnablePushAlarm}
+                    disabled={pushStatus.loading}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0"
+                  >
+                    {pushStatus.loading ? 'Mengaktifkan...' : 'Aktifkan Sekarang'}
+                  </button>
+                )}
+              </div>
               <div className="px-3.5 py-2.5 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-300 text-xs">
                 <p className="leading-relaxed">
                   <Sparkles size={14} className="inline mr-1.5 -mt-0.5 text-orange-400" />

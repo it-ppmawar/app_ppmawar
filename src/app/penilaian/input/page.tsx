@@ -1566,9 +1566,9 @@ function PenilaianInputContent() {
         {/* Section Heading & Actions */}
         <section className="bg-white dark:bg-[#0b1429] border border-slate-200/80 dark:border-gray-800 rounded-3xl p-4 sm:p-5 shadow-xs dark:shadow-lg space-y-4 transition-colors">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
-                <span>
+            <div className="min-w-0 flex-1 text-center lg:text-left">
+              <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center justify-center lg:justify-start gap-2 flex-wrap">
+                <span className="w-full sm:w-auto">
                   {isLegerMode
                     ? 'Daftar Santri — Semua Mata Pelajaran'
                     : `Daftar Santri — ${selectedMapel || 'Mata Pelajaran'}`}
@@ -1582,7 +1582,7 @@ function PenilaianInputContent() {
                   </span>
                 )}
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
+              <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-1 lg:mt-0.5">
                 {isLegerMode
                   ? 'Mode Leger Kolektif: Menampilkan rata-rata akumulasi nilai santri & presensi dari seluruh mata pelajaran kelas ini.'
                   : 'Kalkulasi otomatis: Harian, Lisan, UTS, UAS (25% masing-masing jika Lisan diisi, atau 30% + 30% + 40% jika kosong). Nilai Akhir & Predikat fleksibel dapat diubah manual.'}

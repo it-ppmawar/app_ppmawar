@@ -1,8 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Clock, BookOpen, Activity, FileText, CheckCircle, XCircle, AlertTriangle, Users, User, Camera, CalendarDays, ClipboardCheck, QrCode, CreditCard, Archive, PenTool, Trash2, Pencil, X, Check, ChevronDown, ChevronUp, Shield, GraduationCap } from 'lucide-react';
+import { useEffect, useState, useRef, useCallback } from 'react';
+import { Clock, BookOpen, Activity, FileText, CheckCircle, XCircle, AlertTriangle, Users, User, Camera, CalendarDays, ClipboardCheck, QrCode, CreditCard, Archive, PenTool, Trash2, Pencil, X, Check, ChevronDown, ChevronUp, Shield, GraduationCap, Bell, BellRing } from 'lucide-react';
 import Link from 'next/link';
+import {
+  checkPushNotificationStatus,
+  enablePushNotificationWithPrompt,
+  syncPushSubscriptionToServer,
+} from '@/lib/push/syncPushSubscription';
 
 export default function DashboardPage() {
   const [greeting, setGreeting] = useState('');
@@ -28,6 +33,17 @@ export default function DashboardPage() {
   
   const [dateStr, setDateStr] = useState('');
   const [hijriDateStr, setHijriDateStr] = useState('');
+  const [autoHideDateSuffix, setAutoHideDateSuffix] = useState(false);
+  const [manualHideDateSuffix, setManualHideDateSuffix] = useState<boolean | null>(null);
+  const [dateFontScale, setDateFontScale] = useState(1);
+  const dateContainerRef = useRef<HTMLDivElement>(null);
+  const measureFullDateRef = useRef<HTMLDivElement>(null);
+  const measureCoreDateRef = useRef<HTMLDivElement>(null);
+
+  const [petugasPushReady, setPetugasPushReady] = useState(false);
+  const [petugasPushLoading, setPetugasPushLoading] = useState(false);
+  const [petugasPushMsg, setPetugasPushMsg] = useState('');
+
   const [showEditNama, setShowEditNama] = useState(false);
   const [editNamaValue, setEditNamaValue] = useState('');
   const [savingNama, setSavingNama] = useState(false);
@@ -115,18 +131,94 @@ export default function DashboardPage() {
     // Populate dates on mount to avoid hydration mismatch
     const today = new Date();
     const localDate = today.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace('Minggu', 'Ahad');
-    setDateStr(localDate + ' M');
+    setDateStr(localDate);
 
     try {
       const arabicDays = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
       const arabicDay = arabicDays[today.getDay()];
       const hijriFormatter = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' });
       const hijriDate = hijriFormatter.format(today).replace(/هـ/g, '').trim();
-      setHijriDateStr(`${arabicDay}، ${hijriDate} هـ`);
+      setHijriDateStr(`${arabicDay}، ${hijriDate}`);
     } catch (e) {
       setHijriDateStr('');
     }
   }, []);
+
+  const evaluateDatePillFit = useCallback(() => {
+    const container = dateContainerRef.current;
+    const fullEl = measureFullDateRef.current;
+    const coreEl = measureCoreDateRef.current;
+    if (!container || !fullEl || !coreEl) return;
+
+    const containerStyle = window.getComputedStyle(container);
+    const padLeft = parseFloat(containerStyle.paddingLeft || '0') || 0;
+    const padRight = parseFloat(containerStyle.paddingRight || '0') || 0;
+    const available = container.clientWidth - padLeft - padRight - 4;
+    if (available <= 0) return;
+
+    const fullWidth = fullEl.getBoundingClientRect().width;
+    const coreWidth = coreEl.getBoundingClientRect().width;
+
+    if (fullWidth > available) {
+      setAutoHideDateSuffix(true);
+      if (coreWidth > available && coreWidth > 0) {
+        setDateFontScale(Math.max(0.74, (available - 2) / coreWidth));
+      } else {
+        setDateFontScale(1);
+      }
+    } else {
+      setAutoHideDateSuffix(false);
+      setDateFontScale(1);
+    }
+  }, []);
+
+  useEffect(() => {
+    evaluateDatePillFit();
+    const container = dateContainerRef.current;
+    if (!container) return;
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => evaluateDatePillFit()) : null;
+    ro?.observe(container);
+    window.addEventListener('resize', evaluateDatePillFit);
+    window.visualViewport?.addEventListener('resize', evaluateDatePillFit);
+    (document as any).fonts?.ready?.then(() => evaluateDatePillFit()).catch(() => {});
+
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', evaluateDatePillFit);
+      window.visualViewport?.removeEventListener('resize', evaluateDatePillFit);
+    };
+  }, [dateStr, hijriDateStr, evaluateDatePillFit]);
+
+  useEffect(() => {
+    if (!(role || '').toLowerCase().includes('petugas_panggilan')) return;
+    checkPushNotificationStatus().then(async (st) => {
+      if (st.permission === 'granted') {
+        const res = await syncPushSubscriptionToServer();
+        const latest = await checkPushNotificationStatus();
+        setPetugasPushReady(latest.subscribed || res.ok);
+      } else {
+        setPetugasPushReady(false);
+      }
+    }).catch(() => {});
+  }, [role]);
+
+  const handleEnablePetugasAlarm = async () => {
+    setPetugasPushLoading(true);
+    setPetugasPushMsg('');
+    const res = await enablePushNotificationWithPrompt();
+    const st = await checkPushNotificationStatus();
+    const active = res.ok || (st.permission === 'granted' && st.subscribed);
+    setPetugasPushReady(active);
+    setPetugasPushLoading(false);
+    setPetugasPushMsg(
+      active
+        ? 'Alarm notifikasi aktif! Panggilan masuk tetap diterima meski HP terkunci atau layar mati.'
+        : res.reason || 'Izin notifikasi belum aktif.'
+    );
+  };
+
+  const shouldHideDateSuffix = autoHideDateSuffix || manualHideDateSuffix === true;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -194,41 +286,101 @@ export default function DashboardPage() {
               </span>
             )}
           </div>
-        {/* Tanggal — 1 Baris Presisi: Kiri Masehi (Rata Kiri), Tengah Pembatas, Kanan Hijriyah (Rata Kanan) */}
-        <div className="mt-5 flex justify-center w-full px-2 sm:px-4">
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center bg-[#0f172a]/90 backdrop-blur-md px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-full shadow-lg border border-gray-800/90 gap-1.5 sm:gap-2.5 w-fit max-w-[98%] sm:max-w-max">
-            {/* Kiri: Tanggal Masehi (Rata Kiri) */}
-            <div className="flex items-center justify-start min-w-0 pr-1">
-              <span
-                className="text-slate-300/90 font-medium whitespace-nowrap"
-                style={{
-                  fontFamily: '"Cormorant Garamond", serif',
-                  fontSize: 'clamp(8.8px, 2.65vw, 11px)',
-                  letterSpacing: '0.04em'
-                }}
-              >
-                {dateStr ? dateStr.toUpperCase() : 'MEMUAT...'}
-              </span>
-            </div>
+        {/* Tanggal — 1 Baris Presisi: Kiri Masehi, Tengah Pembatas, Kanan Hijriyah (Karakter "M" & "هـ" dinamis saat layar diperbesar/sempit) */}
+        <div ref={dateContainerRef} className="mt-5 flex justify-center w-full px-2 sm:px-4 relative">
+          {/* Elemen pengukur lebar penuh (dengan "M" & "هـ") */}
+          <div
+            ref={measureFullDateRef}
+            aria-hidden="true"
+            className="inline-flex items-center justify-center px-3.5 sm:px-6 py-2 sm:py-2.5 gap-1.5 sm:gap-2.5 whitespace-nowrap invisible pointer-events-none select-none absolute top-0 left-0"
+          >
+            <span
+              className="font-medium whitespace-nowrap"
+              style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: 'clamp(8.8px, 2.65vw, 11px)', letterSpacing: '0.04em' }}
+            >
+              {dateStr ? `${dateStr.toUpperCase()} M` : 'MEMUAT...'}
+            </span>
+            <span className="font-light" style={{ fontSize: 'clamp(11px, 2.8vw, 14px)' }}>|</span>
+            <span
+              dir="rtl"
+              className="font-bold leading-none whitespace-nowrap"
+              style={{ fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif', fontSize: 'clamp(10.5px, 3vw, 12.5px)' }}
+            >
+              {hijriDateStr ? `${hijriDateStr} هـ` : ''}
+            </span>
+          </div>
+
+          {/* Elemen pengukur lebar inti (tanpa "M" & "هـ") */}
+          <div
+            ref={measureCoreDateRef}
+            aria-hidden="true"
+            className="inline-flex items-center justify-center px-3.5 sm:px-6 py-2 sm:py-2.5 gap-1.5 sm:gap-2.5 whitespace-nowrap invisible pointer-events-none select-none absolute top-0 left-0"
+          >
+            <span
+              className="font-medium whitespace-nowrap"
+              style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: 'clamp(8.8px, 2.65vw, 11px)', letterSpacing: '0.04em' }}
+            >
+              {dateStr ? dateStr.toUpperCase() : 'MEMUAT...'}
+            </span>
+            <span className="font-light" style={{ fontSize: 'clamp(11px, 2.8vw, 14px)' }}>|</span>
+            <span
+              dir="rtl"
+              className="font-bold leading-none whitespace-nowrap"
+              style={{ fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif', fontSize: 'clamp(10.5px, 3vw, 12.5px)' }}
+            >
+              {hijriDateStr || ''}
+            </span>
+          </div>
+
+          {/* Pill Tanggal Aktif */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!autoHideDateSuffix) {
+                setManualHideDateSuffix((prev) => !(prev === true));
+              }
+            }}
+            title={
+              autoHideDateSuffix
+                ? 'Karakter M & هـ disembunyikan otomatis agar pas dengan ukuran layar'
+                : 'Ketuk untuk menyembunyikan atau menampilkan karakter M & هـ'
+            }
+            className={`inline-flex items-center justify-center bg-[#0f172a]/90 backdrop-blur-md px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-full shadow-lg border border-gray-800/90 gap-1.5 sm:gap-2.5 max-w-full overflow-hidden transition-all ${!autoHideDateSuffix ? 'cursor-pointer hover:border-emerald-700/60' : 'cursor-default'}`}
+          >
+            {/* Kiri: Tanggal Masehi */}
+            <span
+              className="text-slate-300/90 font-medium whitespace-nowrap shrink-0"
+              style={{
+                fontFamily: '"Cormorant Garamond", serif',
+                fontSize: `calc(clamp(8.8px, 2.65vw, 11px) * ${dateFontScale})`,
+                letterSpacing: '0.04em'
+              }}
+            >
+              {dateStr ? dateStr.toUpperCase() : 'MEMUAT...'}
+              {!shouldHideDateSuffix && dateStr && <span> M</span>}
+            </span>
 
             {/* Tengah: Pembatas Presisi */}
-            <div className="px-1.5 sm:px-2 flex items-center justify-center shrink-0">
-              <span className="text-emerald-500/50 font-light select-none" style={{ fontSize: 'clamp(11px, 2.8vw, 14px)' }}>|</span>
-            </div>
+            <span
+              className="text-emerald-500/50 font-light select-none shrink-0"
+              style={{ fontSize: `calc(clamp(11px, 2.8vw, 14px) * ${dateFontScale})` }}
+            >
+              |
+            </span>
 
-            {/* Kanan: Tanggal Hijriyah (Rata Kanan) */}
-            <div className="flex items-center justify-end min-w-0 pl-1">
-              <span
-                className="text-emerald-400 font-bold leading-none whitespace-nowrap"
-                style={{
-                  fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif',
-                  fontSize: 'clamp(10.5px, 3vw, 12.5px)'
-                }}
-              >
-                {hijriDateStr || ''}
-              </span>
-            </div>
-          </div>
+            {/* Kanan: Tanggal Hijriyah */}
+            <span
+              dir="rtl"
+              className="text-emerald-400 font-bold leading-none whitespace-nowrap shrink-0"
+              style={{
+                fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif',
+                fontSize: `calc(clamp(10.5px, 3vw, 12.5px) * ${dateFontScale})`
+              }}
+            >
+              {hijriDateStr || ''}
+              {!shouldHideDateSuffix && hijriDateStr && <span> هـ</span>}
+            </span>
+          </button>
         </div>
 
       </div>
@@ -849,6 +1001,27 @@ export default function DashboardPage() {
                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                   Buka Halaman TOA
                 </a>
+                {petugasPushReady ? (
+                  <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                    <BellRing size={14} />
+                    <span>Alarm Notifikasi Layar Mati Aktif</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleEnablePetugasAlarm}
+                    disabled={petugasPushLoading}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm transition-all active:scale-95 disabled:opacity-60"
+                  >
+                    <Bell size={14} />
+                    <span>{petugasPushLoading ? 'Mengaktifkan...' : 'Aktifkan Alarm Panggilan (Saat HP Tertidur)'}</span>
+                  </button>
+                )}
+                {petugasPushMsg && (
+                  <p className={`text-[11px] max-w-md ${petugasPushReady ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                    {petugasPushMsg}
+                  </p>
+                )}
               </div>
             </>
           ) : (

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect, useCallback } from 'react';
 import CommandPalette from '@/components/CommandPalette';
+import { syncPushSubscriptionToServer } from '@/lib/push/syncPushSubscription';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -204,6 +205,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         if (data.success && data.user) {
           if (data.user.role !== 'tamu') {
             try { localStorage.setItem('was_logged_in', 'true'); } catch (_) {}
+            // Sinkronkan push subscription untuk user/role yang login saat ini (khususnya petugas_panggilan)
+            syncPushSubscriptionToServer().catch(() => {});
           }
           setUser(data.user);
         } else {

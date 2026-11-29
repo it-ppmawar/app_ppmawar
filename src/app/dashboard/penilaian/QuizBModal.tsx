@@ -472,16 +472,16 @@ export default function QuizBModal({
               {/* Form Pemilihan Kuis */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-gray-50 dark:bg-gray-900/50 p-4 rounded-2xl border border-gray-100 dark:border-gray-800">
                 <div className="sm:col-span-2">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 mb-2 sm:mb-1.5">
+                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 text-left">
                       Pilih Ujian CBT Santri / Kuis
                     </label>
                     {selectedMapel && !['semua', 'semua mapel', 'all'].includes(selectedMapel.toLowerCase()) ? (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
+                      <span className="self-center sm:self-auto inline-flex items-center justify-center text-center text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
                         🎯 Filter: {selectedMapel}
                       </span>
                     ) : (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400">
+                      <span className="self-center sm:self-auto inline-flex items-center justify-center text-center text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400">
                         📋 Semua Mapel
                       </span>
                     )}
@@ -713,20 +713,20 @@ export default function QuizBModal({
 
               {/* Langkah 1: Download file Bridge */}
               <div className="p-4 rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/40 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
                     <h4 className="font-extrabold text-xs sm:text-sm text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-black inline-flex items-center justify-center">1</span>
+                      <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-black inline-flex items-center justify-center shrink-0">1</span>
                       <span>Unduh File Jembatan (Bridge PHP)</span>
                     </h4>
-                    <p className="text-xs text-gray-400 mt-0.5">
+                    <p className="text-xs text-gray-400 mt-1">
                       Letakkan file ini di folder <code>public_html</code> domain <code>quizb.my.id</code> melalui File Manager cPanel Rumahweb.
                     </p>
                   </div>
                   <a
                     href="/quizb_bridge.php"
                     download="quizb_bridge.php"
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 shrink-0"
+                    className="w-full sm:w-auto px-4 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 shrink-0"
                   >
                     <Download size={14} />
                     <span>Unduh quizb_bridge.php</span>
@@ -734,14 +734,14 @@ export default function QuizBModal({
                 </div>
               </div>
 
-              {/* Langkah 2: Webhook Endpoint untuk Rekan Senior */}
+              {/* Langkah 2: Webhook Endpoint untuk Pihak Pengembang QuizB */}
               <div className="p-4 rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/40 space-y-3">
                 <h4 className="font-extrabold text-xs sm:text-sm text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-black inline-flex items-center justify-center">2</span>
+                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-black inline-flex items-center justify-center shrink-0">2</span>
                   <span>Endpoint Webhook PPMAWAR (Otomatis Masuk Real-Time)</span>
                 </h4>
                 <p className="text-xs text-gray-400">
-                  Rekan senior pengembang QuizB dapat langsung menembakkan POST request ke URL ini ketika santri menyelesaikan kuis:
+                  Pihak pengembang QuizB dapat langsung menembakkan POST request ke URL ini ketika santri menyelesaikan kuis:
                 </p>
 
                 <div className="space-y-2">

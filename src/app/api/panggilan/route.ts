@@ -9,6 +9,7 @@ import {
   sanitizeJamTerlarangConfig,
   shouldRestrictRoleForJamTerlarang,
 } from '@/lib/panggilan/jamTerlarang';
+import { sendPanggilanPushToPetugas } from '@/lib/panggilan/sendPanggilanPush';
 
 const ALLOWED_ROLES = ['admin', 'staff', 'pengasuh', 'pengurus_asrama', 'wali_murid', 'wali_alumni', 'petugas_panggilan', 'petugas_panggilan_umum', 'petugas'];
 
@@ -358,11 +359,27 @@ export async function POST(request: Request) {
     }
     const result = insertResult;
 
+    // Kirim Web Push Notification ber-prioritas tinggi ke perangkat petugas_panggilan (tetap masuk saat HP tertidur/aplikasi ditutup)
+    let pushInfo = { sent: 0, targeted: 0 };
+    try {
+      pushInfo = await sendPanggilanPushToPetugas({
+        callId: Number(result.insertId),
+        santriNama: santri.nama,
+        namaKamar: santri.nama_kamar || null,
+        namaAsrama: santri.nama_asrama || null,
+        tujuan: tujuan || null,
+        teksPanggilan: teks_panggilan,
+        namaPemanggil,
+      });
+    } catch (_) {}
+
     return NextResponse.json({ 
       success: true, 
       message: `Panggilan untuk ${santri.nama} berhasil dikirim!`,
       id: result.insertId,
       asrama: santri.nama_asrama,
+      push_sent: pushInfo.sent,
+      push_targeted: pushInfo.targeted,
     });
   // eslint-disable-next-line
   } catch (error: any) {
