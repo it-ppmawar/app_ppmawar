@@ -917,21 +917,27 @@ export default function PenilaianRaportPage() {
               </div>
             </div>
             <span className="pt-1 text-gray-500 dark:text-gray-400 font-semibold text-xs whitespace-nowrap">{idx + 1}.</span>
+            {/* col3: Nama saja, tanpa badge */}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span>{m.nama}</span>
+              </div>
+            </div>
+            {/* Baris ke-2: Badge kelas & kamar, mulai dari kolom nomor (col-start-2), sejajar kiri nomor di atas */}
+            {(isSemuaKelasMode && m.nama_kelas || m.nama_kamar || m.nama_asrama) ? (
+              <div className="col-start-2 col-span-2 flex flex-wrap items-center gap-1.5 mt-0.5">
                 {isSemuaKelasMode && m.nama_kelas && (
                   <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60">
                     🏷️ {m.nama_kelas}
                   </span>
                 )}
+                {(m.nama_kamar || m.nama_asrama) && (
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold leading-tight">
+                    🛏 {[m.nama_kamar, m.nama_asrama].filter(Boolean).join(' — ')}
+                  </span>
+                )}
               </div>
-              {(m.nama_kamar || m.nama_asrama) ? (
-                <span className="block text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold leading-tight mt-0.5">
-                  🛏 {[m.nama_kamar, m.nama_asrama].filter(Boolean).join(' — ')}
-                </span>
-              ) : null}
-            </div>
+            ) : null}
             {m.alamat ? (
               <span className="col-span-3 block text-[10px] text-gray-400 dark:text-gray-500 font-normal leading-tight mt-1 line-clamp-2">
                 📍 {m.alamat}

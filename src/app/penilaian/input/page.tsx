@@ -864,8 +864,32 @@ function PenilaianInputContent() {
                 Hadir {m.kehadiran_persen ?? 100}%
               </span>
             </div>
+            {/* Badge kelas & kamar — 1 baris ramping di bawah NIS/Hadir */}
+            {(m.nama_kelas || m.nama_kamar || m.nama_asrama) && (
+              <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                {m.nama_kelas && (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-[10px] font-extrabold">
+                    🏷️ {m.nama_kelas}
+                  </span>
+                )}
+                {(m.nama_kamar || m.nama_asrama) && (
+                  <span className="inline-flex items-center text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                    🛏 {[m.nama_kamar, m.nama_asrama].filter(Boolean).join(' — ')}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
+        {/* Alamat — sejajar ujung kiri foto, memanfaatkan ruang di bawah header */}
+        {m.alamat && (
+          <div className="flex gap-2.5 -mt-1">
+            <div className="w-10 shrink-0" />
+            <p className="text-[9px] text-slate-400 dark:text-gray-500 leading-snug line-clamp-2">
+              📍 {m.alamat}
+            </p>
+          </div>
+        )}
 
         {/* Score Inputs */}
         <div className="grid grid-cols-3 gap-2 pt-1">
