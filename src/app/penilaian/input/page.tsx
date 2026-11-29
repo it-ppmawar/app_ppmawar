@@ -968,57 +968,55 @@ function PenilaianInputContent() {
         key={m.murid_id}
         className="hover:bg-slate-50/80 dark:hover:bg-gray-800/40 transition-colors group"
       >
-        {/* No */}
-        <td className="py-3 px-3 text-center text-slate-400 dark:text-gray-400 font-mono text-[11px]">
-          {idx + 1}
-        </td>
-
-        {/* Foto */}
-        <td className="py-3 px-2 text-center">
-          <button
-            type="button"
-            onClick={() => fotoUrl && setZoomPhoto(fotoUrl)}
-            className="inline-block relative w-9 h-9 rounded-xl overflow-hidden bg-slate-200 dark:bg-gray-800 border border-slate-300/70 dark:border-gray-700/60 transition-transform active:scale-95"
-          >
-            <div
-              className="w-full h-full flex items-center justify-center text-[10px] font-black text-white"
-              style={{ backgroundColor: getAvatarColor(m.nama) }}
+        {/* Profil Santri: foto, nomor, dan nama sejajar; alamat mulai dari sisi foto */}
+        <td colSpan={3} className="py-3 px-3">
+          <div className="grid grid-cols-[2.25rem_auto_minmax(0,1fr)] items-start gap-x-2">
+            <button
+              type="button"
+              onClick={() => fotoUrl && setZoomPhoto(fotoUrl)}
+              className="relative row-start-1 w-9 h-9 rounded-xl overflow-hidden bg-slate-200 dark:bg-gray-800 border border-slate-300/70 dark:border-gray-700/60 transition-transform active:scale-95"
             >
-              {getInitials(m.nama)}
+              <div
+                className="w-full h-full flex items-center justify-center text-[10px] font-black text-white"
+                style={{ backgroundColor: getAvatarColor(m.nama) }}
+              >
+                {getInitials(m.nama)}
+              </div>
+              {fotoUrl && (
+                <img
+                  src={fotoUrl}
+                  alt={m.nama}
+                  className="absolute inset-0 w-full h-full object-cover"
+                  onError={(e: any) => { e.target.style.display = 'none'; }}
+                />
+              )}
+            </button>
+            <span className="pt-0.5 text-slate-400 dark:text-gray-400 font-mono text-[11px] whitespace-nowrap">
+              {idx + 1}.
+            </span>
+            <div className="min-w-0">
+              <div className="font-extrabold text-slate-900 dark:text-white text-xs group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors">
+                {m.nama}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap mt-0.5">
+                {m.nama_kelas && (
+                  <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-gray-800 text-slate-600 dark:text-gray-300 border border-slate-200 dark:border-gray-700">
+                    {m.nama_kelas}
+                  </span>
+                )}
+                {m.nama_kamar && (
+                  <span className="text-slate-500 dark:text-gray-400">
+                    Kamar: {m.nama_kamar}
+                  </span>
+                )}
+              </div>
             </div>
-            {fotoUrl && (
-              <img
-                src={fotoUrl}
-                alt={m.nama}
-                className="absolute inset-0 w-full h-full object-cover"
-                onError={(e: any) => { e.target.style.display = 'none'; }}
-              />
-            )}
-          </button>
-        </td>
-
-        {/* Nama Santri & Detail */}
-        <td className="py-3 px-3">
-          <div className="font-extrabold text-slate-900 dark:text-white text-xs group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors">
-            {m.nama}
-          </div>
-          <div className="text-[10px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap mt-0.5">
-            {m.nama_kelas && (
-              <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-gray-800 text-slate-600 dark:text-gray-300 border border-slate-200 dark:border-gray-700">
-                {m.nama_kelas}
-              </span>
-            )}
-            {m.nama_kamar && (
-              <span className="text-slate-500 dark:text-gray-400">
-                Kamar: {m.nama_kamar}
-              </span>
+            {m.alamat && (
+              <p className="col-span-3 mt-1 text-[9px] text-slate-400 dark:text-gray-500 line-clamp-2">
+                {m.alamat}
+              </p>
             )}
           </div>
-          {m.alamat && (
-            <p className="text-[9px] text-slate-400 dark:text-gray-500 line-clamp-1 mt-0.5">
-              {m.alamat}
-            </p>
-          )}
         </td>
 
         {/* NIS */}
@@ -1715,16 +1713,16 @@ function PenilaianInputContent() {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-slate-50 dark:bg-[#0e1933] text-slate-600 dark:text-gray-300 font-extrabold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-gray-800">
                     <tr>
-                      <th className="py-3 px-3 w-10 text-center">
-                        <button type="button" onClick={() => handleSort('no')} className="inline-flex items-center gap-1 hover:text-amber-600 dark:hover:text-amber-400">
-                          <span>No</span> {renderSortIcon('no')}
-                        </button>
-                      </th>
-                      <th className="py-3 px-2 w-12 text-center">Foto</th>
-                      <th className="py-3 px-3 min-w-[180px]">
-                        <button type="button" onClick={() => handleSort('nama')} className="flex items-center gap-1 hover:text-amber-600 dark:hover:text-amber-400">
-                          <span>Nama Santri</span> {renderSortIcon('nama')}
-                        </button>
+                      <th colSpan={3} className="py-3 px-3 min-w-[300px]">
+                        <div className="grid grid-cols-[2.25rem_auto_minmax(0,1fr)] items-center gap-x-2">
+                          <span>Foto</span>
+                          <button type="button" onClick={() => handleSort('no')} className="inline-flex items-center gap-1 hover:text-amber-600 dark:hover:text-amber-400">
+                            <span>No</span> {renderSortIcon('no')}
+                          </button>
+                          <button type="button" onClick={() => handleSort('nama')} className="flex items-center gap-1 hover:text-amber-600 dark:hover:text-amber-400">
+                            <span>Nama Santri</span> {renderSortIcon('nama')}
+                          </button>
+                        </div>
                       </th>
                       <th className="py-3 px-3 w-24">
                         <button type="button" onClick={() => handleSort('nis')} className="flex items-center gap-1 hover:text-amber-600 dark:hover:text-amber-400">
