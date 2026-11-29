@@ -826,70 +826,71 @@ function PenilaianInputContent() {
         key={m.murid_id}
         className="p-3.5 rounded-2xl bg-slate-50/70 dark:bg-gray-900/90 border border-slate-200/80 dark:border-gray-800 space-y-3 transition-colors"
       >
-        {/* Santri Header */}
-        <div className="flex items-start gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => fotoUrl && setZoomPhoto(fotoUrl)}
-            className="relative w-10 h-10 rounded-xl overflow-hidden bg-slate-200 dark:bg-gray-800 border border-slate-300 dark:border-gray-700 shrink-0 mt-0.5"
-          >
-            <div
-              className="w-full h-full flex items-center justify-center text-xs font-black text-white"
-              style={{ backgroundColor: getAvatarColor(m.nama) }}
+        {/* Santri Header + Badge + Alamat */}
+        <div className="space-y-1.5">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => fotoUrl && setZoomPhoto(fotoUrl)}
+              className="relative w-10 h-10 rounded-xl overflow-hidden bg-slate-200 dark:bg-gray-800 border border-slate-300 dark:border-gray-700 shrink-0 mt-0.5"
             >
-              {getInitials(m.nama)}
-            </div>
-            {fotoUrl && (
-              <img
-                src={fotoUrl}
-                alt={m.nama}
-                className="absolute inset-0 w-full h-full object-cover"
-                onError={(e: any) => { e.target.style.display = 'none'; }}
-              />
-            )}
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-[11px] font-extrabold font-mono text-amber-600 dark:text-amber-400 shrink-0">
-                {idx + 1}.
-              </span>
-              <div className="font-extrabold text-slate-900 dark:text-white text-xs break-words leading-snug min-w-0">
-                {m.nama}
+              <div
+                className="w-full h-full flex items-center justify-center text-xs font-black text-white"
+                style={{ backgroundColor: getAvatarColor(m.nama) }}
+              >
+                {getInitials(m.nama)}
+              </div>
+              {fotoUrl && (
+                <img
+                  src={fotoUrl}
+                  alt={m.nama}
+                  className="absolute inset-0 w-full h-full object-cover"
+                  onError={(e: any) => { e.target.style.display = 'none'; }}
+                />
+              )}
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[11px] font-extrabold font-mono text-amber-600 dark:text-amber-400 shrink-0">
+                  {idx + 1}.
+                </span>
+                <div className="font-extrabold text-slate-900 dark:text-white text-xs break-words leading-snug min-w-0">
+                  {m.nama}
+                </div>
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-gray-400 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap mt-0.5">
+                <span className="font-mono whitespace-nowrap">NIS: {m.nis || '-'}</span>
+                <span>•</span>
+                <span className={`whitespace-nowrap ${m.kehadiran_persen >= 85 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold'}`}>
+                  Hadir {m.kehadiran_persen ?? 100}%
+                </span>
               </div>
             </div>
-            <div className="text-[10px] text-slate-500 dark:text-gray-400 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap mt-0.5">
-              <span className="font-mono whitespace-nowrap">NIS: {m.nis || '-'}</span>
-              <span>•</span>
-              <span className={`whitespace-nowrap ${m.kehadiran_persen >= 85 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold'}`}>
-                Hadir {m.kehadiran_persen ?? 100}%
-              </span>
-            </div>
-            {/* Badge kelas & kamar — 1 baris ramping di bawah NIS/Hadir */}
-            {(m.nama_kelas || m.nama_kamar || m.nama_asrama) && (
-              <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                {m.nama_kelas && (
-                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-[10px] font-extrabold">
-                    🏷️ {m.nama_kelas}
-                  </span>
-                )}
-                {(m.nama_kamar || m.nama_asrama) && (
-                  <span className="inline-flex items-center text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                    🛏 {[m.nama_kamar, m.nama_asrama].filter(Boolean).join(' — ')}
-                  </span>
-                )}
-              </div>
-            )}
           </div>
-        </div>
-        {/* Alamat — sejajar ujung kiri foto, memanfaatkan ruang di bawah header */}
-        {m.alamat && (
-          <div className="flex gap-2.5 -mt-1">
-            <div className="w-10 shrink-0" />
-            <p className="text-[9px] text-slate-400 dark:text-gray-500 leading-snug line-clamp-2">
+
+          {/* Badge kelas & kamar — merapat ke ujung kiri sejajar foto di atasnya */}
+          {(m.nama_kelas || m.nama_kamar || m.nama_asrama) && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {m.nama_kelas && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-[10px] font-extrabold">
+                  🏷️ {m.nama_kelas}
+                </span>
+              )}
+              {(m.nama_kamar || m.nama_asrama) && (
+                <span className="inline-flex items-center text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                  🛏 {[m.nama_kamar, m.nama_asrama].filter(Boolean).join(' — ')}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Alamat — merapat ke ujung kiri sejajar foto di atasnya */}
+          {m.alamat && (
+            <p className="text-[10px] text-slate-500 dark:text-gray-400 leading-snug line-clamp-2">
               📍 {m.alamat}
             </p>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Score Inputs */}
         <div className="grid grid-cols-3 gap-2 pt-1">
@@ -992,13 +993,13 @@ function PenilaianInputContent() {
         key={m.murid_id}
         className="hover:bg-slate-50/80 dark:hover:bg-gray-800/40 transition-colors group"
       >
-        {/* Profil Santri: foto, nomor, dan nama sejajar; alamat mulai dari sisi foto */}
+        {/* Profil Santri: foto, nomor, dan nama sejajar; badge sejajar nomor & rapat; alamat mulai dari sisi foto */}
         <td colSpan={3} className="py-3 px-3">
-          <div className="grid grid-cols-[2.25rem_auto_minmax(0,1fr)] items-start gap-x-2">
+          <div className="flex items-start gap-2">
             <button
               type="button"
               onClick={() => fotoUrl && setZoomPhoto(fotoUrl)}
-              className="relative row-start-1 w-9 h-9 rounded-xl overflow-hidden bg-slate-200 dark:bg-gray-800 border border-slate-300/70 dark:border-gray-700/60 transition-transform active:scale-95"
+              className="relative w-9 h-9 shrink-0 rounded-xl overflow-hidden bg-slate-200 dark:bg-gray-800 border border-slate-300/70 dark:border-gray-700/60 transition-transform active:scale-95"
             >
               <div
                 className="w-full h-full flex items-center justify-center text-[10px] font-black text-white"
@@ -1015,32 +1016,36 @@ function PenilaianInputContent() {
                 />
               )}
             </button>
-            <span className="pt-0.5 text-slate-400 dark:text-gray-400 font-mono text-[11px] whitespace-nowrap">
-              {idx + 1}.
-            </span>
-            <div className="min-w-0">
-              <div className="font-extrabold text-slate-900 dark:text-white text-xs group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors">
-                {m.nama}
+            <div className="min-w-0 flex-1 flex flex-col">
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className="text-slate-400 dark:text-gray-400 font-mono text-[11px] whitespace-nowrap shrink-0">
+                  {idx + 1}.
+                </span>
+                <div className="font-extrabold text-slate-900 dark:text-white text-xs group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors min-w-0 break-words leading-snug">
+                  {m.nama}
+                </div>
               </div>
-              <div className="text-[10px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap mt-0.5">
-                {m.nama_kelas && (
-                  <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-gray-800 text-slate-600 dark:text-gray-300 border border-slate-200 dark:border-gray-700">
-                    {m.nama_kelas}
-                  </span>
-                )}
-                {m.nama_kamar && (
-                  <span className="text-slate-500 dark:text-gray-400">
-                    Kamar: {m.nama_kamar}
-                  </span>
-                )}
-              </div>
+              {(m.nama_kelas || m.nama_kamar) && (
+                <div className="text-[10px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap mt-0.5">
+                  {m.nama_kelas && (
+                    <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-gray-800 text-slate-600 dark:text-gray-300 border border-slate-200 dark:border-gray-700">
+                      {m.nama_kelas}
+                    </span>
+                  )}
+                  {m.nama_kamar && (
+                    <span className="text-slate-500 dark:text-gray-400">
+                      Kamar: {m.nama_kamar}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
-            {m.alamat && (
-              <p className="col-span-3 mt-1 text-[9px] text-slate-400 dark:text-gray-500 line-clamp-2">
-                {m.alamat}
-              </p>
-            )}
           </div>
+          {m.alamat && (
+            <p className="mt-1 text-[9px] text-slate-400 dark:text-gray-500 line-clamp-2">
+              {m.alamat}
+            </p>
+          )}
         </td>
 
         {/* NIS */}

@@ -887,67 +887,74 @@ export default function PenilaianRaportPage() {
     return (
       <tr key={m.murid_id} className="hover:bg-amber-50/40 dark:hover:bg-gray-700/40 transition-colors">
         <td colSpan={3} className="py-3 px-3 font-bold text-gray-800 dark:text-gray-100">
-          <div className="grid grid-cols-[2.5rem_auto_minmax(0,1fr)] items-start gap-x-2">
-            <div
-              className={`row-start-1 w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden relative border border-gray-200 dark:border-gray-700 shadow-2xs ${
-                fotoUrl ? 'cursor-pointer hover:opacity-80 transition-opacity' : ''
-              }`}
-              onClick={() => (fotoUrl ? setZoomPhoto(fotoUrl) : null)}
-              title={fotoUrl ? 'Klik untuk memperbesar foto' : m.nama}
-            >
-              {fotoUrl ? (
-                <img
-                  src={fotoUrl}
-                  alt={m.nama}
-                  className="w-full h-full object-cover"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                    const fallback = e.currentTarget.parentElement?.querySelector('.avatar-fallback');
-                    if (fallback) (fallback as HTMLElement).style.display = 'flex';
-                  }}
-                />
-              ) : null}
+          <div className="flex items-start gap-2">
+            {/* Foto Santri: lebar wrapper tetap w-10 agar sejajar kolom Foto pada header */}
+            <div className="w-10 shrink-0">
               <div
-                className={`avatar-fallback w-full h-full flex items-center justify-center text-white text-[11px] font-bold ${
-                  fotoUrl ? 'hidden' : ''
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden relative border border-gray-200 dark:border-gray-700 shadow-2xs ${
+                  fotoUrl ? 'cursor-pointer hover:opacity-80 transition-opacity' : ''
                 }`}
-                style={{ backgroundColor: getAvatarColor(m.nama) }}
+                onClick={() => (fotoUrl ? setZoomPhoto(fotoUrl) : null)}
+                title={fotoUrl ? 'Klik untuk memperbesar foto' : m.nama}
               >
-                {getInitials(m.nama)}
+                {fotoUrl ? (
+                  <img
+                    src={fotoUrl}
+                    alt={m.nama}
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                      const fallback = e.currentTarget.parentElement?.querySelector('.avatar-fallback');
+                      if (fallback) (fallback as HTMLElement).style.display = 'flex';
+                    }}
+                  />
+                ) : null}
+                <div
+                  className={`avatar-fallback w-full h-full flex items-center justify-center text-white text-[11px] font-bold ${
+                    fotoUrl ? 'hidden' : ''
+                  }`}
+                  style={{ backgroundColor: getAvatarColor(m.nama) }}
+                >
+                  {getInitials(m.nama)}
+                </div>
               </div>
             </div>
-            <span className="pt-1 text-gray-500 dark:text-gray-400 font-semibold text-xs whitespace-nowrap">{idx + 1}.</span>
-            {/* col3: Nama saja, tanpa badge */}
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span>{m.nama}</span>
+
+            {/* Sisi kanan foto: No + Nama, lalu Badge kelas & kamar selalu rapat di bawahnya */}
+            <div className="min-w-0 flex-1 flex flex-col">
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className="text-gray-500 dark:text-gray-400 font-semibold text-xs whitespace-nowrap shrink-0">
+                  {idx + 1}.
+                </span>
+                <span className="min-w-0 break-words leading-snug">{m.nama}</span>
               </div>
+              {(isSemuaKelasMode && m.nama_kelas) || m.nama_kamar || m.nama_asrama ? (
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  {isSemuaKelasMode && m.nama_kelas && (
+                    <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60">
+                      🏷️ {m.nama_kelas}
+                    </span>
+                  )}
+                  {(m.nama_kamar || m.nama_asrama) && (
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold leading-tight">
+                      🛏 {[m.nama_kamar, m.nama_asrama].filter(Boolean).join(' — ')}
+                    </span>
+                  )}
+                </div>
+              ) : null}
             </div>
-            {/* Baris ke-2: Badge kelas & kamar, mulai dari kolom nomor (col-start-2), sejajar kiri nomor di atas */}
-            {(isSemuaKelasMode && m.nama_kelas || m.nama_kamar || m.nama_asrama) ? (
-              <div className="col-start-2 col-span-2 flex flex-wrap items-center gap-1.5 mt-0.5">
-                {isSemuaKelasMode && m.nama_kelas && (
-                  <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60">
-                    🏷️ {m.nama_kelas}
-                  </span>
-                )}
-                {(m.nama_kamar || m.nama_asrama) && (
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold leading-tight">
-                    🛏 {[m.nama_kamar, m.nama_asrama].filter(Boolean).join(' — ')}
-                  </span>
-                )}
-              </div>
-            ) : null}
-            {m.alamat ? (
-              <span className="col-span-3 block text-[10px] text-gray-400 dark:text-gray-500 font-normal leading-tight mt-1 line-clamp-2">
-                📍 {m.alamat}
-              </span>
-            ) : !m.nama_kamar && !m.nama_asrama ? (
-              <span className="col-span-3 block text-[10px] text-gray-400 dark:text-gray-500 font-normal leading-tight mt-1">
-                {m.jenis_kelamin === 'Perempuan' ? 'Santri Putri' : 'Santri Putra'}
-              </span>
-            ) : null}
           </div>
+
+          {/* Alamat: merapat ke ujung kiri sejajar foto */}
+          {m.alamat ? (
+            <span className="block text-[10px] text-gray-400 dark:text-gray-500 font-normal leading-tight mt-1 line-clamp-2">
+              📍 {m.alamat}
+            </span>
+          ) : !m.nama_kamar && !m.nama_asrama ? (
+            <span className="block text-[10px] text-gray-400 dark:text-gray-500 font-normal leading-tight mt-1">
+              {m.jenis_kelamin === 'Perempuan' ? 'Santri Putri' : 'Santri Putra'}
+            </span>
+          ) : null}
         </td>
         <td className="py-3 px-3 text-center text-gray-500 font-mono text-xs">{m.nis || '-'}</td>
 
