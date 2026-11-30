@@ -30,8 +30,10 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body || 'Ada pembaruan absensi.',
-    icon: data.icon || (isPanggilan ? '/icon-512-v2.png' : '/logo.png'),
-    badge: data.badge || (isPanggilan ? '/icon-192-v2.png' : '/logo.png'),
+    // icon: tampil di badan notifikasi (harus berlatarbelakang/square agar tidak gepeng di Android)
+    icon: data.icon || '/icon-192-v2.png',
+    // badge: ikon kecil monokrom di status bar (gunakan icon-192-v2 yang sudah ada bg lingkaran)
+    badge: data.badge || '/icon-192-v2.png',
     vibrate: data.vibrate || (isPanggilan
       ? [600, 200, 600, 200, 600, 350, 600, 200, 600, 200, 800]
       : [200, 100, 200, 100, 200, 100, 200]),

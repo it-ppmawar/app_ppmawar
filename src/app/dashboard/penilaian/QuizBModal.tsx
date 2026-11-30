@@ -473,7 +473,7 @@ export default function QuizBModal({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-gray-50 dark:bg-gray-900/50 p-4 rounded-2xl border border-gray-100 dark:border-gray-800">
                 <div className="sm:col-span-2">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 mb-2 sm:mb-1.5">
-                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 text-left">
+                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 text-center sm:text-left">
                       Pilih Ujian CBT Santri / Kuis
                     </label>
                     {selectedMapel && !['semua', 'semua mapel', 'all'].includes(selectedMapel.toLowerCase()) ? (

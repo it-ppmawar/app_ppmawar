@@ -1381,23 +1381,28 @@ export default function PenilaianRaportPage() {
           <div className="bg-white dark:bg-gray-800 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-center sm:text-left">
               <div className="w-full sm:w-auto">
-                <h3 className="font-extrabold text-gray-800 dark:text-gray-100 text-base sm:text-lg flex flex-col sm:flex-row sm:items-center justify-center sm:justify-start gap-1 sm:gap-2">
-                  <span>
+                <h3 className="font-extrabold text-gray-800 dark:text-gray-100 text-base sm:text-lg">
+                  <span className="block mb-1.5">
                     {isLegerMode ? 'Daftar Santri — Semua Mata Pelajaran' : `Daftar Santri — ${selectedMapel || 'Mata Pelajaran'}`}
+                    {selectedKitab && !isLegerMode && (
+                      <span className="text-xs sm:text-sm font-semibold text-amber-600 dark:text-amber-400 ml-1">
+                        ({selectedKitab})
+                      </span>
+                    )}
                   </span>
-                  {selectedKitab && !isLegerMode && (
-                    <span className="text-xs sm:text-sm font-semibold text-amber-600 dark:text-amber-400 block sm:inline">
-                      ({selectedKitab})
-                    </span>
-                  )}
-                  {isSemuaKelasMode && (
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300 border border-blue-300 dark:border-blue-800/60 inline-flex items-center gap-1 mx-auto sm:mx-0">
-                      ✨ Semua Kelas
-                    </span>
-                  )}
-                  {isLegerMode && (
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800/60 inline-flex items-center gap-1 mx-auto sm:mx-0">
-                      <Sparkles size={12} /> Leger Kolektif Kelas
+                  {/* Badge Semua Kelas & Leger Kolektif — 1 baris rata tengah di mobile, kiri di desktop */}
+                  {(isSemuaKelasMode || isLegerMode) && (
+                    <span className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+                      {isSemuaKelasMode && (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300 border border-blue-300 dark:border-blue-800/60 inline-flex items-center gap-1">
+                          ✨ Semua Kelas
+                        </span>
+                      )}
+                      {isLegerMode && (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800/60 inline-flex items-center gap-1">
+                          <Sparkles size={12} /> Leger Kolektif Kelas
+                        </span>
+                      )}
                     </span>
                   )}
                 </h3>
