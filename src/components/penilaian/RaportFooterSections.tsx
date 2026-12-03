@@ -73,38 +73,55 @@ export default function RaportFooterSections({
   showIcons = true,
 }: RaportFooterSectionsProps) {
   const tanggalRaport = formatTanggalRaport();
-  const presensiRows = absensi
+  const presensiDetail = absensi
     ? [
-        { label: 'Hadir', value: `${absensi.hadir ?? 0} kali`, valueClassName: 'font-bold text-emerald-700' },
         { label: 'Izin', value: `${absensi.izin ?? 0} kali`, valueClassName: 'font-bold text-amber-700' },
         { label: 'Sakit', value: `${absensi.sakit ?? 0} kali`, valueClassName: 'font-bold text-blue-700' },
         { label: 'Alpha / Tanpa Ket.', value: `${absensi.alpha ?? absensi.alpa ?? 0} kali`, valueClassName: 'font-bold text-rose-700' },
-        { label: 'Persentase Hadir', value: `${absensi.persentase ?? 100} persen`, valueClassName: 'font-black text-gray-900', highlightRow: true },
       ]
     : [];
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
       {/* TABEL B & C BERTUMPUK PENUH LEBAR */}
-      {presensiRows.length > 0 && (
+      {absensi && (
         <div className="mb-3 print:mb-2.5 print:break-inside-avoid">
           <h5 className="font-bold text-xs print:text-[11px] uppercase tracking-wider text-gray-700 mb-1.5 flex items-center gap-1.5 whitespace-nowrap">
             {showIcons && <ClipboardCheck size={14} className="text-blue-600 shrink-0" />}
             <span>B. Rekapitulasi Presensi</span>
           </h5>
           <div className="border border-gray-300 rounded-xl overflow-hidden text-[11px]">
-            <table className="w-full border-collapse">
+            {/* Ringkas 3 baris: Hadir (tengah) · Izin | Sakit | Alpha (sama rata) · Persentase (tengah) */}
+            <table className="w-full table-fixed border-collapse">
+              <colgroup>
+                <col style={{ width: '33.333%' }} />
+                <col style={{ width: '33.333%' }} />
+                <col style={{ width: '33.334%' }} />
+              </colgroup>
               <tbody className="divide-y divide-gray-200">
-                {presensiRows.map((row) => (
-                  <tr key={row.label} className={row.highlightRow ? 'bg-gray-100 font-bold' : undefined}>
-                    <td className="py-1.5 px-2.5 w-48 font-semibold bg-gray-50 border-r border-gray-200 whitespace-nowrap">
-                      {row.label}
+                <tr className="bg-gray-50">
+                  <td colSpan={3} className="py-1.5 px-2.5 text-center whitespace-nowrap">
+                    <span className="font-semibold text-gray-700">Hadir</span>
+                    <span className="ml-2.5 font-bold text-emerald-700">{absensi.hadir ?? 0} kali</span>
+                  </td>
+                </tr>
+                <tr>
+                  {presensiDetail.map((item, idx) => (
+                    <td
+                      key={item.label}
+                      className={`py-1.5 px-2 text-center whitespace-nowrap ${idx < presensiDetail.length - 1 ? 'border-r border-gray-200' : ''}`}
+                    >
+                      <span className="font-semibold text-gray-700">{item.label}</span>
+                      <span className={`ml-2 ${item.valueClassName}`}>{item.value}</span>
                     </td>
-                    <td className={`py-1.5 px-2.5 whitespace-nowrap ${row.valueClassName}`}>
-                      {row.value}
-                    </td>
-                  </tr>
-                ))}
+                  ))}
+                </tr>
+                <tr className="bg-gray-100">
+                  <td colSpan={3} className="py-1.5 px-2.5 text-center whitespace-nowrap">
+                    <span className="font-bold text-gray-700">Persentase Hadir</span>
+                    <span className="ml-2.5 font-black text-gray-900">{absensi.persentase ?? 100} persen</span>
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>

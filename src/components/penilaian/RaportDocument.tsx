@@ -303,9 +303,12 @@ export default function RaportDocument({
               </colgroup>
               <thead>
                 <tr className="bg-gray-100 border-b border-gray-400 font-bold text-gray-800">
-                  {['No', 'Mata Pelajaran / Kitab', 'KKM', 'Harian', 'Lisan', 'UTS', 'UAS', 'Nilai Akhir', 'Predikat', 'Kehadiran', 'Keterangan'].map((label) => (
+                  {['No', 'Mata Pelajaran', 'KKM', 'Harian', 'Lisan', 'UTS', 'UAS', 'Nilai Akhir', 'Predikat', 'Kehadiran', 'Keterangan'].map((label) => (
                     <th key={label} className="py-1.5 px-1 print:py-1 print:px-0.5 text-center border-r border-gray-300 last:border-r-0">
                       {label}
+                      {label === 'Mata Pelajaran' && (
+                        <div className="font-normal text-[8px] print:text-[6.5px] text-gray-600">(Kitab)</div>
+                      )}
                       {label === 'Kehadiran' && (
                         <div className="font-normal text-[8px] print:text-[6.5px] text-gray-600">(Hadir/Hari)</div>
                       )}
