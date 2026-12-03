@@ -257,8 +257,9 @@ export async function GET(request: Request) {
       const [mapelAbsenRows] = await pool.execute<RowDataPacket[]>(`
         SELECT
           jm.mata_pelajaran,
-          SUM(CASE WHEN LOWER(a.status) = 'hadir' THEN 1 ELSE 0 END) as hadir,
-          COUNT(*) as total_sesi
+          -- Dihitung per HARI (tanggal unik) agar tampil "hadir/hari absensi" di transkrip
+          COUNT(DISTINCT CASE WHEN LOWER(a.status) = 'hadir' THEN DATE(a.tanggal) END) as hadir,
+          COUNT(DISTINCT DATE(a.tanggal)) as total_sesi
         FROM absensi a
         JOIN jadwal_madin jm ON a.jadwal_madin_id = jm.jadwal_id
         WHERE a.murid_id = ?

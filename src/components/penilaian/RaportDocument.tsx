@@ -115,6 +115,24 @@ export default function RaportDocument({
 
   const semesterTaValue = `${semesterLabel} , ${displayValue(raportData.tahun_ajaran)}`;
 
+  // Total kehadiran transkrip = jumlah hadir / jumlah hari absensi seluruh mapel (agar sama dengan isi kolom)
+  const sumKehadiran = listNilai.reduce(
+    (acc: { hadir: number; total: number }, n: any) => {
+      const total = Number(n.kehadiran_total ?? 0);
+      if (total > 0) {
+        acc.hadir += Number(n.kehadiran_hadir ?? 0);
+        acc.total += total;
+      }
+      return acc;
+    },
+    { hadir: 0, total: 0 }
+  );
+  const totalKehadiranText = sumKehadiran.total > 0
+    ? `${sumKehadiran.hadir}/${sumKehadiran.total} = ${Math.round((sumKehadiran.hadir / sumKehadiran.total) * 100)}%`
+    : Number(raportData.rekap_absensi?.total ?? 0) > 0
+      ? `${Number(raportData.rekap_absensi?.hadir ?? 0)}/${Number(raportData.rekap_absensi?.total ?? 0)} = ${raportData.rekap_absensi?.persentase ?? 100}%`
+      : '-';
+
   const identitasPage1 = [
     { label: 'Nama Santri', value: displayValue(santri.nama), valueClass: 'font-black text-gray-900' },
     { label: 'Nomor Induk (NIS)', value: displayValue(santri.nis) },
@@ -272,21 +290,26 @@ export default function RaportDocument({
             <table className="w-full table-fixed text-left border-collapse text-[9px] print:text-[7.5px] leading-tight">
               <colgroup>
                 <col style={{ width: '4%' }} />
-                <col style={{ width: '22%' }} />
+                <col style={{ width: '20%' }} />
                 <col style={{ width: '5%' }} />
+                <col style={{ width: '6%' }} />
+                <col style={{ width: '6%' }} />
+                <col style={{ width: '6%' }} />
+                <col style={{ width: '6%' }} />
                 <col style={{ width: '7%' }} />
-                <col style={{ width: '6%' }} />
-                <col style={{ width: '6%' }} />
-                <col style={{ width: '6%' }} />
                 <col style={{ width: '8%' }} />
-                <col style={{ width: '8%' }} />
-                <col style={{ width: '9%' }} />
-                <col style={{ width: '19%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '18%' }} />
               </colgroup>
               <thead>
                 <tr className="bg-gray-100 border-b border-gray-400 font-bold text-gray-800">
                   {['No', 'Mata Pelajaran / Kitab', 'KKM', 'Harian', 'Lisan', 'UTS', 'UAS', 'Nilai Akhir', 'Predikat', 'Kehadiran', 'Keterangan'].map((label) => (
-                    <th key={label} className="py-1.5 px-1 print:py-1 print:px-0.5 text-center border-r border-gray-300 last:border-r-0">{label}</th>
+                    <th key={label} className="py-1.5 px-1 print:py-1 print:px-0.5 text-center border-r border-gray-300 last:border-r-0">
+                      {label}
+                      {label === 'Kehadiran' && (
+                        <div className="font-normal text-[8px] print:text-[6.5px] text-gray-600">(Hadir/Hari)</div>
+                      )}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -305,7 +328,9 @@ export default function RaportDocument({
                     n.kehadiran_persen !== null &&
                     n.kehadiran_persen !== undefined &&
                     Number(n.kehadiran_total ?? 0) > 0;
-                  const kehadiranText = hasKehadiran ? `${n.kehadiran_persen}%` : '-';
+                  const kehadiranText = hasKehadiran
+                    ? `${Number(n.kehadiran_hadir ?? 0)}/${Number(n.kehadiran_total ?? 0)} = ${n.kehadiran_persen}%`
+                    : '-';
                   return (
                     <tr key={n.id || `${n.mata_pelajaran}-${idx}`} className="border-b border-gray-300 last:border-b-0">
                       <td className="py-1.5 px-1 print:py-1 print:px-0.5 text-center border-r border-gray-300">{idx + 1}</td>
@@ -338,9 +363,7 @@ export default function RaportDocument({
                     {rataRata !== '-' ? calcPredikatFromInput(rataRata, '-') : '-'}
                   </td>
                   <td className="py-1.5 px-1 print:py-1 print:px-0.5 text-center text-emerald-800 border-r border-gray-300">
-                    {Number(raportData.rekap_absensi?.total ?? 0) > 0
-                      ? `${raportData.rekap_absensi?.persentase ?? 100}%`
-                      : '-'}
+                    {totalKehadiranText}
                   </td>
                   <td className="py-1.5 px-1.5 print:py-1 print:px-1">{totalMapel} mapel · {totalDinilai} dinilai</td>
                 </tr>
@@ -350,7 +373,7 @@ export default function RaportDocument({
 
           <div className="mt-3 print:mt-2 border border-gray-300 rounded-lg p-2 print:p-1.5 text-[9px] print:text-[8px] text-gray-700">
             <span className="font-bold uppercase">Keterangan nilai: </span>
-            Nilai akhir ≥ {batasLabel}: {keteranganTuntas} · Nilai akhir &lt; {batasLabel}: {keteranganBimbingan} · Tanda “-”: belum diisi.
+            Nilai akhir ≥ {batasLabel}: {keteranganTuntas} · Nilai akhir &lt; {batasLabel}: {keteranganBimbingan} · Kehadiran: jumlah hari hadir / jumlah hari absensi · Tanda “-”: belum diisi.
           </div>
 
           {/* B. CATATAN WALI KELAS (dipindahkan dari halaman 1) */}
