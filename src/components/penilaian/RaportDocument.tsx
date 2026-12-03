@@ -156,11 +156,6 @@ export default function RaportDocument({
       valueClassName: 'font-bold text-gray-900',
     },
     {
-      label: 'Predikat Kedisiplinan',
-      value: raportData.rekap_kedisiplinan?.predikat || 'Sangat Baik',
-      valueClassName: 'font-black text-emerald-800',
-    },
-    {
       label: 'Catatan Pelanggaran',
       value:
         !raportData.rekap_kedisiplinan?.riwayat || raportData.rekap_kedisiplinan.riwayat.length === 0
@@ -169,9 +164,19 @@ export default function RaportDocument({
       valueClassName: 'text-gray-600 italic font-normal',
     },
     {
-      label: 'Predikat Akhlak',
-      value: editCatatan?.akhlak ?? catatan.akhlak ?? 'Baik',
-      valueClassName: 'font-bold text-gray-800',
+      label: 'Predikat Kedisiplinan & Akhlak',
+      splitColumns: [
+        {
+          label: 'Predikat Kedisiplinan',
+          value: raportData.rekap_kedisiplinan?.predikat || 'Sangat Baik',
+          valueClassName: 'font-black text-emerald-800',
+        },
+        {
+          label: 'Predikat Akhlak',
+          value: editCatatan?.akhlak ?? catatan.akhlak ?? 'Baik',
+          valueClassName: 'font-bold text-gray-800',
+        },
+      ],
     },
     {
       label: 'Capaian Tahfidz',
@@ -258,6 +263,12 @@ export default function RaportDocument({
           <RaportFooterSections
             absensi={raportData.rekap_absensi || {}}
             kedisiplinanRows={kedisiplinanRows}
+            catatanTitle="D. Catatan Wali Kelas:"
+            catatanContent={
+              <p className="italic leading-snug">
+                &quot;{catatanWaliText || 'Tingkatkan terus prestasi belajar dan ketaatan ibadah.'}&quot;
+              </p>
+            }
             namaWali={santri.nama_wali}
             kepalaMadin={raportData.kepala_madin}
           />
@@ -265,7 +276,7 @@ export default function RaportDocument({
           <div className="pt-2 text-center text-[9px] print:text-[8px] text-gray-500">Halaman 1 dari 2</div>
         </article>
 
-        {/* HALAMAN 2: TRANSKRIP AKADEMIK, SEMUA MAPEL DAN CATATAN WALI KELAS */}
+        {/* HALAMAN 2: TRANSKRIP AKADEMIK DAN SEMUA MAPEL */}
         <article className={`${pageShell} rounded-3xl shadow-md border border-gray-200`}>
           <RaportKopHeader title="TRANSKRIP AKADEMIK" />
 
@@ -377,14 +388,6 @@ export default function RaportDocument({
           <div className="mt-3 print:mt-2 border border-gray-300 rounded-lg p-2 print:p-1.5 text-[9px] print:text-[8px] text-gray-700">
             <span className="font-bold uppercase">Keterangan nilai: </span>
             Nilai akhir ≥ {batasLabel}: {keteranganTuntas} · Nilai akhir &lt; {batasLabel}: {keteranganBimbingan} · Kehadiran: jumlah hari hadir / jumlah hari absensi · Tanda “-”: belum diisi.
-          </div>
-
-          {/* B. CATATAN WALI KELAS (dipindahkan dari halaman 1) */}
-          <div className="mt-3 print:mt-2 border border-gray-300 rounded-xl p-3 bg-gray-50 print:bg-transparent print:break-inside-avoid min-h-[84px] flex flex-1 flex-col">
-            <h6 className="shrink-0 font-bold text-[11px] uppercase tracking-wider text-gray-700 mb-1">B. Catatan Wali Kelas:</h6>
-            <div className="flex flex-1 flex-col text-xs text-gray-800">
-              <p className="italic leading-snug">&quot;{catatanWaliText || 'Tingkatkan terus prestasi belajar dan ketaatan ibadah.'}&quot;</p>
-            </div>
           </div>
 
           {/* FOTO SANTRI (rata tengah presisi) & TTD KEPALA MADIN — rata ujung bawah halaman */}

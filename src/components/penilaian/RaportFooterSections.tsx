@@ -3,11 +3,18 @@
 import type { ReactNode } from 'react';
 import { ClipboardCheck, ShieldCheck } from 'lucide-react';
 
-export interface RaportKedisiplinanRow {
+export interface RaportKedisiplinanSplitColumn {
   label: string;
   value: ReactNode;
   valueClassName?: string;
+}
+
+export interface RaportKedisiplinanRow {
+  label: string;
+  value?: ReactNode;
+  valueClassName?: string;
   highlightRow?: boolean;
+  splitColumns?: [RaportKedisiplinanSplitColumn, RaportKedisiplinanSplitColumn];
 }
 
 interface RaportFooterSectionsProps {
@@ -20,6 +27,8 @@ interface RaportFooterSectionsProps {
     persentase?: number | null;
   } | null;
   kedisiplinanRows: RaportKedisiplinanRow[] | null;
+  catatanTitle?: string;
+  catatanContent?: ReactNode;
   namaWali?: string | null;
   kepalaMadin?: string | null;
   showIcons?: boolean;
@@ -62,12 +71,14 @@ export function KepalaMadinSignatureColumn({
 }
 
 /**
- * Bagian bawah raport Halaman 1 A4: Tabel B (Presensi) dan Tabel C (Kedisiplinan)
- * tersusun bertumpuk penuh lebar, diikuti ruang tanda tangan resmi di bagian bawah.
+ * Bagian bawah raport Halaman 1 A4: Tabel B (Presensi), Tabel C (Kedisiplinan),
+ * dan kotak D (Catatan Wali Kelas) yang mengisi sisa tinggi halaman di atas tanda tangan resmi.
  */
 export default function RaportFooterSections({
   absensi,
   kedisiplinanRows,
+  catatanTitle = 'D. Catatan Wali Kelas:',
+  catatanContent,
   namaWali,
   kepalaMadin,
   showIcons = true,
@@ -134,21 +145,51 @@ export default function RaportFooterSections({
             {showIcons && <ShieldCheck size={14} className="text-emerald-600 shrink-0" />}
             <span>C. Kedisiplinan &amp; Ketertiban</span>
           </h5>
-          <div className="border border-gray-300 rounded-xl overflow-hidden text-[11px]">
-            <table className="w-full border-collapse">
-              <tbody className="divide-y divide-gray-200">
-                {kedisiplinanRows.map((row) => (
-                  <tr key={row.label} className={row.highlightRow ? 'bg-gray-100 font-bold' : undefined}>
-                    <td className="py-1.5 px-2.5 w-48 font-semibold bg-gray-50 border-r border-gray-200 whitespace-nowrap">
-                      {row.label}
-                    </td>
-                    <td className={`py-1.5 px-2.5 ${row.valueClassName || 'text-gray-800 font-bold'}`}>
-                      {row.value}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="border border-gray-300 rounded-xl overflow-hidden text-[11px] divide-y divide-gray-200">
+            {kedisiplinanRows.map((row) =>
+              row.splitColumns ? (
+                <div
+                  key={row.label}
+                  className={`grid grid-cols-2 divide-x divide-gray-200 ${row.highlightRow ? 'bg-gray-100 font-bold' : ''}`}
+                >
+                  {row.splitColumns.map((col) => (
+                    <div
+                      key={col.label}
+                      className="py-1.5 px-2 text-center flex items-center justify-center flex-wrap gap-x-2"
+                    >
+                      <span className="font-semibold text-gray-700">{col.label}</span>
+                      <span className={col.valueClassName || 'text-gray-800 font-bold'}>
+                        {col.value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div
+                  key={row.label}
+                  className={`flex items-stretch ${row.highlightRow ? 'bg-gray-100 font-bold' : ''}`}
+                >
+                  <div className="py-1.5 px-2.5 w-48 shrink-0 font-semibold bg-gray-50 border-r border-gray-200 whitespace-nowrap">
+                    {row.label}
+                  </div>
+                  <div className={`py-1.5 px-2.5 flex-1 min-w-0 break-words ${row.valueClassName || 'text-gray-800 font-bold'}`}>
+                    {row.value}
+                  </div>
+                </div>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* D. CATATAN WALI KELAS — mengisi ruang kosong di bawah C. Kedisiplinan & Ketertiban */}
+      {catatanContent && (
+        <div className="border border-gray-300 rounded-xl p-3 mb-2 bg-gray-50 print:bg-transparent print:break-inside-avoid flex-1 min-h-[84px] flex flex-col">
+          <h6 className="shrink-0 font-bold text-[11px] uppercase tracking-wider text-gray-700 mb-1">
+            {catatanTitle}
+          </h6>
+          <div className="flex flex-1 flex-col text-xs text-gray-800">
+            {catatanContent}
           </div>
         </div>
       )}
