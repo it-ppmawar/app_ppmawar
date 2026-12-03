@@ -3,6 +3,12 @@
 import type { ReactNode } from 'react';
 import { ClipboardCheck, ShieldCheck } from 'lucide-react';
 
+export interface RaportKedisiplinanCard {
+  label: string;
+  value: ReactNode;
+  valueClassName?: string;
+}
+
 export interface RaportKedisiplinanSplitColumn {
   label: string;
   value: ReactNode;
@@ -26,6 +32,7 @@ interface RaportFooterSectionsProps {
     alpa?: number | null;
     persentase?: number | null;
   } | null;
+  kedisiplinanCards?: RaportKedisiplinanCard[] | null;
   kedisiplinanRows: RaportKedisiplinanRow[] | null;
   catatanTitle?: string;
   catatanContent?: ReactNode;
@@ -76,6 +83,7 @@ export function KepalaMadinSignatureColumn({
  */
 export default function RaportFooterSections({
   absensi,
+  kedisiplinanCards,
   kedisiplinanRows,
   catatanTitle = 'D. Catatan Wali Kelas:',
   catatanContent,
@@ -139,46 +147,65 @@ export default function RaportFooterSections({
         </div>
       )}
 
-      {kedisiplinanRows && kedisiplinanRows.length > 0 && (
+      {((kedisiplinanCards && kedisiplinanCards.length > 0) || (kedisiplinanRows && kedisiplinanRows.length > 0)) && (
         <div className="mb-3 print:mb-2.5 print:break-inside-avoid">
           <h5 className="font-bold text-xs print:text-[11px] uppercase tracking-wider text-gray-700 mb-1.5 flex items-center gap-1.5 whitespace-nowrap">
             {showIcons && <ShieldCheck size={14} className="text-emerald-600 shrink-0" />}
             <span>C. Kedisiplinan &amp; Ketertiban</span>
           </h5>
-          <div className="border border-gray-300 rounded-xl overflow-hidden text-[11px] divide-y divide-gray-200">
-            {kedisiplinanRows.map((row) =>
-              row.splitColumns ? (
+          {kedisiplinanCards && kedisiplinanCards.length > 0 && (
+            <div className="grid grid-cols-3 gap-2 print:gap-2 mb-2 print:mb-1.5">
+              {kedisiplinanCards.map((card) => (
                 <div
-                  key={row.label}
-                  className={`grid grid-cols-2 divide-x divide-gray-200 ${row.highlightRow ? 'bg-gray-100 font-bold' : ''}`}
+                  key={card.label}
+                  className="rounded-xl border border-gray-300 bg-gray-50 print:bg-white px-3 py-2 flex flex-col justify-between"
                 >
-                  {row.splitColumns.map((col) => (
-                    <div
-                      key={col.label}
-                      className="py-1.5 px-2 text-center flex items-center justify-center flex-wrap gap-x-2"
-                    >
-                      <span className="font-semibold text-gray-700">{col.label}</span>
-                      <span className={col.valueClassName || 'text-gray-800 font-bold'}>
-                        {col.value}
-                      </span>
+                  <div className="text-[10px] print:text-[9px] uppercase text-gray-500 font-bold">
+                    {card.label}
+                  </div>
+                  <div className={`text-[13px] print:text-[11px] leading-snug break-words mt-0.5 ${card.valueClassName || 'font-black text-gray-900'}`}>
+                    {card.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {kedisiplinanRows && kedisiplinanRows.length > 0 && (
+            <div className="border border-gray-300 rounded-xl overflow-hidden text-[11px] divide-y divide-gray-200">
+              {kedisiplinanRows.map((row) =>
+                row.splitColumns ? (
+                  <div
+                    key={row.label}
+                    className={`grid grid-cols-2 divide-x divide-gray-200 ${row.highlightRow ? 'bg-gray-100 font-bold' : ''}`}
+                  >
+                    {row.splitColumns.map((col) => (
+                      <div
+                        key={col.label}
+                        className="py-1.5 px-2 text-center flex items-center justify-center flex-wrap gap-x-2"
+                      >
+                        <span className="font-semibold text-gray-700">{col.label}</span>
+                        <span className={col.valueClassName || 'text-gray-800 font-bold'}>
+                          {col.value}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div
+                    key={row.label}
+                    className={`flex items-stretch ${row.highlightRow ? 'bg-gray-100 font-bold' : ''}`}
+                  >
+                    <div className="py-1.5 px-2.5 w-48 shrink-0 font-semibold bg-gray-50 border-r border-gray-200 whitespace-nowrap">
+                      {row.label}
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div
-                  key={row.label}
-                  className={`flex items-stretch ${row.highlightRow ? 'bg-gray-100 font-bold' : ''}`}
-                >
-                  <div className="py-1.5 px-2.5 w-48 shrink-0 font-semibold bg-gray-50 border-r border-gray-200 whitespace-nowrap">
-                    {row.label}
+                    <div className={`py-1.5 px-2.5 flex-1 min-w-0 break-words ${row.valueClassName || 'text-gray-800 font-bold'}`}>
+                      {row.value}
+                    </div>
                   </div>
-                  <div className={`py-1.5 px-2.5 flex-1 min-w-0 break-words ${row.valueClassName || 'text-gray-800 font-bold'}`}>
-                    {row.value}
-                  </div>
-                </div>
-              )
-            )}
-          </div>
+                )
+              )}
+            </div>
+          )}
         </div>
       )}
 

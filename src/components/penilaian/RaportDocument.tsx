@@ -5,6 +5,7 @@ import { calcPredikatFromInput, isEmptyScoreVal, resolvePengaturanNilai } from '
 import RaportKopHeader from '@/components/penilaian/RaportKopHeader';
 import RaportFooterSections, {
   KepalaMadinSignatureColumn,
+  RaportKedisiplinanCard,
   RaportKedisiplinanRow,
   formatTanggalRaport,
 } from '@/components/penilaian/RaportFooterSections';
@@ -149,6 +150,24 @@ export default function RaportDocument({
     { label: 'Semester , TA', labelWidth: 'w-24 print:w-[86px]', value: semesterTaValue },
   ];
 
+  const kedisiplinanCards: RaportKedisiplinanCard[] = [
+    {
+      label: 'Predikat Kedisiplinan',
+      value: raportData.rekap_kedisiplinan?.predikat || 'Sangat Baik',
+      valueClassName: 'font-black text-emerald-800',
+    },
+    {
+      label: 'Predikat Akhlak',
+      value: editCatatan?.akhlak ?? catatan.akhlak ?? 'Baik',
+      valueClassName: 'font-black text-gray-900',
+    },
+    {
+      label: 'Capaian Tahfidz',
+      value: tahfidzText || '-',
+      valueClassName: 'font-black text-gray-900',
+    },
+  ];
+
   const kedisiplinanRows: RaportKedisiplinanRow[] = [
     {
       label: 'Total Poin Pelanggaran',
@@ -162,26 +181,6 @@ export default function RaportDocument({
           ? 'Tidak ada catatan pelanggaran.'
           : `${raportData.rekap_kedisiplinan.riwayat[0].jenis} (${raportData.rekap_kedisiplinan.riwayat[0].deskripsi || '-'})`,
       valueClassName: 'text-gray-600 italic font-normal',
-    },
-    {
-      label: 'Predikat Kedisiplinan & Akhlak',
-      splitColumns: [
-        {
-          label: 'Predikat Kedisiplinan',
-          value: raportData.rekap_kedisiplinan?.predikat || 'Sangat Baik',
-          valueClassName: 'font-black text-emerald-800',
-        },
-        {
-          label: 'Predikat Akhlak',
-          value: editCatatan?.akhlak ?? catatan.akhlak ?? 'Baik',
-          valueClassName: 'font-bold text-gray-800',
-        },
-      ],
-    },
-    {
-      label: 'Capaian Tahfidz',
-      value: tahfidzText || '-',
-      valueClassName: 'font-bold text-gray-800',
     },
     {
       label: 'Keputusan Akhir',
@@ -262,6 +261,7 @@ export default function RaportDocument({
 
           <RaportFooterSections
             absensi={raportData.rekap_absensi || {}}
+            kedisiplinanCards={kedisiplinanCards}
             kedisiplinanRows={kedisiplinanRows}
             catatanTitle="D. Catatan Wali Kelas:"
             catatanContent={
