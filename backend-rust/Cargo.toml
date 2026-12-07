@@ -1,0 +1,43 @@
+[package]
+name = "ppmawar-rust"
+version = "0.1.0"
+edition = "2024"
+description = "Sidecar & Backend Rust (Axum + Tokio + SQLx) untuk App PP. Matholi'ul Anwar"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tokio-stream = "0.1"
+futures-util = "0.3"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace", "compression-gzip"] }
+
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "mysql", "chrono"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+moka = { version = "0.12", features = ["future"] }
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+urlencoding = "2"
+memory-stats = "1.2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "charset", "http2"] }
+
+# Windows: pakai Schannel bawaan OS (zero C compiler needed pada toolchain GNU/MSVC)
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
+sqlx = { version = "0.8", default-features = false, features = ["tls-native-tls"] }
+
+# Linux/VPS: pakai Rustls statis (tidak bergantung versi libssl.so di VPS)
+[target.'cfg(not(windows))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+sqlx = { version = "0.8", default-features = false, features = ["tls-rustls-ring-webpki"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
