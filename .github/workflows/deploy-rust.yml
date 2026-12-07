@@ -138,29 +138,32 @@ jobs:
           username: ${{ secrets.VPS_USERNAME || secrets.FTP_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: 22
-          script_stop: true
+          script_stop: false
           script: |
-            set -e
-            echo "🚀 Menyalakan ppmawar-rust di VPS..."
-            source ~/.bashrc 2>/dev/null || true
-            source ~/.profile 2>/dev/null || true
-            if [ -s "$HOME/.nvm/nvm.sh" ]; then . "$HOME/.nvm/nvm.sh"; fi
-            cd "${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust"
+            bash -e <<'REMOTE_EOF'
+            echo "🚀 Menyalakan ppmawar-rust di VPS (user=$(whoami))..."
+            export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+            [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" || true
+            TARGET_DIR="${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust"
+            cd "$TARGET_DIR"
             echo "📂 Direktori Rust: $(pwd)"
             ls -lh bin/
-            chmod +x bin/ppmawar-rust.new
-            mv -f bin/ppmawar-rust.new bin/ppmawar-rust
-            if systemctl list-unit-files 2>/dev/null | grep -q '^ppmawar-rust.service'; then
-              systemctl restart ppmawar-rust
-            elif command -v pm2 >/dev/null 2>&1; then
-              if pm2 describe ppmawar-rust >/dev/null 2>&1; then
-                pm2 restart ppmawar-rust --update-env
+            if [ -f bin/ppmawar-rust.new ]; then
+              chmod +x bin/ppmawar-rust.new
+              mv -f bin/ppmawar-rust.new bin/ppmawar-rust
+            fi
+            chmod +x bin/ppmawar-rust
+            PM2_BIN="$(command -v pm2 || true)"
+            echo "🔎 PM2_BIN=${PM2_BIN:-none}"
+            if [ -n "$PM2_BIN" ]; then
+              if "$PM2_BIN" describe ppmawar-rust >/dev/null 2>&1; then
+                "$PM2_BIN" restart ppmawar-rust --update-env
               else
-                pm2 start ./bin/ppmawar-rust --name ppmawar-rust --interpreter none --cwd "$(pwd)" --max-memory-restart 150M
+                "$PM2_BIN" start ./bin/ppmawar-rust --name ppmawar-rust --interpreter none --cwd "$(pwd)" --max-memory-restart 150M
               fi
-              pm2 save
+              "$PM2_BIN" save || true
             else
-              echo "❌ Tidak ditemukan systemd unit ppmawar-rust maupun pm2 di PATH ($PATH)"
+              echo "❌ pm2 tidak ditemukan di PATH=$PATH"
               exit 1
             fi
             sleep 2
@@ -168,11 +171,12 @@ jobs:
             if ! curl -fsS http://127.0.0.1:4000/api/health; then
               echo ""
               echo "❌ Health check gagal! Log terakhir PM2:"
-              pm2 logs ppmawar-rust --lines 30 --nostream || true
+              "$PM2_BIN" logs ppmawar-rust --lines 30 --nostream || true
               exit 1
             fi
             echo ""
             echo "✅ ppmawar-rust aktif dan sehat di 127.0.0.1:4000!"
+            REMOTE_EOF
 
       - name: Prepare Target Dir on VPS (Password)
         env:
@@ -212,29 +216,32 @@ jobs:
           username: ${{ secrets.VPS_USERNAME || secrets.FTP_USERNAME }}
           password: ${{ secrets.VPS_PASSWORD || secrets.FTP_PASSWORD }}
           port: 22
-          script_stop: true
+          script_stop: false
           script: |
-            set -e
-            echo "🚀 Menyalakan ppmawar-rust di VPS..."
-            source ~/.bashrc 2>/dev/null || true
-            source ~/.profile 2>/dev/null || true
-            if [ -s "$HOME/.nvm/nvm.sh" ]; then . "$HOME/.nvm/nvm.sh"; fi
-            cd "${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust"
+            bash -e <<'REMOTE_EOF'
+            echo "🚀 Menyalakan ppmawar-rust di VPS (user=$(whoami))..."
+            export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+            [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" || true
+            TARGET_DIR="${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust"
+            cd "$TARGET_DIR"
             echo "📂 Direktori Rust: $(pwd)"
             ls -lh bin/
-            chmod +x bin/ppmawar-rust.new
-            mv -f bin/ppmawar-rust.new bin/ppmawar-rust
-            if systemctl list-unit-files 2>/dev/null | grep -q '^ppmawar-rust.service'; then
-              systemctl restart ppmawar-rust
-            elif command -v pm2 >/dev/null 2>&1; then
-              if pm2 describe ppmawar-rust >/dev/null 2>&1; then
-                pm2 restart ppmawar-rust --update-env
+            if [ -f bin/ppmawar-rust.new ]; then
+              chmod +x bin/ppmawar-rust.new
+              mv -f bin/ppmawar-rust.new bin/ppmawar-rust
+            fi
+            chmod +x bin/ppmawar-rust
+            PM2_BIN="$(command -v pm2 || true)"
+            echo "🔎 PM2_BIN=${PM2_BIN:-none}"
+            if [ -n "$PM2_BIN" ]; then
+              if "$PM2_BIN" describe ppmawar-rust >/dev/null 2>&1; then
+                "$PM2_BIN" restart ppmawar-rust --update-env
               else
-                pm2 start ./bin/ppmawar-rust --name ppmawar-rust --interpreter none --cwd "$(pwd)" --max-memory-restart 150M
+                "$PM2_BIN" start ./bin/ppmawar-rust --name ppmawar-rust --interpreter none --cwd "$(pwd)" --max-memory-restart 150M
               fi
-              pm2 save
+              "$PM2_BIN" save || true
             else
-              echo "❌ Tidak ditemukan systemd unit ppmawar-rust maupun pm2 di PATH ($PATH)"
+              echo "❌ pm2 tidak ditemukan di PATH=$PATH"
               exit 1
             fi
             sleep 2
@@ -242,8 +249,9 @@ jobs:
             if ! curl -fsS http://127.0.0.1:4000/api/health; then
               echo ""
               echo "❌ Health check gagal! Log terakhir PM2:"
-              pm2 logs ppmawar-rust --lines 30 --nostream || true
+              "$PM2_BIN" logs ppmawar-rust --lines 30 --nostream || true
               exit 1
             fi
             echo ""
             echo "✅ ppmawar-rust aktif dan sehat di 127.0.0.1:4000!"
+            REMOTE_EOF
