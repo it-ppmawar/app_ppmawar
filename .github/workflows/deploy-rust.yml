@@ -1,0 +1,219 @@
+name: Build & Deploy Rust Backend (VPS)
+
+on:
+  push:
+    paths:
+      - 'backend-rust/**'
+      - '.github/workflows/deploy-rust.yml'
+  workflow_dispatch:
+    inputs:
+      deploy_to_vps:
+        description: 'Upload binary ke VPS dan restart service setelah build sukses?'
+        required: true
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+concurrency:
+  group: deploy-rust-vps
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    name: Clippy, Test & Static Linux Build (musl for OpenCloudOS 9)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install musl-tools (untuk static binary lintas versi glibc)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-tools
+
+      - name: Install Rust Stable Toolchain + musl target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: x86_64-unknown-linux-musl
+
+      - name: Cache Cargo Registry & Build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            backend-rust/target/
+          key: ${{ runner.os }}-cargo-musl-${{ hashFiles('backend-rust/Cargo.toml', 'backend-rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-musl-
+
+      - name: Check Rust Formatting
+        working-directory: backend-rust
+        run: cargo fmt --check
+
+      - name: Run Clippy (Deny Warnings & Unwrap/Expect)
+        working-directory: backend-rust
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run Unit Tests
+        working-directory: backend-rust
+        run: cargo test
+
+      - name: Build 100% Static Linux Binary (Kompatibel OpenCloudOS 9 / RHEL 9 / Ubuntu)
+        working-directory: backend-rust
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: |
+          cargo build --release --target x86_64-unknown-linux-musl
+          ls -lh target/x86_64-unknown-linux-musl/release/ppmawar-rust
+          file target/x86_64-unknown-linux-musl/release/ppmawar-rust
+          ldd target/x86_64-unknown-linux-musl/release/ppmawar-rust || true
+
+      - name: Upload Static Linux Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ppmawar-rust-linux-x86_64-musl
+          path: backend-rust/target/x86_64-unknown-linux-musl/release/ppmawar-rust
+          retention-days: 14
+
+  deploy:
+    name: Upload Static Binary to VPS via SSH
+    needs: build-and-verify
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_vps == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Download Built Binary
+        uses: actions/download-artifact@v4
+        with:
+          name: ppmawar-rust-linux-x86_64-musl
+          path: ./dist-rust
+
+      - name: Stage Atomic Binary Filename
+        run: mv ./dist-rust/ppmawar-rust ./dist-rust/ppmawar-rust.new
+
+      - name: Prepare Target Dir on VPS (SSH Key)
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        if: env.SSH_KEY != ''
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST || secrets.FTP_SERVER }}
+          username: ${{ secrets.VPS_USERNAME || secrets.FTP_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: 22
+          script_stop: true
+          script: |
+            mkdir -p "${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust/bin"
+
+      - name: Upload Binary to VPS (SSH Key)
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        if: env.SSH_KEY != ''
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST || secrets.FTP_SERVER }}
+          username: ${{ secrets.VPS_USERNAME || secrets.FTP_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: 22
+          source: "dist-rust/ppmawar-rust.new"
+          target: "${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust/bin"
+          strip_components: 1
+
+      - name: Restart Rust Service on VPS (SSH Key)
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        if: env.SSH_KEY != ''
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST || secrets.FTP_SERVER }}
+          username: ${{ secrets.VPS_USERNAME || secrets.FTP_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: 22
+          script_stop: true
+          script: |
+            source ~/.bashrc 2>/dev/null || true
+            source ~/.profile 2>/dev/null || true
+            [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
+            cd "${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust"
+            chmod +x bin/ppmawar-rust.new
+            mv -f bin/ppmawar-rust.new bin/ppmawar-rust
+            if systemctl list-unit-files 2>/dev/null | grep -q '^ppmawar-rust.service'; then
+              systemctl restart ppmawar-rust
+            elif command -v pm2 >/dev/null 2>&1; then
+              if pm2 describe ppmawar-rust >/dev/null 2>&1; then
+                pm2 restart ppmawar-rust --update-env
+              else
+                pm2 start ./bin/ppmawar-rust --name ppmawar-rust --cwd "$(pwd)" --max-memory-restart 150M
+              fi
+              pm2 save
+            fi
+            sleep 1
+            curl -fsS http://127.0.0.1:4000/api/health
+
+      - name: Prepare Target Dir on VPS (Password)
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        if: env.SSH_KEY == ''
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST || secrets.FTP_SERVER }}
+          username: ${{ secrets.VPS_USERNAME || secrets.FTP_USERNAME }}
+          password: ${{ secrets.VPS_PASSWORD || secrets.FTP_PASSWORD }}
+          port: 22
+          script_stop: true
+          script: |
+            mkdir -p "${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust/bin"
+
+      - name: Upload Binary to VPS (Password)
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        if: env.SSH_KEY == ''
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST || secrets.FTP_SERVER }}
+          username: ${{ secrets.VPS_USERNAME || secrets.FTP_USERNAME }}
+          password: ${{ secrets.VPS_PASSWORD || secrets.FTP_PASSWORD }}
+          port: 22
+          source: "dist-rust/ppmawar-rust.new"
+          target: "${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust/bin"
+          strip_components: 1
+
+      - name: Restart Rust Service on VPS (Password)
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        if: env.SSH_KEY == ''
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST || secrets.FTP_SERVER }}
+          username: ${{ secrets.VPS_USERNAME || secrets.FTP_USERNAME }}
+          password: ${{ secrets.VPS_PASSWORD || secrets.FTP_PASSWORD }}
+          port: 22
+          script_stop: true
+          script: |
+            source ~/.bashrc 2>/dev/null || true
+            source ~/.profile 2>/dev/null || true
+            [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
+            cd "${{ secrets.VPS_TARGET_DIR || secrets.FTP_TARGET_DIR }}/backend-rust"
+            chmod +x bin/ppmawar-rust.new
+            mv -f bin/ppmawar-rust.new bin/ppmawar-rust
+            if systemctl list-unit-files 2>/dev/null | grep -q '^ppmawar-rust.service'; then
+              systemctl restart ppmawar-rust
+            elif command -v pm2 >/dev/null 2>&1; then
+              if pm2 describe ppmawar-rust >/dev/null 2>&1; then
+                pm2 restart ppmawar-rust --update-env
+              else
+                pm2 start ./bin/ppmawar-rust --name ppmawar-rust --cwd "$(pwd)" --max-memory-restart 150M
+              fi
+              pm2 save
+            fi
+            sleep 1
+            curl -fsS http://127.0.0.1:4000/api/health
