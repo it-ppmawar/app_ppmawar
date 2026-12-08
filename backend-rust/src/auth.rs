@@ -167,13 +167,15 @@ pub fn verify_compact_stateless_token(token: &str, secret: &str) -> Option<Value
     if !token.starts_with("s_") || token.len() < 20 {
         return None;
     }
-    let last_underscore = token.rfind('_')?;
-    if last_underscore <= 2 {
+    // Signature is 12-byte HMAC encoded with URL_SAFE_NO_PAD (always 16 ASCII chars).
+    // Slice at exact offset `len - 17` instead of `rfind('_')` because base64url itself uses `_`.
+    let sep_idx = token.len().checked_sub(17)?;
+    if sep_idx <= 2 || token.as_bytes().get(sep_idx) != Some(&b'_') {
         return None;
     }
 
-    let payload_b64 = &token[2..last_underscore];
-    let sig_b64 = &token[last_underscore + 1..];
+    let payload_b64 = &token[2..sep_idx];
+    let sig_b64 = &token[sep_idx + 1..];
 
     let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).ok()?;
     mac.update(format!("s_{payload_b64}").as_bytes());
