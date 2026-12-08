@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { NextRequest } from 'next/server';
+import { requireAttendanceOperator } from '@/lib/auth/attendanceAuth';
 import db from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 
@@ -27,6 +28,14 @@ function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2:
  */
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireAttendanceOperator(request);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, error: auth.message, message: auth.message },
+        { status: auth.status }
+      );
+    }
+
     const { murid_id, selectedSchedule, userLat, userLng } = await request.json();
 
     if (!murid_id || isNaN(Number(murid_id))) {

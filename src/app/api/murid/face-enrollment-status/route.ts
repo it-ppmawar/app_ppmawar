@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireAttendanceOperator } from '@/lib/auth/attendanceAuth';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import fs from 'fs';
@@ -10,6 +11,13 @@ import path from 'path';
  */
 export async function GET(request: Request) {
   try {
+    const auth = await requireAttendanceOperator(request);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, error: auth.message, message: auth.message },
+        { status: auth.status }
+      );
+    }
     // Auto-create murid_face table if not exists (self-healing migration)
     await pool.execute(`
       CREATE TABLE IF NOT EXISTS murid_face (

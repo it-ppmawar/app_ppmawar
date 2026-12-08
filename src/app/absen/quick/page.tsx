@@ -335,7 +335,9 @@ function QuickAbsenContent() {
       setQuickFaceStatusMsg('Memuat database wajah santri...');
       let db = quickFaceDbRef.current;
       if (!db.length) {
-        const res = await fetch('/api/murid/face-descriptor');
+        const res = await fetch('/api/murid/face-descriptor', {
+          headers: token ? { 'x-quick-token': token } : undefined,
+        });
         const dbData = await res.json();
         if (!dbData.success || !dbData.data?.length) {
           setQuickFaceStatus('error');
