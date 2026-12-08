@@ -24,6 +24,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "2"
 urlencoding = "2"
 memory-stats = "1.2"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+subtle = "2"
 reqwest = { version = "0.12", default-features = false, features = ["json", "charset", "http2"] }
 
 # Windows: pakai Schannel bawaan OS (zero C compiler needed pada toolchain GNU/MSVC)

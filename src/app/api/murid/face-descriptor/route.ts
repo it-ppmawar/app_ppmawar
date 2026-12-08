@@ -185,6 +185,15 @@ export async function POST(request: Request) {
 
     await pool.execute<ResultSetHeader>(sql, [murid_id, descriptorJson, foto_source || null]);
 
+    // Trigger instant reload pada FaceIndex di sidecar Rust (non-blocking, tidak menggagalkan enrollment)
+    const rustBase = process.env.RUST_INTERNAL_URL || 'http://127.0.0.1:4000';
+    const cronSecret = process.env.CRON_SECRET || '';
+    fetch(`${rustBase}/api/internal/face/reload`, {
+      method: 'POST',
+      headers: cronSecret ? { 'x-cron-secret': cronSecret } : undefined,
+      signal: AbortSignal.timeout(2000),
+    }).catch(() => {});
+
     return NextResponse.json({ success: true, message: `Vektor wajah murid_id ${murid_id} berhasil disimpan` });
   } catch (error: any) {
     console.error('Error saving face descriptor:', error);

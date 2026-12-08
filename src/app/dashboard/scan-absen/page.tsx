@@ -381,6 +381,8 @@ function ScanAbsenInner() {
   const targetDropdownRef = useRef<HTMLDivElement | null>(null);
   const faceApiRef = useRef<any>(null);
   const faceDbRef = useRef<FaceDescriptor[]>([]);
+  const useRustFaceMatchRef = useRef<boolean>(false);
+  const faceDetectBusyRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -706,19 +708,40 @@ function ScanAbsenInner() {
     if (resetScanning) setIsScanning(false);
   }, []);
 
-  const loadFaceDb = useCallback(async () => {
+  const loadFaceDb = useCallback(async (): Promise<{ count: number; db: FaceDescriptor[] }> => {
+    // 1. Prioritas: Rust In-Memory Face Engine (~150 byte status, tanpa unduh 1,8 MB vektor ke HP)
+    try {
+      const statusRes = await fetch('/api/face/status');
+      if (statusRes.ok) {
+        const statusData = await statusRes.json();
+        if (statusData.success && statusData.ready) {
+          useRustFaceMatchRef.current = true;
+          faceDbRef.current = [];
+          setFaceDb([]);
+          setFaceDbCount(Number(statusData.count || 0));
+          return { count: Number(statusData.count || 0), db: [] };
+        }
+      }
+    } catch {
+      // Fallback ke mode lokal Next.js jika sidecar Rust belum aktif
+    }
+
+    // 2. Fallback lokal (mis. dev lokal tanpa sidecar Rust)
+    useRustFaceMatchRef.current = false;
     const res = await fetch('/api/murid/face-descriptor');
     const data = await res.json();
-    if (!data.success) throw new Error('Gagal memuat database wajah');
+    if (!data.success) throw new Error(data.message || 'Gagal memuat database wajah');
     faceDbRef.current = data.data;
     setFaceDb(data.data);
     setFaceDbCount(data.count);
-    return data.data as FaceDescriptor[];
+    return { count: data.count, db: data.data as FaceDescriptor[] };
   }, []);
 
   const runDetectionLoop = useCallback((faceapi: any, db: FaceDescriptor[]) => {
+    faceDetectBusyRef.current = false;
     faceDetectIntervalRef.current = setInterval(async () => {
-      if (!videoRef.current || !faceapi) return;
+      if (!videoRef.current || !faceapi || faceDetectBusyRef.current) return;
+      faceDetectBusyRef.current = true;
       try {
         const detection = await faceapi
           .detectSingleFace(videoRef.current, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 }))
@@ -727,6 +750,33 @@ function ScanAbsenInner() {
 
         if (!detection) return;
         const descriptor = Array.from(detection.descriptor) as number[];
+
+        if (useRustFaceMatchRef.current) {
+          const matchRes = await fetch('/api/face/match', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ descriptor, threshold: 0.45 }),
+          });
+          if (matchRes.ok) {
+            const matchData = await matchRes.json();
+            if (matchData.success && matchData.matched && matchData.match) {
+              setDetectResult({
+                nama: matchData.match.nama,
+                score: matchData.match.score,
+                murid_id: matchData.match.murid_id,
+              });
+              setFaceStatus('detected');
+              if (faceDetectIntervalRef.current) {
+                clearInterval(faceDetectIntervalRef.current);
+                faceDetectIntervalRef.current = null;
+              }
+            } else {
+              // Wajah terdeteksi tapi tidak cocok → simpan descriptor untuk quick pairing
+              setLastUnknownDescriptor(descriptor);
+            }
+          }
+          return;
+        }
 
         let bestMatch: FaceDescriptor | null = null;
         let bestDist = Infinity;
@@ -741,13 +791,19 @@ function ScanAbsenInner() {
           const similarity = Math.round((1 - bestDist / 0.6) * 100);
           setDetectResult({ nama: bestMatch.nama, score: similarity, murid_id: bestMatch.murid_id });
           setFaceStatus('detected');
-          clearInterval(faceDetectIntervalRef.current!);
-          faceDetectIntervalRef.current = null;
+          if (faceDetectIntervalRef.current) {
+            clearInterval(faceDetectIntervalRef.current);
+            faceDetectIntervalRef.current = null;
+          }
         } else {
           // Wajah terdeteksi tapi tidak cocok → simpan descriptor untuk quick pairing
           setLastUnknownDescriptor(descriptor);
         }
-      } catch (e) { console.warn('Detection frame error:', e); }
+      } catch (e) {
+        console.warn('Detection frame error:', e);
+      } finally {
+        faceDetectBusyRef.current = false;
+      }
     }, 800);
   }, []);
 
@@ -765,10 +821,10 @@ function ScanAbsenInner() {
       faceApiRef.current = faceapi;
 
       setFaceStatus('loading-db');
-      setFaceStatusMsg('Memuat database wajah santri...');
-      const db = await loadFaceDb();
+      setFaceStatusMsg('Menyiapkan engine wajah santri...');
+      const { count, db } = await loadFaceDb();
 
-      if (db.length === 0) {
+      if (count === 0) {
         setFaceStatus('error');
         setFaceStatusMsg('Belum ada santri ter-enroll. Jalankan Batch Enrollment di menu Face AI Enrollment.');
         setIsScanning(false);
@@ -783,7 +839,7 @@ function ScanAbsenInner() {
       if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
 
       setFaceStatus('scanning');
-      setFaceStatusMsg(`${db.length} santri ter-enroll. Arahkan wajah ke kamera...`);
+      setFaceStatusMsg(`${count} santri ter-enroll. Arahkan wajah ke kamera...`);
       runDetectionLoop(faceapi, db);
       scrollToCamera();
     } catch (err: any) {
@@ -830,7 +886,7 @@ function ScanAbsenInner() {
     setDetectResult(null);
     setFaceStatus('scanning');
     setFaceStatusMsg('Arahkan wajah ke kamera...');
-    if (faceApiRef.current && faceDbRef.current.length > 0) {
+    if (faceApiRef.current && (useRustFaceMatchRef.current || faceDbRef.current.length > 0)) {
       runDetectionLoop(faceApiRef.current, faceDbRef.current);
     }
   };
@@ -1404,7 +1460,7 @@ function ScanAbsenInner() {
             <ul className="text-xs text-violet-600 dark:text-violet-400 space-y-1 pl-1">
               <li>🧠 Model AI dimuat sekali, cached di browser</li>
               <li>⚡ Deteksi wajah real-time menggunakan WebGL GPU acceleration</li>
-              <li>🔒 Pencocokan dilakukan murni di browser (tanpa kirim foto ke server)</li>
+              <li>🔒 Tanpa kirim foto ke server — hanya vektor 128 angka dicocokkan instan di server Rust</li>
               <li>📋 Otomatis mencatat ke jadwal aktif — sinkron dengan Rekapitulasi ✅</li>
             </ul>
             {enrollStats && enrollStats.enrolled > 0 ? (

@@ -1,5 +1,6 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
+mod auth;
 mod config;
 mod db;
 mod error;
@@ -31,6 +32,7 @@ async fn main() {
     let pool = db::create_pool(&config);
     let poll_interval = Duration::from_millis(config.panggilan_poll_interval_ms);
     let stale_seconds = config.panggilan_stale_seconds;
+    let face_refresh_interval = Duration::from_secs(config.face_refresh_interval_secs);
     let bind_addr = config.bind_addr();
 
     let state = match AppState::new(config, pool.clone()) {
@@ -42,7 +44,10 @@ async fn main() {
     };
 
     // Jalankan 1 dispatcher terpusat O(1) untuk seluruh klien SSE TOA
-    Arc::clone(&state.panggilan_hub).spawn_dispatcher(pool, poll_interval, stale_seconds);
+    Arc::clone(&state.panggilan_hub).spawn_dispatcher(pool.clone(), poll_interval, stale_seconds);
+
+    // Muat & segarkan FaceIndex 128-d di RAM secara berkala
+    Arc::clone(&state.face_index).spawn_periodic_refresh(pool, face_refresh_interval);
 
     // Jalankan cron worker (opt-in via ENABLE_CRON_WORKERS=true)
     workers::spawn_cron_workers(state.clone());

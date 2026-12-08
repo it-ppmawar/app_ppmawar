@@ -12,12 +12,14 @@ pub struct AppConfig {
     pub db_name: String,
     pub db_max_connections: u32,
     pub next_internal_url: String,
+    pub jwt_secret: String,
     pub cron_secret: Option<String>,
     pub enable_cron_workers: bool,
     pub tts_cache_max_bytes: u64,
     pub tts_cache_ttl_secs: u64,
     pub panggilan_poll_interval_ms: u64,
     pub panggilan_stale_seconds: i64,
+    pub face_refresh_interval_secs: u64,
     pub android_app_id: String,
     pub android_app_sha256_fingerprints: String,
     pub ios_app_id_prefix: String,
@@ -54,6 +56,7 @@ impl AppConfig {
             db_name: env_string("DB_NAME", "ppmawaro_app_ppma"),
             db_max_connections: env_parse("DB_MAX_CONNECTIONS", 10).clamp(2, 50),
             next_internal_url,
+            jwt_secret: env_string("JWT_SECRET", "supersecret_jwt_key_absensi_123"),
             cron_secret: env::var("CRON_SECRET")
                 .ok()
                 .map(|s| s.trim().to_string())
@@ -64,6 +67,8 @@ impl AppConfig {
             panggilan_poll_interval_ms: env_parse("PANGGILAN_POLL_INTERVAL_MS", 1500)
                 .clamp(300, 10_000),
             panggilan_stale_seconds: env_parse("PANGGILAN_STALE_SECONDS", 90).clamp(30, 600),
+            face_refresh_interval_secs: env_parse("FACE_REFRESH_INTERVAL_SECS", 300)
+                .clamp(30, 3600),
             android_app_id: env_string("ANDROID_APP_ID", ""),
             android_app_sha256_fingerprints: env_string("ANDROID_APP_SHA256_CERT_FINGERPRINTS", ""),
             ios_app_id_prefix: env_string("IOS_APP_ID_PREFIX", ""),

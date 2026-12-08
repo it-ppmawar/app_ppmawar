@@ -13,6 +13,9 @@ pub enum AppError {
     Unauthorized(String),
 
     #[error("{0}")]
+    Forbidden(String),
+
+    #[error("{0}")]
     #[allow(dead_code)]
     NotFound(String),
 
@@ -31,6 +34,7 @@ impl IntoResponse for AppError {
         let (status, message) = match &self {
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
             AppError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg.clone()),
+            AppError::Forbidden(msg) => (StatusCode::FORBIDDEN, msg.clone()),
             AppError::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone()),
             AppError::Database(err) => {
                 tracing::error!(error = %err, "Database operation failed");
@@ -46,6 +50,10 @@ impl IntoResponse for AppError {
             }
         };
 
-        (status, Json(json!({ "error": message }))).into_response()
+        (
+            status,
+            Json(json!({ "success": false, "error": message, "message": message })),
+        )
+            .into_response()
     }
 }

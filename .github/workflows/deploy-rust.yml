@@ -86,7 +86,7 @@ jobs:
   deploy:
     name: Upload Static Binary to VPS via SSH
     needs: build-and-verify
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_vps == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy_to_vps == 'true') || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 

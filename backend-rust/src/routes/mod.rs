@@ -1,4 +1,5 @@
 pub mod devices;
+pub mod face;
 pub mod health;
 pub mod panggilan_stream;
 pub mod tts;
@@ -18,6 +19,12 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health::health_handler))
         .route("/api/tts", get(tts::tts_handler))
+        .route("/api/face/status", get(face::face_status_handler))
+        .route("/api/face/match", post(face::face_match_handler))
+        .route(
+            "/api/internal/face/reload",
+            post(face::internal_face_reload_handler),
+        )
         .route(
             "/api/panggilan/stream",
             get(panggilan_stream::sse_stream_handler)

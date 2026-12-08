@@ -260,6 +260,8 @@ function QuickAbsenContent() {
   const quickFaceIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const quickFaceApiRef = useRef<any>(null);
   const quickFaceDbRef = useRef<QuickFaceDescriptor[]>([]);
+  const quickFaceUseRustRef = useRef<boolean>(false);
+  const quickFaceBusyRef = useRef<boolean>(false);
   const quickFaceScanBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -298,14 +300,44 @@ function QuickAbsenContent() {
   };
 
   const runQuickFaceDetection = (faceapi: any, db: QuickFaceDescriptor[]) => {
+    quickFaceBusyRef.current = false;
     quickFaceIntervalRef.current = setInterval(async () => {
-      if (!quickFaceVideoRef.current || !faceapi) return;
+      if (!quickFaceVideoRef.current || !faceapi || quickFaceBusyRef.current) return;
+      quickFaceBusyRef.current = true;
       try {
         const det = await faceapi
           .detectSingleFace(quickFaceVideoRef.current, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 }))
           .withFaceLandmarks().withFaceDescriptor();
         if (!det) return;
         const desc = Array.from(det.descriptor) as number[];
+
+        if (quickFaceUseRustRef.current) {
+          const res = await fetch('/api/face/match', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { 'x-quick-token': token } : {}),
+            },
+            body: JSON.stringify({ descriptor: desc, threshold: 0.45 }),
+          });
+          if (res.ok) {
+            const matchData = await res.json();
+            if (matchData.success && matchData.matched && matchData.match) {
+              setQuickFaceDetectResult({
+                nama: matchData.match.nama,
+                score: matchData.match.score,
+                murid_id: matchData.match.murid_id,
+              });
+              setQuickFaceStatus('detected');
+              if (quickFaceIntervalRef.current) {
+                clearInterval(quickFaceIntervalRef.current);
+                quickFaceIntervalRef.current = null;
+              }
+            }
+          }
+          return;
+        }
+
         let bestMatch: QuickFaceDescriptor | null = null;
         let bestDist = Infinity;
         for (const entry of db) {
@@ -317,10 +349,14 @@ function QuickAbsenContent() {
           const similarity = Math.round((1 - bestDist / 0.6) * 100);
           setQuickFaceDetectResult({ nama: bestMatch.nama, score: similarity, murid_id: bestMatch.murid_id });
           setQuickFaceStatus('detected');
-          clearInterval(quickFaceIntervalRef.current!);
-          quickFaceIntervalRef.current = null;
+          if (quickFaceIntervalRef.current) {
+            clearInterval(quickFaceIntervalRef.current);
+            quickFaceIntervalRef.current = null;
+          }
         }
-      } catch (e) {}
+      } catch (e) {} finally {
+        quickFaceBusyRef.current = false;
+      }
     }, 800);
   };
 
@@ -332,21 +368,50 @@ function QuickAbsenContent() {
     try {
       const faceapi = await loadFaceApiQuick();
       setQuickFaceStatus('loading-db');
-      setQuickFaceStatusMsg('Memuat database wajah santri...');
+      setQuickFaceStatusMsg('Menyiapkan engine wajah kelas...');
       let db = quickFaceDbRef.current;
-      if (!db.length) {
-        const res = await fetch('/api/murid/face-descriptor', {
+      let enrolledCount = db.length;
+
+      // Prioritas: Rust In-Memory Face Engine (tanpa unduh vektor wajah ke HP)
+      let rustReady = false;
+      try {
+        const statusRes = await fetch('/api/face/status', {
           headers: token ? { 'x-quick-token': token } : undefined,
         });
-        const dbData = await res.json();
-        if (!dbData.success || !dbData.data?.length) {
-          setQuickFaceStatus('error');
-          setQuickFaceStatusMsg('Belum ada santri ter-enroll. Minta admin untuk enrollment.');
-          return;
+        if (statusRes.ok) {
+          const statusData = await statusRes.json();
+          if (statusData.success && statusData.ready) {
+            rustReady = true;
+            quickFaceUseRustRef.current = true;
+            enrolledCount = Number(statusData.count || 0);
+          }
         }
-        quickFaceDbRef.current = dbData.data;
-        db = dbData.data;
+      } catch {}
+
+      if (!rustReady) {
+        quickFaceUseRustRef.current = false;
+        if (!db.length) {
+          const res = await fetch('/api/murid/face-descriptor', {
+            headers: token ? { 'x-quick-token': token } : undefined,
+          });
+          const dbData = await res.json();
+          if (!dbData.success || !dbData.data?.length) {
+            setQuickFaceStatus('error');
+            setQuickFaceStatusMsg('Belum ada santri ter-enroll. Minta admin untuk enrollment.');
+            return;
+          }
+          quickFaceDbRef.current = dbData.data;
+          db = dbData.data;
+          enrolledCount = db.length;
+        }
       }
+
+      if (enrolledCount === 0) {
+        setQuickFaceStatus('error');
+        setQuickFaceStatusMsg('Belum ada santri kelas ini yang ter-enroll. Minta admin untuk enrollment.');
+        return;
+      }
+
       setQuickFaceStatusMsg('Membuka kamera...');
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } }
@@ -354,7 +419,7 @@ function QuickAbsenContent() {
       quickFaceStreamRef.current = stream;
       if (quickFaceVideoRef.current) { quickFaceVideoRef.current.srcObject = stream; await quickFaceVideoRef.current.play(); }
       setQuickFaceStatus('scanning');
-      setQuickFaceStatusMsg(`${db.length} santri ter-enroll. Arahkan wajah ke kamera...`);
+      setQuickFaceStatusMsg(`${enrolledCount} santri ter-enroll. Arahkan wajah ke kamera...`);
       runQuickFaceDetection(faceapi, db);
     } catch (err: any) {
       setQuickFaceStatus('error');
@@ -407,7 +472,7 @@ function QuickAbsenContent() {
     setQuickFaceConfirmPending(false);
     setQuickFaceStatus('scanning');
     setQuickFaceStatusMsg('Arahkan wajah berikutnya ke kamera...');
-    if (quickFaceApiRef.current && quickFaceDbRef.current.length > 0) {
+    if (quickFaceApiRef.current && (quickFaceUseRustRef.current || quickFaceDbRef.current.length > 0)) {
       runQuickFaceDetection(quickFaceApiRef.current, quickFaceDbRef.current);
     }
   };
@@ -416,7 +481,7 @@ function QuickAbsenContent() {
     setQuickFaceDetectResult(null);
     setQuickFaceStatus('scanning');
     setQuickFaceStatusMsg('Arahkan wajah ke kamera...');
-    if (quickFaceApiRef.current && quickFaceDbRef.current.length > 0) {
+    if (quickFaceApiRef.current && (quickFaceUseRustRef.current || quickFaceDbRef.current.length > 0)) {
       runQuickFaceDetection(quickFaceApiRef.current, quickFaceDbRef.current);
     }
   };
