@@ -84,6 +84,17 @@ app.prepare().then(() => {
       };
       const nowSecs = parseTimeToSec(nowTime);
 
+      let waktuAbsensiVal = nowTime;
+      try {
+        const [wCols] = await conn.execute("SHOW COLUMNS FROM absensi_guru LIKE 'waktu_absensi'");
+        if (wCols && wCols.length > 0) {
+          const colType = String(wCols[0].Type || '').toLowerCase();
+          if (colType.includes('datetime') || colType.includes('timestamp')) {
+            waktuAbsensiVal = `${todayStr} ${nowTime}`;
+          }
+        }
+      } catch (_) {}
+
       let totalSantri = 0, totalGuru = 0;
 
       await conn.beginTransaction();
@@ -112,12 +123,12 @@ app.prepare().then(() => {
             if (isClassTaught) {
               await conn.execute(
                 `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) VALUES (?, ?, 'Hadir', 'Mengajar Kelas (Tersinkronisasi)', 0, ?, ?)`,
-                [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+                [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
               );
             } else if (isMadin) {
               await conn.execute(
                 `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)`,
-                [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+                [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
               );
               totalGuru++;
             }
@@ -165,12 +176,12 @@ app.prepare().then(() => {
             if (isClassTaught) {
               await conn.execute(
                 `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) VALUES (?, ?, 'Hadir', 'Mengajar Al-Quran (Tersinkronisasi)', 0, ?, ?)`,
-                [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+                [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
               );
             } else if (isQuran) {
               await conn.execute(
                 `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)`,
-                [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+                [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
               );
               totalGuru++;
             }
@@ -211,7 +222,7 @@ app.prepare().then(() => {
           if (guruAtt.length === 0) {
             await conn.execute(
               `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id) VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)`,
-              [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
             );
             totalGuru++;
           }

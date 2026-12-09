@@ -370,6 +370,7 @@ function InputAbsenContent() {
           tipe,
           jadwal_id: primaryJadwalId,
           jadwal_ids: targetJadwalIds,
+          tanggal: tanggalAbsen || undefined,
           status: izinStatus,
           keterangan: izinKeterangan,
           foto_bukti: izinFoto,
@@ -766,6 +767,7 @@ function InputAbsenContent() {
           tipe,
           jadwal_id: primaryJadwalId,
           jadwal_ids: targetJadwalIds,
+          tanggal: tanggalAbsen || undefined,
           absensi: murid.map(m => ({
             murid_id: m.murid_id,
             status: m.status,

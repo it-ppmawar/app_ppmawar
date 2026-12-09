@@ -3,6 +3,7 @@ import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
+import { isAbsensiGuruWaktuDateTime } from '@/lib/db/absensiGuruTime';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -127,6 +128,11 @@ export async function GET() {
 
     // 2. Self-healing database: sinkronkan absensi_guru berdasarkan data pengajaran santri nyata
     try {
+      const isWaktuDt = await isAbsensiGuruWaktuDateTime(pool);
+      const madinWaktuExpr = isWaktuDt ? "CONCAT(DATE_FORMAT(a.tanggal, '%Y-%m-%d'), ' 19:30:00')" : "'19:30:00'";
+      const quranWaktuExpr = isWaktuDt ? "CONCAT(DATE_FORMAT(aq.tanggal, '%Y-%m-%d'), ' 19:30:00')" : "'19:30:00'";
+      const kegiatanWaktuExpr = isWaktuDt ? "CONCAT(DATE_FORMAT(ak.tanggal, '%Y-%m-%d'), ' 19:30:00')" : "'19:30:00'";
+
       // Perbaiki guru yang tercatat Alpha padahal kelasnya sudah diajar (santri diabsen)
       await pool.execute(`
         UPDATE absensi_guru ag
@@ -139,7 +145,7 @@ export async function GET() {
       // Masukkan kehadiran guru jika belum ada record sama sekali dan santri terbukti ada yang Hadir
       await pool.execute(`
         INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id)
-        SELECT DISTINCT jm.guru_id, a.tanggal, 'Hadir', 'Mengajar Kelas (Tersinkronisasi)', 0, '19:30:00', jm.jadwal_id
+        SELECT DISTINCT jm.guru_id, a.tanggal, 'Hadir', 'Mengajar Kelas (Tersinkronisasi)', 0, ${madinWaktuExpr}, jm.jadwal_id
         FROM absensi a
         JOIN jadwal_madin jm ON a.jadwal_madin_id = jm.jadwal_id
         LEFT JOIN absensi_guru ag ON ag.guru_id = jm.guru_id AND ag.tanggal = a.tanggal
@@ -156,7 +162,7 @@ export async function GET() {
 
       await pool.execute(`
         INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id)
-        SELECT DISTINCT jq.guru_id, aq.tanggal, 'Hadir', 'Mengajar Al-Quran (Tersinkronisasi)', 0, '19:30:00', jq.id
+        SELECT DISTINCT jq.guru_id, aq.tanggal, 'Hadir', 'Mengajar Al-Quran (Tersinkronisasi)', 0, ${quranWaktuExpr}, jq.id
         FROM absensi_quran aq
         JOIN jadwal_quran jq ON aq.jadwal_quran_id = jq.id
         LEFT JOIN absensi_guru ag ON ag.guru_id = jq.guru_id AND ag.tanggal = aq.tanggal
@@ -173,7 +179,7 @@ export async function GET() {
 
       await pool.execute(`
         INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id)
-        SELECT DISTINCT jk.guru_id, ak.tanggal, 'Hadir', 'Mendampingi Kegiatan (Tersinkronisasi)', 0, '19:30:00', jk.kegiatan_id
+        SELECT DISTINCT jk.guru_id, ak.tanggal, 'Hadir', 'Mendampingi Kegiatan (Tersinkronisasi)', 0, ${kegiatanWaktuExpr}, jk.kegiatan_id
         FROM absensi_kegiatan ak
         JOIN jadwal_kegiatan jk ON ak.kegiatan_id = jk.kegiatan_id
         LEFT JOIN absensi_guru ag ON ag.guru_id = jk.guru_id AND ag.tanggal = ak.tanggal

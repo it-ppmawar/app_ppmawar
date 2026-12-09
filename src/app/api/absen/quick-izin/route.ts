@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { signToken } from '@/lib/auth/jwt';
 import { resolveToken, createShortToken } from '@/lib/auth/shortToken';
+import { formatWaktuAbsensiGuru } from '@/lib/db/absensiGuruTime';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import fs from 'fs';
@@ -97,19 +98,25 @@ export async function POST(request: Request) {
       hasBadalCol = colNames.includes('guru_badal_id');
     } catch (_) {}
 
+    const waktuAbsensiVal = await formatWaktuAbsensiGuru(pool, targetDate, currentTimeStr);
+
     // Cek apakah sudah ada record absensi guru untuk tanggal dan jadwal ini
     let existingQuery = 'SELECT absensi_id FROM absensi_guru WHERE guru_id = ? AND tanggal = ?';
     const queryParams: any[] = [guru_id, targetDate];
+    let schedCol: string | null = null;
 
     if (tipe === 'madin' && jId) {
-      existingQuery += ' AND (jadwal_madin_id = ? OR jadwal_madin_id IS NULL)';
-      queryParams.push(jId);
+      schedCol = 'jadwal_madin_id';
+      existingQuery += ' AND (jadwal_madin_id = ? OR jadwal_madin_id IS NULL) ORDER BY (jadwal_madin_id = ?) DESC';
+      queryParams.push(jId, jId);
     } else if (tipe === 'quran' && jId) {
-      existingQuery += ' AND (jadwal_quran_id = ? OR jadwal_quran_id IS NULL)';
-      queryParams.push(jId);
+      schedCol = 'jadwal_quran_id';
+      existingQuery += ' AND (jadwal_quran_id = ? OR jadwal_quran_id IS NULL) ORDER BY (jadwal_quran_id = ?) DESC';
+      queryParams.push(jId, jId);
     } else if ((tipe === 'kegiatan' || tipe === 'kamar') && jId) {
-      existingQuery += ' AND (kegiatan_id = ? OR kegiatan_id IS NULL)';
-      queryParams.push(jId);
+      schedCol = 'kegiatan_id';
+      existingQuery += ' AND (kegiatan_id = ? OR kegiatan_id IS NULL) ORDER BY (kegiatan_id = ?) DESC';
+      queryParams.push(jId, jId);
     }
 
     const [existingRows] = await pool.execute<RowDataPacket[]>(existingQuery, queryParams);
@@ -118,8 +125,12 @@ export async function POST(request: Request) {
       // Update record yang ada
       const absensiId = existingRows[0].absensi_id;
       let setFields = 'status = ?, keterangan = ?, waktu_absensi = ?, is_otomatis = 0';
-      const setVals: any[] = [validStatus, reasonText, currentTimeStr];
+      const setVals: any[] = [validStatus, reasonText, waktuAbsensiVal];
 
+      if (schedCol && jId) {
+        setFields += `, ${schedCol} = ?`;
+        setVals.push(jId);
+      }
       if (hasFotoCol && savedFotoPath) {
         setFields += ', foto_bukti = ?';
         setVals.push(savedFotoPath);
@@ -135,7 +146,7 @@ export async function POST(request: Request) {
       // Insert record baru
       const colList: string[] = ['guru_id', 'tanggal', 'status', 'keterangan', 'is_otomatis', 'waktu_absensi'];
       const valPlaceholders: string[] = ['?', '?', '?', '?', '0', '?'];
-      const valList: any[] = [guru_id, targetDate, validStatus, reasonText, currentTimeStr];
+      const valList: any[] = [guru_id, targetDate, validStatus, reasonText, waktuAbsensiVal];
 
       if (tipe === 'madin') {
         colList.push('jadwal_madin_id');

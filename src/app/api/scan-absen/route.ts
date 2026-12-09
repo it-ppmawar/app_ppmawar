@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { requireAttendanceOperator } from '@/lib/auth/attendanceAuth';
 import db from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
+import { formatWaktuAbsensiGuru } from '@/lib/db/absensiGuruTime';
 
 function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371e3;
@@ -370,9 +371,10 @@ export async function POST(request: NextRequest) {
         [guru.guru_id, today]
       );
       if (guruAbsen.length === 0) {
+        const waktuAbsensiVal = await formatWaktuAbsensiGuru(db, today, now);
         await db.query(
           'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi) VALUES (?, ?, "Hadir", "Scan Kartu Mandiri", 1, ?)',
-          [guru.guru_id, today, now]
+          [guru.guru_id, today, waktuAbsensiVal]
         );
       }
 

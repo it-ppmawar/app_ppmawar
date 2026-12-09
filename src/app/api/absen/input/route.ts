@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
 import { resolveToken } from '@/lib/auth/shortToken';
 import { logAudit } from '@/lib/audit';
+import { formatWaktuAbsensiGuru } from '@/lib/db/absensiGuruTime';
 
 export async function GET(request: Request) {
   try {
@@ -602,14 +603,24 @@ export async function POST(request: Request) {
 
     // Dukung autentikasi aman via quick_token (tanpa perlu menanam cookie login penuh ke browser)
     let badalId: number | null = body.guru_badal_id ? Number(body.guru_badal_id) : null;
-    let badalNama: string | null = null;
+    let badalNama: string | null = body.guru_badal_nama ? String(body.guru_badal_nama).trim() || null : null;
+    let tokenGuruId: number | null = null;
+    let tokenGuruNama: string | null = null;
+    let tokenDate: string | null = null;
 
     if (quick_token) {
       const qPayload = (await resolveToken(quick_token)) as any;
       if (qPayload && qPayload.type === 'quick_absen') {
         if (qPayload.badal_id) {
           badalId = Number(qPayload.badal_id);
-          badalNama = qPayload.badal_nama || null;
+        }
+        if (qPayload.badal_nama && !badalNama) {
+          badalNama = String(qPayload.badal_nama).trim() || null;
+        }
+        if (qPayload.guru_id) tokenGuruId = Number(qPayload.guru_id);
+        if (qPayload.guru_nama) tokenGuruNama = String(qPayload.guru_nama).trim() || null;
+        if (qPayload.date && /^\d{4}-\d{2}-\d{2}$/.test(String(qPayload.date))) {
+          tokenDate = String(qPayload.date);
         }
         // Pastikan token quick_absen yang sah selalu mengotentikasi sesi absensi guru ini,
         // terutama jika user belum login, sesi kedaluwarsa, atau berstatus 'tamu' / 'wali_murid'
@@ -756,10 +767,22 @@ export async function POST(request: Request) {
     }
 
     // Get target date and time in Asia/Jakarta (WIB)
-    const localISOTime = (body.tanggal && /^\d{4}-\d{2}-\d{2}$/.test(body.tanggal))
-      ? body.tanggal
-      : new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
-    const currentTime = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Asia/Jakarta', hour12: false });
+    const nowDateObj = new Date();
+    const todayWIB = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(nowDateObj);
+    const yesterdayWIB = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(
+      new Date(nowDateObj.getTime() - 24 * 60 * 60 * 1000)
+    );
+    let localISOTime = todayWIB;
+    if (tokenDate) {
+      localISOTime = tokenDate;
+    } else if (body.tanggal && /^\d{4}-\d{2}-\d{2}$/.test(String(body.tanggal))) {
+      const reqDate = String(body.tanggal);
+      if (role === 'admin' || role === 'staff' || reqDate === todayWIB || reqDate === yesterdayWIB) {
+        localISOTime = reqDate;
+      }
+    }
+    const currentTime = nowDateObj.toLocaleTimeString('sv-SE', { timeZone: 'Asia/Jakarta', hour12: false });
+    const waktuAbsensiVal = await formatWaktuAbsensiGuru(connection, localISOTime, currentTime);
 
     await connection.beginTransaction();
 
@@ -882,6 +905,7 @@ export async function POST(request: Request) {
     }
 
     // 2. Insert new attendance & update nickname for target schedules
+    const recordedGuruSessions = new Set<string>();
     for (const jId of targetJadwalIds) {
       const targetClass = schedClassMap[jId];
       for (const item of absensi) {
@@ -924,46 +948,73 @@ export async function POST(request: Request) {
       const schedCol = tipe === 'madin' ? 'jadwal_madin_id' : tipe === 'quran' ? 'jadwal_quran_id' : 'kegiatan_id';
 
       // Cari guru pengampu jadwal ini:
-      // Prioritas 1: payload.guruId jika penginput memiliki data guruId
-      // Prioritas 2: guru_id dari data jadwal di DB (mendukung jika diinputkan oleh staff/admin/pengurus/wali kelas)
-      let jadwalGuruId: number | null = payload.guruId ? Number(payload.guruId) : null;
+      // Prioritas 1: guru_id dari data jadwal di DB (pemilik jadwal sebenarnya)
+      // Prioritas 2: tokenGuruId dari quick_token yang terverifikasi
+      // Prioritas 3: payload.guruId jika guru menginput langsung tanpa jadwal guru_id
+      let jadwalGuruId: number | null = null;
+      let jRowGuruNama: string | null = null;
+      let jJamMulai = '';
+      let jMapel = '';
+      try {
+        const tbl = tipe === 'madin' ? 'jadwal_madin' : tipe === 'quran' ? 'jadwal_quran' : 'jadwal_kegiatan';
+        const pk = tipe === 'madin' ? 'jadwal_id' : tipe === 'quran' ? 'id' : 'kegiatan_id';
+        const mapelCol = tipe === 'kegiatan' ? 'j.nama_kegiatan' : 'j.mata_pelajaran';
+        const [jRow]: any = await connection.execute(
+          `SELECT j.guru_id, g.nama AS guru_nama, j.jam_mulai, ${mapelCol} AS mata_pelajaran
+           FROM ${tbl} j
+           LEFT JOIN guru g ON j.guru_id = g.guru_id
+           WHERE j.${pk} = ? LIMIT 1`,
+          [jId]
+        );
+        if (jRow.length > 0) {
+          if (jRow[0].guru_id) jadwalGuruId = Number(jRow[0].guru_id);
+          if (jRow[0].guru_nama) jRowGuruNama = String(jRow[0].guru_nama).trim() || null;
+          jJamMulai = String(jRow[0].jam_mulai || '');
+          jMapel = String(jRow[0].mata_pelajaran || '');
+        }
+      } catch (_) {}
+
       if (!jadwalGuruId) {
-        try {
-          const tbl = tipe === 'madin' ? 'jadwal_madin' : tipe === 'quran' ? 'jadwal_quran' : 'jadwal_kegiatan';
-          const pk = tipe === 'madin' ? 'jadwal_id' : tipe === 'quran' ? 'id' : 'kegiatan_id';
-          const [jRow]: any = await connection.execute(`SELECT guru_id FROM ${tbl} WHERE ${pk} = ? LIMIT 1`, [jId]);
-          if (jRow.length > 0 && jRow[0].guru_id) {
-            jadwalGuruId = Number(jRow[0].guru_id);
-          }
-        } catch (_) {}
+        jadwalGuruId = tokenGuruId || (payload.guruId ? Number(payload.guruId) : null);
       }
+
+      const utamaNama = jRowGuruNama || tokenGuruNama || payload.nama || 'Guru';
+      const guruSessionKey = `${jadwalGuruId || 0}_${badalId || 0}_${jJamMulai.slice(0, 5)}_${jMapel.trim().toLowerCase()}`;
+      if (recordedGuruSessions.has(guruSessionKey)) {
+        continue;
+      }
+      recordedGuruSessions.add(guruSessionKey);
 
       if (badalId) {
         try {
           // A. Catat Guru Badal sebagai Hadir
           const [badalAbsen] = await connection.execute<RowDataPacket[]>(
-            `SELECT absensi_id FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND ${schedCol} = ?`,
-            [badalId, localISOTime, jId]
+            `SELECT absensi_id FROM absensi_guru
+             WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR ${schedCol} IS NULL)
+             ORDER BY (${schedCol} = ?) DESC LIMIT 1`,
+            [badalId, localISOTime, jId, jId]
           );
-          const badalKet = `Mengajar sebagai Badal ${payload.nama || 'Guru'}`;
+          const badalKet = `Mengajar sebagai Badal ${utamaNama}`;
           if (badalAbsen.length === 0) {
             let insertBadal = '';
             if (tipe === 'madin') insertBadal = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) VALUES (?, ?, "Hadir", ?, 0, ?, ?)';
             else if (tipe === 'quran') insertBadal = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) VALUES (?, ?, "Hadir", ?, 0, ?, ?)';
             else if (tipe === 'kegiatan') insertBadal = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id) VALUES (?, ?, "Hadir", ?, 0, ?, ?)';
-            await connection.execute(insertBadal, [badalId, localISOTime, badalKet, currentTime, jId]);
+            await connection.execute(insertBadal, [badalId, localISOTime, badalKet, waktuAbsensiVal, jId]);
           } else {
             await connection.execute(
-              `UPDATE absensi_guru SET status = "Hadir", keterangan = ?, waktu_absensi = ?, is_otomatis = 0 WHERE absensi_id = ?`,
-              [badalKet, currentTime, badalAbsen[0].absensi_id]
+              `UPDATE absensi_guru SET status = "Hadir", keterangan = ?, ${schedCol} = ?, waktu_absensi = ?, is_otomatis = 0 WHERE absensi_id = ?`,
+              [badalKet, jId, waktuAbsensiVal, badalAbsen[0].absensi_id]
             );
           }
 
           // B. Pastikan Guru Utama tercatat Izin/Sakit dengan keterangan dibadal
           if (jadwalGuruId) {
             const [guruUtamaAbsen] = await connection.execute<RowDataPacket[]>(
-              `SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND ${schedCol} = ?`,
-              [jadwalGuruId, localISOTime, jId]
+              `SELECT absensi_id, status FROM absensi_guru
+               WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR ${schedCol} IS NULL)
+               ORDER BY (${schedCol} = ?) DESC LIMIT 1`,
+              [jadwalGuruId, localISOTime, jId, jId]
             );
             const utamaKet = `Izin (Dibadal oleh ${badalNama || 'Guru Pengganti'})`;
             if (guruUtamaAbsen.length === 0) {
@@ -971,11 +1022,11 @@ export async function POST(request: Request) {
               if (tipe === 'madin') insertUtama = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id, guru_badal_id) VALUES (?, ?, "Izin", ?, 0, ?, ?, ?)';
               else if (tipe === 'quran') insertUtama = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id, guru_badal_id) VALUES (?, ?, "Izin", ?, 0, ?, ?, ?)';
               else if (tipe === 'kegiatan') insertUtama = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id, guru_badal_id) VALUES (?, ?, "Izin", ?, 0, ?, ?, ?)';
-              await connection.execute(insertUtama, [jadwalGuruId, localISOTime, utamaKet, currentTime, jId, badalId]);
+              await connection.execute(insertUtama, [jadwalGuruId, localISOTime, utamaKet, waktuAbsensiVal, jId, badalId]);
             } else {
               await connection.execute(
-                `UPDATE absensi_guru SET status = "Izin", keterangan = ?, guru_badal_id = ?, waktu_absensi = ?, is_otomatis = 0 WHERE absensi_id = ?`,
-                [utamaKet, badalId, currentTime, guruUtamaAbsen[0].absensi_id]
+                `UPDATE absensi_guru SET status = "Izin", keterangan = ?, guru_badal_id = ?, ${schedCol} = ?, waktu_absensi = ?, is_otomatis = 0 WHERE absensi_id = ?`,
+                [utamaKet, badalId, jId, waktuAbsensiVal, guruUtamaAbsen[0].absensi_id]
               );
             }
           }
@@ -987,8 +1038,10 @@ export async function POST(request: Request) {
         try {
           if (jadwalGuruId) {
             const [guruUtamaAbsen] = await connection.execute<RowDataPacket[]>(
-              `SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND ${schedCol} = ?`,
-              [jadwalGuruId, localISOTime, jId]
+              `SELECT absensi_id, status FROM absensi_guru
+               WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR ${schedCol} IS NULL)
+               ORDER BY (${schedCol} = ?) DESC LIMIT 1`,
+              [jadwalGuruId, localISOTime, jId, jId]
             );
             const utamaKet = `Izin (Dibadal oleh ${badalNama})`;
             if (guruUtamaAbsen.length === 0) {
@@ -996,11 +1049,11 @@ export async function POST(request: Request) {
               if (tipe === 'madin') insertUtama = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) VALUES (?, ?, "Izin", ?, 0, ?, ?)';
               else if (tipe === 'quran') insertUtama = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) VALUES (?, ?, "Izin", ?, 0, ?, ?)';
               else if (tipe === 'kegiatan') insertUtama = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id) VALUES (?, ?, "Izin", ?, 0, ?, ?)';
-              await connection.execute(insertUtama, [jadwalGuruId, localISOTime, utamaKet, currentTime, jId]);
+              await connection.execute(insertUtama, [jadwalGuruId, localISOTime, utamaKet, waktuAbsensiVal, jId]);
             } else {
               await connection.execute(
-                `UPDATE absensi_guru SET status = "Izin", keterangan = ?, waktu_absensi = ?, is_otomatis = 0 WHERE absensi_id = ?`,
-                [utamaKet, currentTime, guruUtamaAbsen[0].absensi_id]
+                `UPDATE absensi_guru SET status = "Izin", keterangan = ?, ${schedCol} = ?, waktu_absensi = ?, is_otomatis = 0 WHERE absensi_id = ?`,
+                [utamaKet, jId, waktuAbsensiVal, guruUtamaAbsen[0].absensi_id]
               );
             }
           }
@@ -1011,8 +1064,10 @@ export async function POST(request: Request) {
         // Pengajaran normal tanpa badal: guru pengampu jadwal dicatat Hadir
         try {
           const [guruAbsen] = await connection.execute<RowDataPacket[]>(
-            `SELECT absensi_id FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND ${schedCol} = ?`,
-            [jadwalGuruId, localISOTime, jId]
+            `SELECT absensi_id FROM absensi_guru
+             WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR ${schedCol} IS NULL)
+             ORDER BY (${schedCol} = ?) DESC LIMIT 1`,
+            [jadwalGuruId, localISOTime, jId, jId]
           );
           if (guruAbsen.length === 0) {
             let insertGuru = '';
@@ -1020,11 +1075,11 @@ export async function POST(request: Request) {
             else if (tipe === 'quran') insertGuru = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) VALUES (?, ?, "Hadir", "Menginput Absensi", 0, ?, ?)';
             else if (tipe === 'kegiatan') insertGuru = 'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id) VALUES (?, ?, "Hadir", "Menginput Absensi", 0, ?, ?)';
             
-            await connection.execute(insertGuru, [jadwalGuruId, localISOTime, currentTime, jId]);
+            await connection.execute(insertGuru, [jadwalGuruId, localISOTime, waktuAbsensiVal, jId]);
           } else {
             await connection.execute(
-              `UPDATE absensi_guru SET status = "Hadir", keterangan = "Menginput Absensi", waktu_absensi = ?, is_otomatis = 0 WHERE absensi_id = ?`,
-              [currentTime, guruAbsen[0].absensi_id]
+              `UPDATE absensi_guru SET status = "Hadir", keterangan = "Menginput Absensi", ${schedCol} = ?, waktu_absensi = ?, is_otomatis = 0 WHERE absensi_id = ?`,
+              [jId, waktuAbsensiVal, guruAbsen[0].absensi_id]
             );
           }
         } catch (guruErr) {

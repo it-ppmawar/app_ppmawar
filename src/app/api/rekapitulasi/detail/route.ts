@@ -4,6 +4,7 @@ import { RowDataPacket } from "mysql2";
 import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/auth/jwt";
 import { resolveToken } from "@/lib/auth/shortToken";
+import { extractDisplayTimeHHMM } from "@/lib/db/absensiGuruTime";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -677,8 +678,9 @@ export async function GET(request: Request) {
       const dateParams: any[] = isRentang ? [guru_id, tanggal_dari, tanggal_sampai] : [guru_id, bulan, tahun];
       const [result] = await pool.execute<RowDataPacket[]>(
         `SELECT a.absensi_id, DATE_FORMAT(a.tanggal, '%Y-%m-%d') as tanggal, a.status, COALESCE(a.keterangan, "") as keterangan,
-          COALESCE(a.waktu_absensi, jm.jam_mulai, jq.jam_mulai, jk.jam_mulai, "") as jam_mulai,
+          COALESCE(jm.jam_mulai, jq.jam_mulai, jk.jam_mulai, "") as jam_mulai,
           COALESCE(jm.jam_selesai, jq.jam_selesai, jk.jam_selesai, "") as jam_selesai,
+          a.waktu_absensi as waktu_absensi_raw,
           COALESCE(jm.hari, jq.hari, jk.hari, "") as hari,
           COALESCE(jm.mata_pelajaran, jq.mata_pelajaran, jk.nama_kegiatan, "") as mata_pelajaran,
           COALESCE(km.nama_kelas, kq.nama_kelas, k.nama_kamar, "") as kelas_nama,
@@ -720,6 +722,10 @@ export async function GET(request: Request) {
             r.kelas_nama = "-";
           }
         }
+        if (!r.jam_mulai || String(r.jam_mulai).trim() === "") {
+          const fallbackWaktu = extractDisplayTimeHHMM(r.waktu_absensi_raw);
+          if (fallbackWaktu) r.jam_mulai = fallbackWaktu;
+        }
         return r;
       });
 
@@ -760,7 +766,7 @@ export async function GET(request: Request) {
     const hariNames = ["Ahad", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
     const formatted = rows.map((r: any) => {
       let tglStr = "-";
-      let hariLabel = (r.hari && r.hari.trim() !== "") ? r.hari : "";
+      let hariLabel = (r.hari && r.hari.trim() !== "") ? r.hari : "-";
 
       if (r.tanggal) {
         if (typeof r.tanggal === 'string' && r.tanggal.length >= 10) {
@@ -772,16 +778,14 @@ export async function GET(request: Request) {
             tglStr = String(r.tanggal).slice(0, 10);
           }
         }
-        if (!hariLabel || hariLabel === "-") {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(tglStr)) {
           try {
             const parts = tglStr.split('-').map(Number);
-            if (parts.length === 3) {
-              const dObj = new Date(parts[0], parts[1] - 1, parts[2]);
-              hariLabel = hariNames[dObj.getDay()] || "-";
+            const dObj = new Date(parts[0], parts[1] - 1, parts[2]);
+            if (!isNaN(dObj.getTime())) {
+              hariLabel = hariNames[dObj.getDay()] || hariLabel;
             }
-          } catch (_) {
-            hariLabel = "-";
-          }
+          } catch (_) {}
         }
       }
 
@@ -792,11 +796,7 @@ export async function GET(request: Request) {
       else if (sl === "izin") statusNorm = "Izin";
       else if (sl === "sakit") statusNorm = "Sakit";
 
-      const fmtTime = (t: any) => {
-        if (!t || t === "") return "";
-        const s = typeof t === "string" ? t : String(t);
-        return s.slice(0, 5);
-      };
+      const fmtTime = (t: any) => extractDisplayTimeHHMM(t);
 
       // Siapa yang menginput data ini
       // Prioritas: 1) Sistem Otomatis, 2) guru_nama dari tabel jadwal (nama resmi), 3) auditMap (username)

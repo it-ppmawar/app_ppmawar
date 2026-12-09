@@ -92,6 +92,23 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
 
     let mut tx = pool.begin().await?;
 
+    let waktu_col_type: Option<String> =
+        sqlx::query("SHOW COLUMNS FROM absensi_guru LIKE 'waktu_absensi'")
+            .fetch_optional(&mut *tx)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|r| r.try_get::<String, _>("Type").ok());
+    let is_waktu_datetime = waktu_col_type.as_deref().is_some_and(|t| {
+        let lower = t.to_ascii_lowercase();
+        lower.contains("datetime") || lower.contains("timestamp")
+    });
+    let waktu_absensi_val = if is_waktu_datetime {
+        format!("{today_str} {now_time}")
+    } else {
+        now_time
+    };
+
     // ===== 1. JADWAL MADIN =====
     let madin_rows = sqlx::query(
         "SELECT j.jadwal_id, j.jam_selesai, j.kelas_madin_id, j.guru_id
@@ -144,7 +161,7 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
                     )
                     .bind(gid)
                     .bind(&today_str)
-                    .bind(&now_time)
+                    .bind(&waktu_absensi_val)
                     .bind(jadwal_id)
                     .execute(&mut *tx)
                     .await?;
@@ -156,7 +173,7 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
                     )
                     .bind(gid)
                     .bind(&today_str)
-                    .bind(&now_time)
+                    .bind(&waktu_absensi_val)
                     .bind(jadwal_id)
                     .execute(&mut *tx)
                     .await?;
@@ -238,7 +255,7 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
                     )
                     .bind(gid)
                     .bind(&today_str)
-                    .bind(&now_time)
+                    .bind(&waktu_absensi_val)
                     .bind(jadwal_id)
                     .execute(&mut *tx)
                     .await?;
@@ -250,7 +267,7 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
                     )
                     .bind(gid)
                     .bind(&today_str)
-                    .bind(&now_time)
+                    .bind(&waktu_absensi_val)
                     .bind(jadwal_id)
                     .execute(&mut *tx)
                     .await?;
@@ -320,7 +337,7 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
                 )
                 .bind(gid)
                 .bind(&today_str)
-                .bind(&now_time)
+                .bind(&waktu_absensi_val)
                 .bind(jadwal_id)
                 .execute(&mut *tx)
                 .await?;

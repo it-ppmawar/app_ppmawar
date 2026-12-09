@@ -3,6 +3,7 @@ import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
+import { formatWaktuAbsensiGuru } from '@/lib/db/absensiGuruTime';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
     const hasil: { tipe: string; jadwal_id: number; nama: string; jumlah_ditandai: number; guru_alpha: boolean }[] = [];
     let totalDitandai = 0;
     let totalGuruDitandai = 0;
+    const waktuAbsensiVal = await formatWaktuAbsensiGuru(connection, todayStr, nowTime);
 
     await connection.beginTransaction();
 
@@ -119,13 +121,13 @@ export async function POST(request: Request) {
             await connection.execute(
               `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) 
                VALUES (?, ?, "Hadir", "Mengajar Kelas (Tersinkronisasi)", 0, ?, ?)`,
-              [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
             );
           } else if (isAutoAlphaMadin) {
             await connection.execute(
               `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) 
                VALUES (?, ?, "Alpha", "Otomatis - Tidak Hadir / Mengabsen", 1, ?, ?)`,
-              [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
             );
             totalGuruDitandai++;
             guruMarked = true;
@@ -203,13 +205,13 @@ export async function POST(request: Request) {
             await connection.execute(
               `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) 
                VALUES (?, ?, "Hadir", "Mengajar Al-Quran (Tersinkronisasi)", 0, ?, ?)`,
-              [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
             );
           } else if (isAutoAlphaQuran) {
             await connection.execute(
               `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) 
                VALUES (?, ?, "Alpha", "Otomatis - Tidak Hadir / Mengabsen", 1, ?, ?)`,
-              [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
             );
             totalGuruDitandai++;
             guruMarked = true;
@@ -285,13 +287,13 @@ export async function POST(request: Request) {
             await connection.execute(
               `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id) 
                VALUES (?, ?, "Hadir", "Mendampingi Kegiatan (Tersinkronisasi)", 0, ?, ?)`,
-              [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
             );
           } else if (isAutoAlphaKegiatan) {
             await connection.execute(
               `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id) 
                VALUES (?, ?, "Alpha", "Otomatis - Tidak Hadir / Mengabsen", 1, ?, ?)`,
-              [jadwal.guru_id, todayStr, nowTime, jadwal.jadwal_id]
+              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
             );
             totalGuruDitandai++;
             guruMarked = true;

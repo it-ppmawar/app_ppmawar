@@ -4,6 +4,7 @@ import { RowDataPacket } from 'mysql2';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
 import { createShortToken } from '@/lib/auth/shortToken';
+import { formatWaktuAbsensiGuru } from '@/lib/db/absensiGuruTime';
 import fs from 'fs';
 import path from 'path';
 
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
 
     const { role, userId } = payload;
     const body = await request.json();
-    const { tipe, jadwal_id, status, keterangan, foto_bukti, guru_badal_id, guru_badal_nama } = body;
+    const { tipe, jadwal_id, status, keterangan, foto_bukti, guru_badal_id, guru_badal_nama, tanggal } = body;
 
     const jId = Number(jadwal_id);
     if (!tipe || !jId) {
@@ -105,8 +106,20 @@ export async function POST(request: Request) {
     }
 
     // Waktu & Tanggal saat ini (Asia/Jakarta / WIB)
-    const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
-    const currentTimeStr = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Asia/Jakarta', hour12: false });
+    const nowObj = new Date();
+    const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(nowObj);
+    const yesterdayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(
+      new Date(nowObj.getTime() - 24 * 60 * 60 * 1000)
+    );
+    let targetDateStr = todayStr;
+    if (tanggal && /^\d{4}-\d{2}-\d{2}$/.test(String(tanggal))) {
+      const reqDate = String(tanggal);
+      if (role === 'admin' || role === 'staff' || reqDate === todayStr || reqDate === yesterdayStr) {
+        targetDateStr = reqDate;
+      }
+    }
+    const currentTimeStr = nowObj.toLocaleTimeString('sv-SE', { timeZone: 'Asia/Jakarta', hour12: false });
+    const waktuAbsensiVal = await formatWaktuAbsensiGuru(pool, targetDateStr, currentTimeStr);
 
     // Handle foto bukti jika format base64
     let savedFotoPath: string | null = null;
@@ -145,17 +158,21 @@ export async function POST(request: Request) {
 
     // Cek apakah sudah ada record absensi_guru untuk guru, tanggal, dan jadwal ini
     let existingQuery = 'SELECT absensi_id FROM absensi_guru WHERE guru_id = ? AND tanggal = ?';
-    const queryParams: any[] = [guruId, todayStr];
+    const queryParams: any[] = [guruId, targetDateStr];
+    let schedCol: string | null = null;
 
     if (tipe === 'madin' && jId) {
-      existingQuery += ' AND (jadwal_madin_id = ? OR jadwal_madin_id IS NULL)';
-      queryParams.push(jId);
+      schedCol = 'jadwal_madin_id';
+      existingQuery += ' AND (jadwal_madin_id = ? OR jadwal_madin_id IS NULL) ORDER BY (jadwal_madin_id = ?) DESC';
+      queryParams.push(jId, jId);
     } else if (tipe === 'quran' && jId) {
-      existingQuery += ' AND (jadwal_quran_id = ? OR jadwal_quran_id IS NULL)';
-      queryParams.push(jId);
+      schedCol = 'jadwal_quran_id';
+      existingQuery += ' AND (jadwal_quran_id = ? OR jadwal_quran_id IS NULL) ORDER BY (jadwal_quran_id = ?) DESC';
+      queryParams.push(jId, jId);
     } else if ((tipe === 'kegiatan' || tipe === 'kamar') && jId) {
-      existingQuery += ' AND (kegiatan_id = ? OR kegiatan_id IS NULL)';
-      queryParams.push(jId);
+      schedCol = 'kegiatan_id';
+      existingQuery += ' AND (kegiatan_id = ? OR kegiatan_id IS NULL) ORDER BY (kegiatan_id = ?) DESC';
+      queryParams.push(jId, jId);
     }
 
     const [existingRows] = await pool.execute<RowDataPacket[]>(existingQuery, queryParams);
@@ -163,8 +180,12 @@ export async function POST(request: Request) {
     if (existingRows.length > 0) {
       const absensiId = existingRows[0].absensi_id;
       let setFields = 'status = ?, keterangan = ?, waktu_absensi = ?, is_otomatis = 0';
-      const setVals: any[] = [validStatus, reasonText, currentTimeStr];
+      const setVals: any[] = [validStatus, reasonText, waktuAbsensiVal];
 
+      if (schedCol && jId) {
+        setFields += `, ${schedCol} = ?`;
+        setVals.push(jId);
+      }
       if (hasFotoCol && savedFotoPath) {
         setFields += ', foto_bukti = ?';
         setVals.push(savedFotoPath);
@@ -179,7 +200,7 @@ export async function POST(request: Request) {
     } else {
       const colList: string[] = ['guru_id', 'tanggal', 'status', 'keterangan', 'is_otomatis', 'waktu_absensi'];
       const valPlaceholders: string[] = ['?', '?', '?', '?', '0', '?'];
-      const valList: any[] = [guruId, todayStr, validStatus, reasonText, currentTimeStr];
+      const valList: any[] = [guruId, targetDateStr, validStatus, reasonText, waktuAbsensiVal];
 
       if (tipe === 'madin') {
         colList.push('jadwal_madin_id');
@@ -235,7 +256,7 @@ export async function POST(request: Request) {
         badal_nama: badalGuru.nama,
         jadwal_id: jId,
         tipe,
-        date: todayStr,
+        date: targetDateStr,
         role: 'guru',
         waktu_tenggang: waktuTenggang,
         createdAt: Date.now()
