@@ -251,7 +251,7 @@ impl PanggilanHub {
             let sql = format!(
                 "SELECT * FROM panggilan_santri
                  WHERE status = 'pending'
-                   AND nama_asrama IN ({placeholders})
+                   AND (nama_asrama IN ({placeholders}) OR nama_asrama IS NULL OR nama_asrama = '')
                  ORDER BY id ASC
                  LIMIT ?
                  FOR UPDATE"
@@ -312,12 +312,13 @@ impl PanggilanHub {
             let guard = self.subscribers.read().await;
             for item in &items {
                 for (&sub_id, sub) in guard.iter() {
-                    let matches = match (&sub.asrama, &item.nama_asrama) {
-                        (None, _) => true,
-                        (Some(sub_asrama), Some(row_asrama)) => {
-                            sub_asrama.eq_ignore_ascii_case(row_asrama)
-                        }
-                        (Some(_), None) => false,
+                    let matches = if let (Some(sub_asrama), Some(row_asrama)) =
+                        (&sub.asrama, &item.nama_asrama)
+                    {
+                        let trimmed = row_asrama.trim();
+                        trimmed.is_empty() || sub_asrama.eq_ignore_ascii_case(trimmed)
+                    } else {
+                        true
                     };
 
                     if !matches {

@@ -92,6 +92,7 @@ export default function PanggilanSantriPage() {
   const [selectedFormat, setSelectedFormat] = useState<Format | null>(null);
   const [tujuan, setTujuan] = useState('');
   const [teksPanggilan, setTeksPanggilan] = useState('');
+  const [targetAsrama, setTargetAsrama] = useState('');
   const [pengulangan, setPengulangan] = useState(1);
   const [volume, setVolume]           = useState(1.0);
   const [rate, setRate]               = useState(0.88);
@@ -326,6 +327,17 @@ export default function PanggilanSantriPage() {
     setTeksPanggilan(teksGenerated);
   }, [selectedSantri, selectedFormat, tujuan]);
 
+  const roleLower = (user?.role || '').toLowerCase();
+  const isWaliUser = roleLower === 'wali_murid' || roleLower === 'wali_alumni' || roleLower === 'alumni';
+  const isPengurusAsramaUser = roleLower.includes('pengurus_asrama') && !['admin', 'staff'].includes(roleLower);
+  const canSendWithoutSantri = Boolean(user) && !isWaliUser;
+  const availableTargetAsrama = Array.from(
+    new Set([
+      ...devices.map(d => d.nama_asrama).filter((a): a is string => Boolean(a && a.trim())),
+      'Asrama A', 'Asrama B', 'Asrama C', 'Asrama D', 'Asrama E', 'Asrama F',
+    ])
+  ).sort();
+
   const isPengasuhUser = Boolean(user?.is_pengasuh || user?.isPengasuh);
   const isJamTerlarangRestricted = shouldRestrictRoleForJamTerlarang(user?.role, isPengasuhUser, jamTerlarangConfig);
   const isBlockedByJamTerlarang = Boolean(isJamTerlarangRestricted && jamTerlarangStatus?.blocked);
@@ -337,8 +349,16 @@ export default function PanggilanSantriPage() {
     setShowDropdown(false);
   };
 
+  const handleLoadTemplateText = () => {
+    if (!selectedFormat) return;
+    const teksTemplate = selectedFormat.template
+      .replace(/{tujuan}/g, tujuan || 'kantor pengurus')
+      .replace(/{teks}/g, '');
+    setTeksPanggilan(teksTemplate);
+  };
+
   const handleSend = async () => {
-    if (!selectedSantri) { setErrorMsg('Pilih santri terlebih dahulu'); return; }
+    if (!selectedSantri && !canSendWithoutSantri) { setErrorMsg('Pilih santri terlebih dahulu'); return; }
     if (!teksPanggilan.trim()) { setErrorMsg('Teks panggilan tidak boleh kosong'); return; }
     if (cooldownSisa > 0) return; // blokir jika masih cooldown
 
@@ -349,9 +369,7 @@ export default function PanggilanSantriPage() {
     }
 
     // Validasi geofence untuk wali/alumni
-    const role = (user?.role || '').toLowerCase();
-    const isWali = role === 'wali_murid' || role === 'wali_alumni' || role === 'alumni';
-    if (isWali && pesantrenLoc?.wajib) {
+    if (isWaliUser && pesantrenLoc?.wajib) {
       if (lokasiStatus === 'loading') {
         setErrorMsg('Menunggu deteksi lokasi GPS, coba beberapa saat lagi...');
         return;
@@ -377,10 +395,11 @@ export default function PanggilanSantriPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          santri_id: selectedSantri.murid_id,
+          santri_id: selectedSantri?.murid_id || null,
+          target_asrama: !selectedSantri ? (isPengurusAsramaUser ? (user?.asrama || null) : (targetAsrama || null)) : null,
           format_id: selectedFormat?.id || null,
           tujuan,
-          teks_panggilan: teksPanggilan,
+          teks_panggilan: teksPanggilan.trim(),
           pengulangan,
           bahasa: selectedFormat?.bahasa || 'id',
           jenis_suara: getEffectiveJenisSuara(selectedFormat?.jenis_suara, selectedFormat?.nama),
@@ -419,6 +438,7 @@ export default function PanggilanSantriPage() {
         setSearchQ('');
         setTujuan('');
         setTeksPanggilan('');
+        setTargetAsrama('');
         fetchHistory();
         setTimeout(() => setSuccessMsg(''), 5000);
       } else {
@@ -522,7 +542,6 @@ export default function PanggilanSantriPage() {
     h.nama_asrama?.toLowerCase().includes(historyFilter.toLowerCase())
   );
 
-  const roleLower = (user?.role || '').toLowerCase();
   const isExcludedRole = ['wali_murid', 'alumni', 'wali_alumni', 'pengurus_asrama', 'pengurus'].some(r => roleLower.includes(r));
   const canManageTOA = !isExcludedRole && (
     ['admin', 'staff', 'pengasuh'].some(r => roleLower.includes(r)) ||
@@ -841,7 +860,12 @@ export default function PanggilanSantriPage() {
           {/* Cari Santri */}
           <div>
             <label className="block text-xs font-bold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
-              Pilih Santri <span className="text-red-500">*</span>
+              Pilih Santri{' '}
+              {canSendWithoutSantri ? (
+                <span className="text-[10px] font-medium normal-case text-gray-400">(Opsional — kosongkan untuk teks bebas)</span>
+              ) : (
+                <span className="text-red-500">*</span>
+              )}
             </label>
             <div className="relative" ref={dropdownRef}>
               <div className="relative">
@@ -959,36 +983,57 @@ export default function PanggilanSantriPage() {
 
           {/* Teks Panggilan */}
           <div>
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
               <label className="text-xs font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wide">
                 Teks Panggilan <span className="text-red-500">*</span>
               </label>
-              {(teksPanggilan || selectedFormat) && (
-                <button
-                  type="button"
-                  onClick={handlePreviewTTS}
-                  disabled={isPlayingPreview}
-                  className={`flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-lg transition-all shadow-sm active:scale-95 ${
-                    isPlayingPreview
-                      ? 'bg-orange-500 text-white animate-pulse'
-                      : 'bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 hover:bg-orange-100 dark:hover:bg-orange-900/50'
-                  }`}
-                  title={`Dengarkan preview suara format ${selectedFormat?.nama || ''} persis seperti di kelola format`}
-                >
-                  <Volume2 size={13} className={isPlayingPreview ? 'animate-bounce' : ''} />
-                  {isPlayingPreview ? 'Memutar Suara...' : 'Preview Suara'}
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {!selectedSantri && canSendWithoutSantri && selectedFormat && selectedFormat.template.trim() !== '{teks}' && (
+                  <button
+                    type="button"
+                    onClick={handleLoadTemplateText}
+                    className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-all active:scale-95"
+                    title="Muat teks default dari format terpilih untuk diedit langsung"
+                  >
+                    <BookOpen size={12} />
+                    Isi Template
+                  </button>
+                )}
+                {(teksPanggilan || selectedFormat) && (
+                  <button
+                    type="button"
+                    onClick={handlePreviewTTS}
+                    disabled={isPlayingPreview}
+                    className={`flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-lg transition-all shadow-sm active:scale-95 ${
+                      isPlayingPreview
+                        ? 'bg-orange-500 text-white animate-pulse'
+                        : 'bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 hover:bg-orange-100 dark:hover:bg-orange-900/50'
+                    }`}
+                    title={`Dengarkan preview suara format ${selectedFormat?.nama || ''} persis seperti di kelola format`}
+                  >
+                    <Volume2 size={13} className={isPlayingPreview ? 'animate-bounce' : ''} />
+                    {isPlayingPreview ? 'Memutar Suara...' : 'Preview Suara'}
+                  </button>
+                )}
+              </div>
             </div>
             <textarea
               value={teksPanggilan}
               onChange={e => setTeksPanggilan(e.target.value)}
               rows={4}
-              placeholder="Teks akan otomatis diisi berdasarkan format yang dipilih..."
+              placeholder={
+                canSendWithoutSantri
+                  ? 'Ketik teks panggilan langsung di sini, atau pilih santri di atas untuk isi otomatis dari format...'
+                  : 'Teks akan otomatis diisi berdasarkan format yang dipilih...'
+              }
               dir={selectedFormat?.bahasa === 'ar' ? 'rtl' : 'ltr'}
               className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent transition-all resize-none leading-relaxed"
             />
-            <p className="text-[10px] text-gray-400 mt-1">Anda dapat mengedit teks secara langsung sebelum mengirim.</p>
+            <p className="text-[10px] text-gray-400 mt-1">
+              {canSendWithoutSantri
+                ? 'Anda dapat langsung mengetik teks bebas atau mengedit teks dari format sebelum mengirim ke TOA.'
+                : 'Anda dapat mengedit teks secara langsung sebelum mengirim.'}
+            </p>
           </div>
 
           {/* Pengulangan */}
@@ -1028,15 +1073,41 @@ export default function PanggilanSantriPage() {
                 className="w-full accent-orange-500" />
             </div>
           </div>
+          {!selectedSantri && canSendWithoutSantri && teksPanggilan.trim().length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-orange-50/80 dark:bg-orange-900/20 border border-orange-200/80 dark:border-orange-800/60">
+              <div className="flex items-center gap-2 text-xs text-orange-700 dark:text-orange-300 font-semibold">
+                <Megaphone size={14} className="shrink-0 text-orange-500" />
+                <span>Mode pengumuman bebas (tanpa pilih santri)</span>
+              </div>
+              {isPengurusAsramaUser && user?.asrama ? (
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 self-start sm:self-auto">
+                  Target: {user.asrama}
+                </span>
+              ) : (
+                <select
+                  value={targetAsrama}
+                  onChange={e => setTargetAsrama(e.target.value)}
+                  aria-label="Target Asrama TOA"
+                  className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-orange-200 dark:border-orange-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-400"
+                >
+                  <option value="">Target: Semua Asrama</option>
+                  {availableTargetAsrama.map(a => (
+                    <option key={a} value={a}>Target: {a}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
           <button
             onClick={handleSend}
             disabled={
               sending ||
-              !selectedSantri ||
+              (!selectedSantri && !canSendWithoutSantri) ||
               !teksPanggilan.trim() ||
               cooldownSisa > 0 ||
               isBlockedByJamTerlarang ||
-              (pesantrenLoc?.wajib && (['wali_murid','wali_alumni','alumni'].includes((user?.role||'').toLowerCase())) &&
+              (pesantrenLoc?.wajib && isWaliUser &&
                 lokasiStatus !== 'success')
             }
             className={`w-full flex items-center justify-center gap-2.5 py-4 font-black text-sm rounded-2xl transition-all shadow-lg active:scale-95 ${
@@ -1046,7 +1117,7 @@ export default function PanggilanSantriPage() {
                   ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 cursor-not-allowed shadow-none border border-amber-200 dark:border-amber-700'
                   : lokasiStatus === 'outside' || lokasiStatus === 'denied' || (pesantrenLoc?.wajib && lokasiStatus === 'idle' && ['wali_murid','wali_alumni','alumni'].includes((user?.role||'').toLowerCase()))
                     ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 cursor-not-allowed shadow-none border border-red-200 dark:border-red-700'
-                    : 'bg-gradient-to-r from-red-500 via-orange-500 to-amber-500 hover:from-red-600 hover:via-orange-600 hover:to-amber-600 disabled:from-gray-300 disabled:to-gray-400 disabled:cursor-not-allowed text-white shadow-orange-500/30 disabled:shadow-none'
+                    : 'bg-gradient-to-r from-red-500 via-orange-500 to-amber-500 hover:from-red-600 hover:via-orange-600 hover:to-amber-600 disabled:from-gray-300 disabled:via-gray-300 disabled:to-gray-400 dark:disabled:from-gray-700 dark:disabled:via-gray-700 dark:disabled:to-gray-600 disabled:text-gray-500 dark:disabled:text-gray-400 disabled:cursor-not-allowed text-white shadow-orange-500/30 disabled:shadow-none'
             }`}
           >
             {sending ? (
@@ -1113,9 +1184,9 @@ export default function PanggilanSantriPage() {
                       <span className="text-sm font-bold text-gray-800 dark:text-gray-100 truncate">{p.santri_nama}</span>
                       {statusBadge(p.status)}
                     </div>
-                    {p.nama_kamar && (
+                    {(p.nama_kamar || p.nama_asrama) && (
                       <p className="text-[11px] text-gray-400 flex items-center gap-1 mb-1">
-                        <Home size={10} /> {p.nama_kamar}{p.nama_asrama ? ` · ${p.nama_asrama}` : ''}
+                        <Home size={10} /> {[p.nama_kamar, p.nama_asrama].filter(Boolean).join(' · ')}
                       </p>
                     )}
                     <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2 italic">"{p.teks_panggilan}"</p>

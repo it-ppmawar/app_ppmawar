@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, Plus, Pencil, Trash2, Save, X, CheckCircle2, AlertCircle, Volume2, Globe, Hash, Mic, User, ArrowLeft } from 'lucide-react';
@@ -56,6 +56,9 @@ export default function FormatPanggilanPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [canEdit, setCanEdit] = useState(false); // hanya admin/staff bisa edit
+  const formCardRef = useRef<HTMLDivElement>(null);
+  const [editScrollTick, setEditScrollTick] = useState(0);
+  const [highlightForm, setHighlightForm] = useState(false);
 
   // Form state
   const [formNama, setFormNama] = useState('');
@@ -95,6 +98,19 @@ export default function FormatPanggilanPage() {
     setEditingId(null); setShowForm(false);
   };
 
+  useEffect(() => {
+    if (editScrollTick === 0 || !showForm) return;
+    const raf = requestAnimationFrame(() => {
+      formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    setHighlightForm(true);
+    const timer = setTimeout(() => setHighlightForm(false), 1200);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [editScrollTick, showForm]);
+
   const handleEdit = (f: Format) => {
     setFormNama(f.nama);
     setFormBahasa(f.bahasa);
@@ -103,6 +119,7 @@ export default function FormatPanggilanPage() {
     setFormUrutan(f.urutan);
     setEditingId(f.id);
     setShowForm(true);
+    setEditScrollTick((t) => t + 1);
   };
 
   const handleSave = async () => {
@@ -252,12 +269,11 @@ export default function FormatPanggilanPage() {
             </Link>
           </div>
 
-          {/* Baris 3: 4 Badge 1 baris — ikon & teks vertikal bertumpuk, teks wrap */}
+          {/* Baris 3: 4 Badge 1 baris — teks saja tanpa ikon/bendera */}
           <div className="grid grid-cols-4 gap-1.5 pt-0.5">
             {BAHASA_OPTIONS.map(b => (
-              <div key={b.value} className="flex flex-col items-center justify-center text-center p-1.5 bg-white/15 hover:bg-white/25 rounded-xl border border-white/10 transition-all gap-0.5">
-                <span className="text-sm leading-none">{b.flag}</span>
-                <span className="text-[9px] font-extrabold leading-tight text-white/95 w-full break-words">{b.label}</span>
+              <div key={b.value} className="flex items-center justify-center text-center px-1.5 py-2 bg-white/15 hover:bg-white/25 rounded-xl border border-white/10 transition-all">
+                <span className="text-[10px] sm:text-[11px] font-extrabold leading-tight text-white/95 w-full break-words">{b.label}</span>
               </div>
             ))}
           </div>
@@ -291,7 +307,14 @@ export default function FormatPanggilanPage() {
 
       {/* Form */}
       {showForm && (
-        <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+        <div
+          ref={formCardRef}
+          className={`scroll-mt-20 bg-white dark:bg-gray-800 rounded-2xl shadow-sm border transition-all duration-300 overflow-hidden ${
+            highlightForm
+              ? 'border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-500/35'
+              : 'border-gray-100 dark:border-gray-700'
+          }`}
+        >
           <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
             <h2 className="font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
               {editingId ? <Pencil size={16} className="text-indigo-500" /> : <Plus size={16} className="text-indigo-500" />}
@@ -475,6 +498,8 @@ export default function FormatPanggilanPage() {
                         <button
                           onClick={() => handleEdit(f)}
                           className="p-2 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 text-gray-400 hover:text-indigo-500 rounded-lg transition-colors"
+                          title="Edit format"
+                          aria-label={`Edit format ${f.nama}`}
                         >
                           <Pencil size={15} />
                         </button>
@@ -483,6 +508,8 @@ export default function FormatPanggilanPage() {
                         <button
                           onClick={() => handleDelete(f.id, f.nama)}
                           className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 rounded-lg transition-colors"
+                          title="Hapus format"
+                          aria-label={`Hapus format ${f.nama}`}
                         >
                           <Trash2 size={15} />
                         </button>

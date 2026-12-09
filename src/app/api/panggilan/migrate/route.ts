@@ -31,7 +31,7 @@ export async function GET() {
     await pool.execute(`
       CREATE TABLE IF NOT EXISTS panggilan_santri (
         id INT AUTO_INCREMENT PRIMARY KEY,
-        santri_id INT NOT NULL,
+        santri_id INT NOT NULL DEFAULT 0,
         santri_nama VARCHAR(255) NOT NULL,
         santri_nama_panggilan VARCHAR(255),
         kamar_id INT,

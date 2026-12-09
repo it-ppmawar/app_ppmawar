@@ -121,9 +121,10 @@ export async function sendPanggilanPushToPetugas(
     const toaUrl = `${APP_URL}${toaPath}`;
     const tag = `panggilan_santri_${params.callId}`;
 
+    const isPengumumanUmum = params.santriNama === 'Pengumuman TOA';
     const payload = JSON.stringify({
-      title: `📞 PANGGILAN SANTRI: ${params.santriNama}`,
-      body: `${kamarLabel || 'Pesantren'}${tujuanLabel}\n${pemanggilLabel}: "${previewTeks}"`,
+      title: isPengumumanUmum ? '📢 PENGUMUMAN TOA' : `📞 PANGGILAN SANTRI: ${params.santriNama}`,
+      body: `${kamarLabel || (isPengumumanUmum ? 'Semua Asrama' : 'Pesantren')}${tujuanLabel}\n${pemanggilLabel}: "${previewTeks}"`,
       icon: '/icon-512-v2.png',
       badge: '/icon-192-v2.png',
       vibrate: [600, 200, 600, 200, 600, 350, 600, 200, 600, 200, 800],

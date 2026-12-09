@@ -10,6 +10,7 @@ import {
   shouldRestrictRoleForJamTerlarang,
 } from '@/lib/panggilan/jamTerlarang';
 import { sendPanggilanPushToPetugas } from '@/lib/panggilan/sendPanggilanPush';
+import { resolveAsrama } from '@/lib/auth/resolveAsrama';
 
 const ALLOWED_ROLES = ['admin', 'staff', 'pengasuh', 'pengurus_asrama', 'wali_murid', 'wali_alumni', 'petugas_panggilan', 'petugas_panggilan_umum', 'petugas'];
 
@@ -61,7 +62,11 @@ export async function GET(request: Request) {
     }
 
     if (filterAsrama) {
-      where += ' AND p.nama_asrama = ?';
+      if (filterStatus === 'pending') {
+        where += ' AND (p.nama_asrama = ? OR p.nama_asrama IS NULL OR p.nama_asrama = "")';
+      } else {
+        where += ' AND p.nama_asrama = ?';
+      }
       params.push(filterAsrama);
     }
     if (filterStatus) {
@@ -114,14 +119,24 @@ export async function POST(request: Request) {
       format_id,
       tujuan,
       teks_panggilan,
+      target_asrama,
+      bahasa: reqBahasa,
+      jenis_suara: reqJenisSuara,
       pengulangan = 1,
       volume = 1.0,
       rate = 0.88,
     } = body;
 
-    // Ambil bahasa & jenis_suara dari format (jika format_id diisi)
-    let bahasaPanggilan = 'id';
-    let jenisSuaraPanggilan = 'auto';
+    const cleanTeks = typeof teks_panggilan === 'string' ? teks_panggilan.trim() : '';
+    if (!cleanTeks) {
+      return NextResponse.json({ error: 'Teks panggilan wajib diisi' }, { status: 400 });
+    }
+
+    // Ambil bahasa & jenis_suara dari format (jika format_id diisi), dengan fallback dari request
+    const validBahasa = ['id', 'ar', 'en', 'jv'];
+    const validSuara = ['pria', 'wanita', 'auto'];
+    let bahasaPanggilan = validBahasa.includes(reqBahasa) ? reqBahasa : 'id';
+    let jenisSuaraPanggilan = validSuara.includes(reqJenisSuara) ? reqJenisSuara : 'auto';
     if (format_id) {
       try {
         const [fRows]: any = await pool.execute(
@@ -129,36 +144,85 @@ export async function POST(request: Request) {
           [format_id]
         );
         if (fRows.length > 0) {
-          bahasaPanggilan = fRows[0].bahasa || 'id';
-          jenisSuaraPanggilan = fRows[0].jenis_suara || 'auto';
+          bahasaPanggilan = fRows[0].bahasa || bahasaPanggilan;
+          if (fRows[0].jenis_suara && fRows[0].jenis_suara !== 'auto') {
+            jenisSuaraPanggilan = fRows[0].jenis_suara;
+          }
         }
       } catch (_) {}
     }
 
-    if (!santri_id || !teks_panggilan) {
-      return NextResponse.json({ error: 'santri_id dan teks_panggilan wajib diisi' }, { status: 400 });
+    const roleLower = String(payload.role || '').toLowerCase();
+    const isWaliOrAlumni = roleLower === 'wali_murid' || roleLower === 'wali_alumni' || roleLower === 'alumni';
+
+    let santri: {
+      murid_id: number;
+      nama: string;
+      nama_panggilan: string;
+      kamar_id: number | null;
+      nama_kamar: string | null;
+      nama_asrama: string | null;
+    };
+
+    if (santri_id) {
+      // Wali murid hanya boleh panggil santri miliknya
+      if ((roleLower === 'wali_murid' || roleLower === 'wali_alumni') && Number(payload.muridId) !== Number(santri_id)) {
+        return NextResponse.json({ error: 'Akses ditolak: bukan santri Anda' }, { status: 403 });
+      }
+
+      // Ambil data santri
+      const [santriRows] = await pool.execute<RowDataPacket[]>(
+        `SELECT m.murid_id, m.nama, m.nama_panggilan, m.kamar_id,
+                k.nama_kamar, k.nama_asrama
+         FROM murid m
+         LEFT JOIN kamar k ON m.kamar_id = k.kamar_id
+         WHERE m.murid_id = ? LIMIT 1`,
+        [santri_id]
+      );
+
+      if (santriRows.length === 0) {
+        return NextResponse.json({ error: 'Santri tidak ditemukan' }, { status: 404 });
+      }
+
+      const row = santriRows[0];
+      santri = {
+        murid_id: Number(row.murid_id),
+        nama: row.nama,
+        nama_panggilan: row.nama_panggilan || row.nama,
+        kamar_id: row.kamar_id || null,
+        nama_kamar: row.nama_kamar || null,
+        nama_asrama: row.nama_asrama || null,
+      };
+    } else {
+      // Tanpa pilih santri (pengumuman / panggilan teks bebas) — hanya untuk internal pesantren, bukan wali/alumni
+      if (isWaliOrAlumni) {
+        return NextResponse.json({ error: 'Pilih santri terlebih dahulu' }, { status: 400 });
+      }
+
+      let resolvedTargetAsrama: string | null =
+        typeof target_asrama === 'string' && target_asrama.trim() ? target_asrama.trim() : null;
+
+      if (roleLower.includes('pengurus_asrama') && !['admin', 'staff'].includes(roleLower)) {
+        const userAsrama = await resolveAsrama(
+          payload.userId || payload.id || 0,
+          payload.role || '',
+          payload.username || '',
+          payload.namaAsrama || payload.asrama || null
+        );
+        if (userAsrama) {
+          resolvedTargetAsrama = userAsrama;
+        }
+      }
+
+      santri = {
+        murid_id: 0,
+        nama: 'Pengumuman TOA',
+        nama_panggilan: 'Pengumuman TOA',
+        kamar_id: null,
+        nama_kamar: null,
+        nama_asrama: resolvedTargetAsrama,
+      };
     }
-
-    // Ambil data santri
-    const [santriRows] = await pool.execute<RowDataPacket[]>(
-      `SELECT m.murid_id, m.nama, m.nama_panggilan, m.kamar_id,
-              k.nama_kamar, k.nama_asrama
-       FROM murid m
-       LEFT JOIN kamar k ON m.kamar_id = k.kamar_id
-       WHERE m.murid_id = ? LIMIT 1`,
-      [santri_id]
-    );
-
-    if (santriRows.length === 0) {
-      return NextResponse.json({ error: 'Santri tidak ditemukan' }, { status: 404 });
-    }
-
-    // Wali murid hanya boleh panggil santri miliknya
-    if ((payload.role === 'wali_murid' || payload.role === 'wali_alumni') && payload.muridId !== santri_id) {
-      return NextResponse.json({ error: 'Akses ditolak: bukan santri Anda' }, { status: 403 });
-    }
-
-    const santri = santriRows[0];
 
     // ── Pembatasan Jam Terlarang / Jam Tenang Panggilan (Sholat & Kegiatan Aktif) ──
     try {
@@ -202,7 +266,6 @@ export async function POST(request: Request) {
     }
 
     // ── Location Radius Check: khusus wali murid & alumni jika radius_panggilan_wali aktif ──
-    const isWaliOrAlumni = payload.role === 'wali_murid' || payload.role === 'wali_alumni' || payload.role === 'alumni';
     if (isWaliOrAlumni) {
       try {
         const [settingRows] = await pool.execute<RowDataPacket[]>(
@@ -322,7 +385,7 @@ export async function POST(request: Request) {
           payload.role,
           namaPemanggil,
           format_id || null,
-          teks_panggilan,
+          cleanTeks,
           tujuan || null,
           pengulangan ?? 1,
           bahasaPanggilan,
@@ -349,7 +412,7 @@ export async function POST(request: Request) {
           payload.role,
           namaPemanggil,
           format_id || null,
-          teks_panggilan,
+          cleanTeks,
           tujuan || null,
           pengulangan ?? 1,
           bahasaPanggilan,
@@ -368,14 +431,18 @@ export async function POST(request: Request) {
         namaKamar: santri.nama_kamar || null,
         namaAsrama: santri.nama_asrama || null,
         tujuan: tujuan || null,
-        teksPanggilan: teks_panggilan,
+        teksPanggilan: cleanTeks,
         namaPemanggil,
       });
     } catch (_) {}
 
+    const successMessage = santri.murid_id > 0
+      ? `Panggilan untuk ${santri.nama} berhasil dikirim!`
+      : `Panggilan pengumuman berhasil dikirim ke TOA${santri.nama_asrama ? ` (${santri.nama_asrama})` : ''}!`;
+
     return NextResponse.json({ 
       success: true, 
-      message: `Panggilan untuk ${santri.nama} berhasil dikirim!`,
+      message: successMessage,
       id: result.insertId,
       asrama: santri.nama_asrama,
       push_sent: pushInfo.sent,

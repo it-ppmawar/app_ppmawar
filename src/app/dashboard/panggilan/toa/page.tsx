@@ -895,30 +895,63 @@ function TOAContent() {
 
       {/* ─── Header ───────────────────────────────────────────────────── */}
       <div className="border-b border-white/10 backdrop-blur-sm bg-white/5">
-        <div className="px-5 pt-3.5 pb-1 text-center">
-          <h1 className="font-black text-base leading-tight">Sistem TOA — PPMA</h1>
-          <div className="text-[11px] text-gray-400 font-medium mt-0.5">
-            {asrama ? `Asrama: ${asrama}` : 'Semua Asrama'} &nbsp;·&nbsp; {totalToday} panggilan hari ini
-          </div>
-        </div>
-
-        <div className="px-5 pb-3 flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
+        {/* Baris 1: Tombol Kembali (kiri) · Judul & Subtitle (tengah) · Tombol Pengaturan (kanan) */}
+        <div className="px-4 sm:px-5 pt-3.5 pb-2 grid grid-cols-[auto_1fr_auto] sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div className="justify-self-start">
             {/* Hanya tampilkan tombol Kembali untuk admin/staff */}
             {!isPetugasOnly ? (
-              <Link href="/dashboard/panggilan"
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-gray-300 border border-white/10 flex items-center gap-1 text-xs font-bold transition-colors">
+              <Link
+                href="/dashboard/panggilan"
+                title="Kembali ke Panggilan Santri"
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-gray-300 border border-white/10 flex items-center gap-1 text-xs font-bold transition-colors"
+              >
                 <ArrowLeft size={14} />
                 <span className="hidden sm:inline">Kembali</span>
               </Link>
             ) : (
-              <Link href="/dashboard"
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-gray-300 border border-white/10 flex items-center gap-1 text-xs font-bold transition-colors">
+              <Link
+                href="/dashboard"
+                title="Kembali ke Dashboard"
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-gray-300 border border-white/10 flex items-center gap-1 text-xs font-bold transition-colors"
+              >
                 <Home size={14} />
               </Link>
             )}
+          </div>
 
-            <div className={`p-2 rounded-xl ${connected ? 'bg-emerald-500/20 border border-emerald-500/30' : 'bg-red-500/20 border border-red-500/30'}`}>
+          <div className="text-center min-w-0">
+            <h1 className="font-black text-base leading-tight truncate">Sistem TOA — PPMA</h1>
+            <div className="text-[11px] text-gray-400 font-medium mt-0.5 truncate">
+              {asrama ? `Asrama: ${asrama}` : 'Semua Asrama'} &nbsp;·&nbsp; {totalToday} panggilan hari ini
+            </div>
+          </div>
+
+          <div className="justify-self-end">
+            <button
+              onClick={() => setShowSettings(!showSettings)}
+              title="Pengaturan Audio & TOA"
+              className={`p-2 rounded-xl border transition-colors ${
+                showSettings
+                  ? 'bg-orange-500/20 text-orange-400 border-orange-500/30'
+                  : 'bg-white/10 text-gray-300 border-white/10 hover:bg-white/15'
+              }`}
+            >
+              <Settings size={14} />
+            </button>
+          </div>
+        </div>
+
+        {/* Baris 2: Kiri (Radio + Bell) · Tengah (Badge Antrian tanpa ikon) · Kanan (Lock + Volume) */}
+        <div className="px-4 sm:px-5 pb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div className="justify-self-start flex items-center gap-1.5">
+            <div
+              title={connected ? 'Terhubung ke server' : reconnecting ? 'Menghubungkan ulang...' : 'Terputus dari server'}
+              className={`p-2 rounded-xl border ${
+                connected
+                  ? 'bg-emerald-500/20 border-emerald-500/30'
+                  : 'bg-red-500/20 border-red-500/30'
+              }`}
+            >
               <Radio size={14} className={connected ? 'text-emerald-400' : 'text-red-400'} />
             </div>
             <div className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold ${
@@ -929,21 +962,6 @@ function TOAContent() {
               {connected ? <Wifi size={10} /> : <WifiOff size={10} />}
               {connected ? 'Online' : reconnecting ? 'Reconnecting...' : 'Offline'}
             </div>
-          </div>
-
-          <div className="flex-1 flex justify-center">
-            {queueCount > 0 ? (
-              <div className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/20 animate-pulse">
-                <Layers size={11} /> {queueCount} antrian
-              </div>
-            ) : (
-              <div className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] text-gray-600 border border-white/5">
-                {connected ? '✓ Siap' : '—'}
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5">
             <button
               onClick={() => {
                 if (pushStatus.permission === 'granted' && pushStatus.subscribed) {
@@ -953,34 +971,52 @@ function TOAContent() {
                 }
               }}
               title={pushStatus.permission === 'granted' && pushStatus.subscribed ? 'Notifikasi Alarm Layar Mati Aktif' : 'Aktifkan Notifikasi Alarm Saat HP Tidur'}
-              className={`p-2 rounded-xl transition-colors ${
+              className={`p-2 rounded-xl border transition-colors ${
                 pushStatus.permission === 'granted' && pushStatus.subscribed
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse'
+                  ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                  : 'bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse'
               }`}
             >
               {pushStatus.permission === 'granted' && pushStatus.subscribed ? <BellRing size={14} /> : <Bell size={14} />}
             </button>
+          </div>
+
+          <div className="justify-self-center flex justify-center">
+            {queueCount > 0 ? (
+              <div className="inline-flex items-center justify-center px-3 py-1 rounded-full text-[11px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/20 animate-pulse whitespace-nowrap">
+                {queueCount} antrian
+              </div>
+            ) : (
+              <div className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] text-gray-600 border border-white/5 whitespace-nowrap">
+                {connected ? '✓ Siap' : '—'}
+              </div>
+            )}
+          </div>
+
+          <div className="justify-self-end flex items-center gap-1.5">
             <button
               onClick={() => setKeepAwake((v) => !v)}
               title={keepAwake ? 'Mode Anti-Tidur Aktif (Layar tetap menyala)' : 'Mode Anti-Tidur Nonaktif (Izinkan layar redup/tidur)'}
-              className={`p-2 rounded-xl transition-colors ${
+              className={`p-2 rounded-xl border transition-colors ${
                 keepAwake && wakeLockActive
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                  ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
                   : keepAwake
-                  ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30'
-                  : 'bg-white/10 text-gray-400 hover:bg-white/15'
+                  ? 'bg-orange-500/20 text-orange-400 border-orange-500/30'
+                  : 'bg-white/10 text-gray-400 border-white/10 hover:bg-white/15'
               }`}
             >
               {keepAwake ? <Lock size={14} /> : <Unlock size={14} />}
             </button>
-            <button onClick={() => setMuted(!muted)} title={muted ? 'Aktifkan audio' : 'Matikan audio'}
-              className={`p-2 rounded-xl transition-colors ${muted ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-white/10 text-gray-300 hover:bg-white/15'}`}>
+            <button
+              onClick={() => setMuted(!muted)}
+              title={muted ? 'Aktifkan audio' : 'Matikan audio'}
+              className={`p-2 rounded-xl border transition-colors ${
+                muted
+                  ? 'bg-red-500/20 text-red-400 border-red-500/30'
+                  : 'bg-white/10 text-gray-300 border-white/10 hover:bg-white/15'
+              }`}
+            >
               {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-            </button>
-            <button onClick={() => setShowSettings(!showSettings)}
-              className={`p-2 rounded-xl transition-colors ${showSettings ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30' : 'bg-white/10 text-gray-300 hover:bg-white/15'}`}>
-              <Settings size={14} />
             </button>
           </div>
         </div>
@@ -1139,9 +1175,9 @@ function TOAContent() {
                   ))}
                 </div>
                 <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight mb-3">{currentPanggilan.santri_nama}</h2>
-                {currentPanggilan.nama_kamar && (
+                {(currentPanggilan.nama_kamar || currentPanggilan.nama_asrama) && (
                   <p className="text-sm text-orange-400 font-semibold mb-4">
-                    {currentPanggilan.nama_kamar} {currentPanggilan.nama_asrama ? `· ${currentPanggilan.nama_asrama}` : ''}
+                    {[currentPanggilan.nama_kamar, currentPanggilan.nama_asrama].filter(Boolean).join(' · ')}
                   </p>
                 )}
                 <p className="text-sm text-gray-300 italic font-mono bg-black/30 p-4 rounded-xl border border-white/5 leading-relaxed" dir={currentPanggilan.bahasa === 'ar' ? 'rtl' : 'ltr'}>

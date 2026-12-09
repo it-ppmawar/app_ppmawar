@@ -119,7 +119,8 @@ pub async fn queue_snapshot_handler(
             sqlx::query(
                 "SELECT id, santri_nama, nama_kamar, nama_asrama, tujuan, created_at
                  FROM panggilan_santri
-                 WHERE status = 'pending' AND nama_asrama = ?
+                 WHERE status = 'pending'
+                   AND (nama_asrama = ? OR nama_asrama IS NULL OR nama_asrama = '')
                  ORDER BY id ASC",
             )
             .bind(asrama)

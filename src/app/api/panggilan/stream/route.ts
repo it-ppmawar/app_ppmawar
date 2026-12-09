@@ -68,9 +68,23 @@ export async function GET(request: Request) {
           );
 
           // ── STEP 2: Asrama Filter ─────────────────────────────────────
-          const asramaWhere = asrama
-            ? `AND nama_asrama = ${connection.escape(asrama)}`
-            : '';
+          let asramaWhere = '';
+          if (asrama) {
+            let hasOnlineUmumToa = false;
+            try {
+              const [umumDevRows] = await connection.execute(
+                `SELECT 1 FROM panggilan_devices
+                 WHERE (nama_asrama IS NULL OR nama_asrama = '')
+                   AND last_seen >= DATE_SUB(NOW(), INTERVAL 60 SECOND)
+                 LIMIT 1`
+              );
+              hasOnlineUmumToa = (umumDevRows as RowDataPacket[]).length > 0;
+            } catch (_) {}
+
+            asramaWhere = hasOnlineUmumToa
+              ? `AND nama_asrama = ${connection.escape(asrama)}`
+              : `AND (nama_asrama = ${connection.escape(asrama)} OR nama_asrama IS NULL OR nama_asrama = '')`;
+          }
 
           // ── STEP 3: SELECT pending FIFO ──────────────────────────────
           const [pendingRaw] = await connection.execute(
