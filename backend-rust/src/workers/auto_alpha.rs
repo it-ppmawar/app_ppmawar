@@ -112,6 +112,43 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
     let waktu_absensi_val =
         resolve_waktu_absensi_val(waktu_col_type.as_deref(), &today_str, &now_time);
 
+    let unique_day_cnt: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'absensi_guru'
+           AND INDEX_NAME = 'unique_guru_tanggal'
+           AND NON_UNIQUE = 0",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap_or(0);
+    let has_unique_day = unique_day_cnt > 0;
+
+    let madin_ctx = GuruSyncCtx {
+        sched_col: "jadwal_madin_id",
+        hadir_ket: "Mengajar Kelas (Tersinkronisasi)",
+        today_str: &today_str,
+        waktu_absensi_val: &waktu_absensi_val,
+        has_unique_day,
+        allow_auto_alpha: is_madin,
+    };
+    let quran_ctx = GuruSyncCtx {
+        sched_col: "jadwal_quran_id",
+        hadir_ket: "Mengajar Al-Quran (Tersinkronisasi)",
+        today_str: &today_str,
+        waktu_absensi_val: &waktu_absensi_val,
+        has_unique_day,
+        allow_auto_alpha: is_quran,
+    };
+    let kegiatan_ctx = GuruSyncCtx {
+        sched_col: "kegiatan_id",
+        hadir_ket: "Mendampingi Kegiatan (Tersinkronisasi)",
+        today_str: &today_str,
+        waktu_absensi_val: &waktu_absensi_val,
+        has_unique_day,
+        allow_auto_alpha: is_kegiatan,
+    };
+
     let mut tx = pool.begin().await?;
 
     // ===== 1. JADWAL MADIN =====
@@ -145,46 +182,8 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
         let is_class_taught = existing_cnt > 0;
 
         if let Some(gid) = guru_id {
-            let guru_exists: Option<i64> = sqlx::query_scalar(
-                "SELECT absensi_id FROM absensi_guru
-                 WHERE guru_id = ? AND tanggal = ?
-                   AND (jadwal_madin_id = ? OR status IN ('Hadir', 'Izin', 'Sakit'))
-                 LIMIT 1",
-            )
-            .bind(gid)
-            .bind(&today_str)
-            .bind(jadwal_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-
-            if guru_exists.is_none() {
-                if is_class_taught {
-                    sqlx::query(
-                        "INSERT INTO absensi_guru
-                            (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id)
-                         VALUES (?, ?, 'Hadir', 'Mengajar Kelas (Tersinkronisasi)', 0, ?, ?)",
-                    )
-                    .bind(gid)
-                    .bind(&today_str)
-                    .bind(&waktu_absensi_val)
-                    .bind(jadwal_id)
-                    .execute(&mut *tx)
-                    .await?;
-                } else if is_madin {
-                    sqlx::query(
-                        "INSERT INTO absensi_guru
-                            (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id)
-                         VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)",
-                    )
-                    .bind(gid)
-                    .bind(&today_str)
-                    .bind(&waktu_absensi_val)
-                    .bind(jadwal_id)
-                    .execute(&mut *tx)
-                    .await?;
-                    total_guru += 1;
-                }
-            }
+            total_guru +=
+                sync_guru_attendance(&mut tx, &madin_ctx, gid, jadwal_id, is_class_taught).await?;
         }
 
         if !is_class_taught && is_santri_madin {
@@ -239,46 +238,8 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
         let is_class_taught = existing_cnt > 0;
 
         if let Some(gid) = guru_id {
-            let guru_exists: Option<i64> = sqlx::query_scalar(
-                "SELECT absensi_id FROM absensi_guru
-                 WHERE guru_id = ? AND tanggal = ?
-                   AND (jadwal_quran_id = ? OR status IN ('Hadir', 'Izin', 'Sakit'))
-                 LIMIT 1",
-            )
-            .bind(gid)
-            .bind(&today_str)
-            .bind(jadwal_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-
-            if guru_exists.is_none() {
-                if is_class_taught {
-                    sqlx::query(
-                        "INSERT INTO absensi_guru
-                            (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id)
-                         VALUES (?, ?, 'Hadir', 'Mengajar Al-Quran (Tersinkronisasi)', 0, ?, ?)",
-                    )
-                    .bind(gid)
-                    .bind(&today_str)
-                    .bind(&waktu_absensi_val)
-                    .bind(jadwal_id)
-                    .execute(&mut *tx)
-                    .await?;
-                } else if is_quran {
-                    sqlx::query(
-                        "INSERT INTO absensi_guru
-                            (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id)
-                         VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)",
-                    )
-                    .bind(gid)
-                    .bind(&today_str)
-                    .bind(&waktu_absensi_val)
-                    .bind(jadwal_id)
-                    .execute(&mut *tx)
-                    .await?;
-                    total_guru += 1;
-                }
-            }
+            total_guru +=
+                sync_guru_attendance(&mut tx, &quran_ctx, gid, jadwal_id, is_class_taught).await?;
         }
 
         if !is_class_taught && is_santri_quran {
@@ -321,35 +282,6 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
             continue;
         }
 
-        if is_kegiatan && let Some(gid) = guru_id {
-            let guru_exists: Option<i64> = sqlx::query_scalar(
-                "SELECT absensi_id FROM absensi_guru
-                 WHERE guru_id = ? AND tanggal = ?
-                   AND (kegiatan_id = ? OR status IN ('Hadir', 'Izin', 'Sakit'))
-                 LIMIT 1",
-            )
-            .bind(gid)
-            .bind(&today_str)
-            .bind(jadwal_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-
-            if guru_exists.is_none() {
-                sqlx::query(
-                    "INSERT INTO absensi_guru
-                        (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id)
-                     VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)",
-                )
-                .bind(gid)
-                .bind(&today_str)
-                .bind(&waktu_absensi_val)
-                .bind(jadwal_id)
-                .execute(&mut *tx)
-                .await?;
-                total_guru += 1;
-            }
-        }
-
         let existing_cnt: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM absensi_kegiatan WHERE kegiatan_id = ? AND tanggal = ?",
         )
@@ -357,8 +289,15 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
         .bind(&today_str)
         .fetch_one(&mut *tx)
         .await?;
+        let is_class_taught = existing_cnt > 0;
 
-        if existing_cnt == 0 && is_santri_kegiatan {
+        if let Some(gid) = guru_id {
+            total_guru +=
+                sync_guru_attendance(&mut tx, &kegiatan_ctx, gid, jadwal_id, is_class_taught)
+                    .await?;
+        }
+
+        if !is_class_taught && is_santri_kegiatan {
             let santri_ids: Vec<i64> =
                 sqlx::query_scalar("SELECT murid_id FROM murid WHERE kamar_id = ?")
                     .bind(kamar_id)
@@ -397,6 +336,115 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
         total_santri_alpha: total_santri,
         elapsed_ms,
     })
+}
+
+struct GuruSyncCtx<'a> {
+    sched_col: &'static str,
+    hadir_ket: &'static str,
+    today_str: &'a str,
+    waktu_absensi_val: &'a str,
+    has_unique_day: bool,
+    allow_auto_alpha: bool,
+}
+
+async fn sync_guru_attendance(
+    tx: &mut Transaction<'_, MySql>,
+    ctx: &GuruSyncCtx<'_>,
+    guru_id: i64,
+    jadwal_id: i64,
+    is_class_taught: bool,
+) -> Result<u64, sqlx::Error> {
+    let sched_col = ctx.sched_col;
+    let existing = if ctx.has_unique_day {
+        sqlx::query(
+            "SELECT absensi_id, CAST(status AS CHAR) AS status_str
+             FROM absensi_guru
+             WHERE guru_id = ? AND tanggal = ?
+             LIMIT 1",
+        )
+        .bind(guru_id)
+        .bind(ctx.today_str)
+        .fetch_optional(&mut **tx)
+        .await?
+    } else {
+        let query = format!(
+            "SELECT absensi_id, CAST(status AS CHAR) AS status_str
+             FROM absensi_guru
+             WHERE guru_id = ? AND tanggal = ?
+               AND ({sched_col} = ? OR status IN ('Hadir', 'Izin', 'Sakit'))
+             LIMIT 1"
+        );
+        sqlx::query(&query)
+            .bind(guru_id)
+            .bind(ctx.today_str)
+            .bind(jadwal_id)
+            .fetch_optional(&mut **tx)
+            .await?
+    };
+
+    if let Some(row) = existing {
+        let absensi_id: i64 = row.try_get("absensi_id").unwrap_or(0);
+        let status_str = row
+            .try_get::<String, _>("status_str")
+            .ok()
+            .or_else(|| {
+                row.try_get::<Vec<u8>, _>("status_str")
+                    .ok()
+                    .map(|b| String::from_utf8_lossy(&b).into_owned())
+            })
+            .unwrap_or_default();
+
+        if is_class_taught && absensi_id > 0 && status_str.trim().eq_ignore_ascii_case("alpha") {
+            let update_sql = format!(
+                "UPDATE absensi_guru
+                 SET status = 'Hadir', keterangan = ?, is_otomatis = 0, waktu_absensi = ?, {sched_col} = ?
+                 WHERE absensi_id = ?"
+            );
+            sqlx::query(&update_sql)
+                .bind(ctx.hadir_ket)
+                .bind(ctx.waktu_absensi_val)
+                .bind(jadwal_id)
+                .bind(absensi_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        return Ok(0);
+    }
+
+    if is_class_taught {
+        let insert_sql = format!(
+            "INSERT IGNORE INTO absensi_guru
+                (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, {sched_col})
+             VALUES (?, ?, 'Hadir', ?, 0, ?, ?)"
+        );
+        sqlx::query(&insert_sql)
+            .bind(guru_id)
+            .bind(ctx.today_str)
+            .bind(ctx.hadir_ket)
+            .bind(ctx.waktu_absensi_val)
+            .bind(jadwal_id)
+            .execute(&mut **tx)
+            .await?;
+        return Ok(0);
+    }
+
+    if ctx.allow_auto_alpha {
+        let insert_sql = format!(
+            "INSERT IGNORE INTO absensi_guru
+                (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, {sched_col})
+             VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)"
+        );
+        let res = sqlx::query(&insert_sql)
+            .bind(guru_id)
+            .bind(ctx.today_str)
+            .bind(ctx.waktu_absensi_val)
+            .bind(jadwal_id)
+            .execute(&mut **tx)
+            .await?;
+        return Ok(res.rows_affected());
+    }
+
+    Ok(0)
 }
 
 async fn batch_insert_alpha(

@@ -3,9 +3,64 @@ import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
-import { formatWaktuAbsensiGuru } from '@/lib/db/absensiGuruTime';
+import { formatWaktuAbsensiGuru, hasAbsensiGuruUniqueDayIndex } from '@/lib/db/absensiGuruTime';
 
 export const dynamic = 'force-dynamic';
+
+async function syncGuruAttendance(
+  connection: any,
+  opts: {
+    schedCol: 'jadwal_madin_id' | 'jadwal_quran_id' | 'kegiatan_id';
+    hadirKet: string;
+    todayStr: string;
+    waktuAbsensiVal: string;
+    hasUniqueDay: boolean;
+    allowAutoAlpha: boolean;
+  },
+  guruId: number,
+  jadwalId: number,
+  isClassTaught: boolean
+): Promise<boolean> {
+  const { schedCol, hadirKet, todayStr, waktuAbsensiVal, hasUniqueDay, allowAutoAlpha } = opts;
+  const selectSql = hasUniqueDay
+    ? `SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? LIMIT 1`
+    : `SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR status IN ('Hadir', 'Izin', 'Sakit')) LIMIT 1`;
+  const selectParams = hasUniqueDay ? [guruId, todayStr] : [guruId, todayStr, jadwalId];
+
+  const [guruAtt]: any = await connection.execute(selectSql, selectParams);
+
+  if (guruAtt.length > 0) {
+    const row = guruAtt[0] as any;
+    const statusLower = String(row.status || '').trim().toLowerCase();
+    if (isClassTaught && statusLower === 'alpha') {
+      await connection.execute(
+        `UPDATE absensi_guru SET status = "Hadir", keterangan = ?, is_otomatis = 0, waktu_absensi = ?, ${schedCol} = ? WHERE absensi_id = ?`,
+        [hadirKet, waktuAbsensiVal, jadwalId, row.absensi_id]
+      );
+    }
+    return false;
+  }
+
+  if (isClassTaught) {
+    await connection.execute(
+      `INSERT IGNORE INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, ${schedCol})
+       VALUES (?, ?, "Hadir", ?, 0, ?, ?)`,
+      [guruId, todayStr, hadirKet, waktuAbsensiVal, jadwalId]
+    );
+    return false;
+  }
+
+  if (allowAutoAlpha) {
+    const [res]: any = await connection.execute(
+      `INSERT IGNORE INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, ${schedCol})
+       VALUES (?, ?, "Alpha", "Otomatis - Tidak Hadir / Mengabsen", 1, ?, ?)`,
+      [guruId, todayStr, waktuAbsensiVal, jadwalId]
+    );
+    return Number(res?.affectedRows || 0) > 0;
+  }
+
+  return false;
+}
 
 export async function POST(request: Request) {
   const connection = await pool.getConnection();
@@ -80,6 +135,7 @@ export async function POST(request: Request) {
     let totalDitandai = 0;
     let totalGuruDitandai = 0;
     const waktuAbsensiVal = await formatWaktuAbsensiGuru(connection, todayStr, nowTime);
+    const hasUniqueDay = await hasAbsensiGuruUniqueDayIndex(connection);
 
     await connection.beginTransaction();
 
@@ -109,30 +165,21 @@ export async function POST(request: Request) {
       // Jika santri sudah diabsen -> guru Hadir!
       // Jika santri belum diabsen dan waktu tenggang lewat -> guru Alpha (jika auto-alpha aktif)
       if (jadwal.guru_id) {
-        const [guruAtt] = await connection.execute<RowDataPacket[]>(
-          `SELECT absensi_id, status FROM absensi_guru 
-           WHERE guru_id = ? AND tanggal = ? 
-           AND (jadwal_madin_id = ? OR status IN ('Hadir', 'Izin', 'Sakit'))
-           LIMIT 1`,
-          [jadwal.guru_id, todayStr, jadwal.jadwal_id]
+        guruMarked = await syncGuruAttendance(
+          connection,
+          {
+            schedCol: 'jadwal_madin_id',
+            hadirKet: 'Mengajar Kelas (Tersinkronisasi)',
+            todayStr,
+            waktuAbsensiVal,
+            hasUniqueDay,
+            allowAutoAlpha: isAutoAlphaMadin,
+          },
+          jadwal.guru_id,
+          jadwal.jadwal_id,
+          isClassTaught
         );
-        if (guruAtt.length === 0) {
-          if (isClassTaught) {
-            await connection.execute(
-              `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) 
-               VALUES (?, ?, "Hadir", "Mengajar Kelas (Tersinkronisasi)", 0, ?, ?)`,
-              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-            );
-          } else if (isAutoAlphaMadin) {
-            await connection.execute(
-              `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) 
-               VALUES (?, ?, "Alpha", "Otomatis - Tidak Hadir / Mengabsen", 1, ?, ?)`,
-              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-            );
-            totalGuruDitandai++;
-            guruMarked = true;
-          }
-        }
+        if (guruMarked) totalGuruDitandai++;
       }
 
       if (isClassTaught) {
@@ -193,30 +240,21 @@ export async function POST(request: Request) {
 
       let guruMarked = false;
       if (jadwal.guru_id) {
-        const [guruAtt] = await connection.execute<RowDataPacket[]>(
-          `SELECT absensi_id, status FROM absensi_guru 
-           WHERE guru_id = ? AND tanggal = ? 
-           AND (jadwal_quran_id = ? OR status IN ('Hadir', 'Izin', 'Sakit'))
-           LIMIT 1`,
-          [jadwal.guru_id, todayStr, jadwal.jadwal_id]
+        guruMarked = await syncGuruAttendance(
+          connection,
+          {
+            schedCol: 'jadwal_quran_id',
+            hadirKet: 'Mengajar Al-Quran (Tersinkronisasi)',
+            todayStr,
+            waktuAbsensiVal,
+            hasUniqueDay,
+            allowAutoAlpha: isAutoAlphaQuran,
+          },
+          jadwal.guru_id,
+          jadwal.jadwal_id,
+          isClassTaught
         );
-        if (guruAtt.length === 0) {
-          if (isClassTaught) {
-            await connection.execute(
-              `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) 
-               VALUES (?, ?, "Hadir", "Mengajar Al-Quran (Tersinkronisasi)", 0, ?, ?)`,
-              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-            );
-          } else if (isAutoAlphaQuran) {
-            await connection.execute(
-              `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) 
-               VALUES (?, ?, "Alpha", "Otomatis - Tidak Hadir / Mengabsen", 1, ?, ?)`,
-              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-            );
-            totalGuruDitandai++;
-            guruMarked = true;
-          }
-        }
+        if (guruMarked) totalGuruDitandai++;
       }
 
       if (isClassTaught) {
@@ -275,30 +313,21 @@ export async function POST(request: Request) {
 
       let guruMarked = false;
       if (jadwal.guru_id) {
-        const [guruAtt] = await connection.execute<RowDataPacket[]>(
-          `SELECT absensi_id, status FROM absensi_guru 
-           WHERE guru_id = ? AND tanggal = ? 
-           AND (kegiatan_id = ? OR status IN ('Hadir', 'Izin', 'Sakit'))
-           LIMIT 1`,
-          [jadwal.guru_id, todayStr, jadwal.jadwal_id]
+        guruMarked = await syncGuruAttendance(
+          connection,
+          {
+            schedCol: 'kegiatan_id',
+            hadirKet: 'Mendampingi Kegiatan (Tersinkronisasi)',
+            todayStr,
+            waktuAbsensiVal,
+            hasUniqueDay,
+            allowAutoAlpha: isAutoAlphaKegiatan,
+          },
+          jadwal.guru_id,
+          jadwal.jadwal_id,
+          isClassTaught
         );
-        if (guruAtt.length === 0) {
-          if (isClassTaught) {
-            await connection.execute(
-              `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id) 
-               VALUES (?, ?, "Hadir", "Mendampingi Kegiatan (Tersinkronisasi)", 0, ?, ?)`,
-              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-            );
-          } else if (isAutoAlphaKegiatan) {
-            await connection.execute(
-              `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id) 
-               VALUES (?, ?, "Alpha", "Otomatis - Tidak Hadir / Mengabsen", 1, ?, ?)`,
-              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-            );
-            totalGuruDitandai++;
-            guruMarked = true;
-          }
-        }
+        if (guruMarked) totalGuruDitandai++;
       }
 
       if (isClassTaught) {

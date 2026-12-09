@@ -95,6 +95,56 @@ app.prepare().then(() => {
         }
       } catch (_) {}
 
+      let hasUniqueDay = false;
+      try {
+        const [uRows] = await conn.execute(
+          `SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.STATISTICS
+           WHERE TABLE_SCHEMA = DATABASE()
+             AND TABLE_NAME = 'absensi_guru'
+             AND INDEX_NAME = 'unique_guru_tanggal'
+             AND NON_UNIQUE = 0`
+        );
+        hasUniqueDay = Number((uRows && uRows[0] && uRows[0].cnt) || 0) > 0;
+      } catch (_) {}
+
+      const syncGuruAttendanceCron = async (schedCol, hadirKet, allowAutoAlpha, guruId, jadwalId, isClassTaught) => {
+        const selectSql = hasUniqueDay
+          ? `SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? LIMIT 1`
+          : `SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR status IN ('Hadir', 'Izin', 'Sakit')) LIMIT 1`;
+        const selectParams = hasUniqueDay ? [guruId, todayStr] : [guruId, todayStr, jadwalId];
+        const [guruAtt] = await conn.execute(selectSql, selectParams);
+
+        if (guruAtt.length > 0) {
+          const row = guruAtt[0];
+          const statusLower = String(row.status || '').trim().toLowerCase();
+          if (isClassTaught && statusLower === 'alpha') {
+            await conn.execute(
+              `UPDATE absensi_guru SET status = 'Hadir', keterangan = ?, is_otomatis = 0, waktu_absensi = ?, ${schedCol} = ? WHERE absensi_id = ?`,
+              [hadirKet, waktuAbsensiVal, jadwalId, row.absensi_id]
+            );
+          }
+          return 0;
+        }
+
+        if (isClassTaught) {
+          await conn.execute(
+            `INSERT IGNORE INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, ${schedCol}) VALUES (?, ?, 'Hadir', ?, 0, ?, ?)`,
+            [guruId, todayStr, hadirKet, waktuAbsensiVal, jadwalId]
+          );
+          return 0;
+        }
+
+        if (allowAutoAlpha) {
+          const [res] = await conn.execute(
+            `INSERT IGNORE INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, ${schedCol}) VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)`,
+            [guruId, todayStr, waktuAbsensiVal, jadwalId]
+          );
+          return Number((res && res.affectedRows) || 0);
+        }
+
+        return 0;
+      };
+
       let totalSantri = 0, totalGuru = 0;
 
       await conn.beginTransaction();
@@ -115,24 +165,14 @@ app.prepare().then(() => {
         const isClassTaught = ((existing[0] && existing[0].cnt) || 0) > 0;
 
         if (jadwal.guru_id) {
-          const [guruAtt] = await conn.execute(
-            `SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND (jadwal_madin_id = ? OR status IN ('Hadir', 'Izin', 'Sakit')) LIMIT 1`,
-            [jadwal.guru_id, todayStr, jadwal.jadwal_id]
+          totalGuru += await syncGuruAttendanceCron(
+            'jadwal_madin_id',
+            'Mengajar Kelas (Tersinkronisasi)',
+            isMadin,
+            jadwal.guru_id,
+            jadwal.jadwal_id,
+            isClassTaught
           );
-          if (guruAtt.length === 0) {
-            if (isClassTaught) {
-              await conn.execute(
-                `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) VALUES (?, ?, 'Hadir', 'Mengajar Kelas (Tersinkronisasi)', 0, ?, ?)`,
-                [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-              );
-            } else if (isMadin) {
-              await conn.execute(
-                `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id) VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)`,
-                [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-              );
-              totalGuru++;
-            }
-          }
         }
 
         if (isClassTaught) continue;
@@ -168,24 +208,14 @@ app.prepare().then(() => {
         const isClassTaught = ((existing[0] && existing[0].cnt) || 0) > 0;
 
         if (jadwal.guru_id) {
-          const [guruAtt] = await conn.execute(
-            `SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND (jadwal_quran_id = ? OR status IN ('Hadir', 'Izin', 'Sakit')) LIMIT 1`,
-            [jadwal.guru_id, todayStr, jadwal.jadwal_id]
+          totalGuru += await syncGuruAttendanceCron(
+            'jadwal_quran_id',
+            'Mengajar Al-Quran (Tersinkronisasi)',
+            isQuran,
+            jadwal.guru_id,
+            jadwal.jadwal_id,
+            isClassTaught
           );
-          if (guruAtt.length === 0) {
-            if (isClassTaught) {
-              await conn.execute(
-                `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) VALUES (?, ?, 'Hadir', 'Mengajar Al-Quran (Tersinkronisasi)', 0, ?, ?)`,
-                [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-              );
-            } else if (isQuran) {
-              await conn.execute(
-                `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id) VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)`,
-                [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-              );
-              totalGuru++;
-            }
-          }
         }
 
         if (isClassTaught) continue;
@@ -214,25 +244,24 @@ app.prepare().then(() => {
       for (const jadwal of kegiatanJadwal) {
         if (nowSecs <= parseTimeToSec(jadwal.jam_selesai) + tenggangSecs) continue;
 
-        if (isKegiatan && jadwal.guru_id) {
-          const [guruAtt] = await conn.execute(
-            `SELECT absensi_id FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND (kegiatan_id = ? OR status IN ('Hadir', 'Izin', 'Sakit')) LIMIT 1`,
-            [jadwal.guru_id, todayStr, jadwal.jadwal_id]
-          );
-          if (guruAtt.length === 0) {
-            await conn.execute(
-              `INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id) VALUES (?, ?, 'Alpha', 'Otomatis - Tidak Hadir / Mengabsen', 1, ?, ?)`,
-              [jadwal.guru_id, todayStr, waktuAbsensiVal, jadwal.jadwal_id]
-            );
-            totalGuru++;
-          }
-        }
-
         const [existing] = await conn.execute(
           'SELECT COUNT(*) as cnt FROM absensi_kegiatan WHERE kegiatan_id = ? AND tanggal = ?',
           [jadwal.jadwal_id, todayStr]
         );
-        if (existing[0].cnt > 0) continue;
+        const isClassTaught = ((existing[0] && existing[0].cnt) || 0) > 0;
+
+        if (jadwal.guru_id) {
+          totalGuru += await syncGuruAttendanceCron(
+            'kegiatan_id',
+            'Mendampingi Kegiatan (Tersinkronisasi)',
+            isKegiatan,
+            jadwal.guru_id,
+            jadwal.jadwal_id,
+            isClassTaught
+          );
+        }
+
+        if (isClassTaught) continue;
 
         if (isSantriKegiatan) {
           const [santri] = await conn.execute(

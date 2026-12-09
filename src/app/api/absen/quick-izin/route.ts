@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { signToken } from '@/lib/auth/jwt';
 import { resolveToken, createShortToken } from '@/lib/auth/shortToken';
-import { formatWaktuAbsensiGuru } from '@/lib/db/absensiGuruTime';
+import { formatWaktuAbsensiGuru, hasAbsensiGuruUniqueDayIndex } from '@/lib/db/absensiGuruTime';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import fs from 'fs';
@@ -99,6 +99,7 @@ export async function POST(request: Request) {
     } catch (_) {}
 
     const waktuAbsensiVal = await formatWaktuAbsensiGuru(pool, targetDate, currentTimeStr);
+    const hasUniqueDay = await hasAbsensiGuruUniqueDayIndex(pool);
 
     // Cek apakah sudah ada record absensi guru untuk tanggal dan jadwal ini
     let existingQuery = 'SELECT absensi_id FROM absensi_guru WHERE guru_id = ? AND tanggal = ?';
@@ -107,15 +108,16 @@ export async function POST(request: Request) {
 
     if (tipe === 'madin' && jId) {
       schedCol = 'jadwal_madin_id';
-      existingQuery += ' AND (jadwal_madin_id = ? OR jadwal_madin_id IS NULL) ORDER BY (jadwal_madin_id = ?) DESC';
-      queryParams.push(jId, jId);
     } else if (tipe === 'quran' && jId) {
       schedCol = 'jadwal_quran_id';
-      existingQuery += ' AND (jadwal_quran_id = ? OR jadwal_quran_id IS NULL) ORDER BY (jadwal_quran_id = ?) DESC';
-      queryParams.push(jId, jId);
     } else if ((tipe === 'kegiatan' || tipe === 'kamar') && jId) {
       schedCol = 'kegiatan_id';
-      existingQuery += ' AND (kegiatan_id = ? OR kegiatan_id IS NULL) ORDER BY (kegiatan_id = ?) DESC';
+    }
+
+    if (hasUniqueDay) {
+      existingQuery += ' LIMIT 1';
+    } else if (schedCol && jId) {
+      existingQuery += ` AND (${schedCol} = ? OR ${schedCol} IS NULL) ORDER BY (${schedCol} = ?) DESC LIMIT 1`;
       queryParams.push(jId, jId);
     }
 

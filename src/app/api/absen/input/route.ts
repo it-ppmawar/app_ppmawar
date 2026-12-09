@@ -5,7 +5,33 @@ import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
 import { resolveToken } from '@/lib/auth/shortToken';
 import { logAudit } from '@/lib/audit';
-import { formatWaktuAbsensiGuru } from '@/lib/db/absensiGuruTime';
+import { formatWaktuAbsensiGuru, hasAbsensiGuruUniqueDayIndex } from '@/lib/db/absensiGuruTime';
+
+async function findExistingGuruAbsenRows(
+  connection: any,
+  hasUniqueDay: boolean,
+  schedCol: string,
+  guruId: number,
+  tanggal: string,
+  jadwalId: number
+): Promise<RowDataPacket[]> {
+  if (hasUniqueDay) {
+    const [rows] = await connection.execute(
+      `SELECT absensi_id, status FROM absensi_guru
+       WHERE guru_id = ? AND tanggal = ?
+       LIMIT 1`,
+      [guruId, tanggal]
+    );
+    return rows as RowDataPacket[];
+  }
+  const [rows] = await connection.execute(
+    `SELECT absensi_id, status FROM absensi_guru
+     WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR ${schedCol} IS NULL)
+     ORDER BY (${schedCol} = ?) DESC LIMIT 1`,
+    [guruId, tanggal, jadwalId, jadwalId]
+  );
+  return rows as RowDataPacket[];
+}
 
 export async function GET(request: Request) {
   try {
@@ -783,6 +809,7 @@ export async function POST(request: Request) {
     }
     const currentTime = nowDateObj.toLocaleTimeString('sv-SE', { timeZone: 'Asia/Jakarta', hour12: false });
     const waktuAbsensiVal = await formatWaktuAbsensiGuru(connection, localISOTime, currentTime);
+    const hasUniqueDay = await hasAbsensiGuruUniqueDayIndex(connection);
 
     await connection.beginTransaction();
 
@@ -988,11 +1015,13 @@ export async function POST(request: Request) {
       if (badalId) {
         try {
           // A. Catat Guru Badal sebagai Hadir
-          const [badalAbsen] = await connection.execute<RowDataPacket[]>(
-            `SELECT absensi_id FROM absensi_guru
-             WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR ${schedCol} IS NULL)
-             ORDER BY (${schedCol} = ?) DESC LIMIT 1`,
-            [badalId, localISOTime, jId, jId]
+          const badalAbsen = await findExistingGuruAbsenRows(
+            connection,
+            hasUniqueDay,
+            schedCol,
+            badalId,
+            localISOTime,
+            jId
           );
           const badalKet = `Mengajar sebagai Badal ${utamaNama}`;
           if (badalAbsen.length === 0) {
@@ -1010,11 +1039,13 @@ export async function POST(request: Request) {
 
           // B. Pastikan Guru Utama tercatat Izin/Sakit dengan keterangan dibadal
           if (jadwalGuruId) {
-            const [guruUtamaAbsen] = await connection.execute<RowDataPacket[]>(
-              `SELECT absensi_id, status FROM absensi_guru
-               WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR ${schedCol} IS NULL)
-               ORDER BY (${schedCol} = ?) DESC LIMIT 1`,
-              [jadwalGuruId, localISOTime, jId, jId]
+            const guruUtamaAbsen = await findExistingGuruAbsenRows(
+              connection,
+              hasUniqueDay,
+              schedCol,
+              jadwalGuruId,
+              localISOTime,
+              jId
             );
             const utamaKet = `Izin (Dibadal oleh ${badalNama || 'Guru Pengganti'})`;
             if (guruUtamaAbsen.length === 0) {
@@ -1037,11 +1068,13 @@ export async function POST(request: Request) {
         // Badal manual di luar data dewan guru (santri senior / alumni / tamu)
         try {
           if (jadwalGuruId) {
-            const [guruUtamaAbsen] = await connection.execute<RowDataPacket[]>(
-              `SELECT absensi_id, status FROM absensi_guru
-               WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR ${schedCol} IS NULL)
-               ORDER BY (${schedCol} = ?) DESC LIMIT 1`,
-              [jadwalGuruId, localISOTime, jId, jId]
+            const guruUtamaAbsen = await findExistingGuruAbsenRows(
+              connection,
+              hasUniqueDay,
+              schedCol,
+              jadwalGuruId,
+              localISOTime,
+              jId
             );
             const utamaKet = `Izin (Dibadal oleh ${badalNama})`;
             if (guruUtamaAbsen.length === 0) {
@@ -1063,11 +1096,13 @@ export async function POST(request: Request) {
       } else if (jadwalGuruId) {
         // Pengajaran normal tanpa badal: guru pengampu jadwal dicatat Hadir
         try {
-          const [guruAbsen] = await connection.execute<RowDataPacket[]>(
-            `SELECT absensi_id FROM absensi_guru
-             WHERE guru_id = ? AND tanggal = ? AND (${schedCol} = ? OR ${schedCol} IS NULL)
-             ORDER BY (${schedCol} = ?) DESC LIMIT 1`,
-            [jadwalGuruId, localISOTime, jId, jId]
+          const guruAbsen = await findExistingGuruAbsenRows(
+            connection,
+            hasUniqueDay,
+            schedCol,
+            jadwalGuruId,
+            localISOTime,
+            jId
           );
           if (guruAbsen.length === 0) {
             let insertGuru = '';

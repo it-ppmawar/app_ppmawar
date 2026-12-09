@@ -144,12 +144,13 @@ export async function GET() {
 
       // Masukkan kehadiran guru jika belum ada record sama sekali dan santri terbukti ada yang Hadir
       await pool.execute(`
-        INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id)
-        SELECT DISTINCT jm.guru_id, a.tanggal, 'Hadir', 'Mengajar Kelas (Tersinkronisasi)', 0, ${madinWaktuExpr}, jm.jadwal_id
+        INSERT IGNORE INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_madin_id)
+        SELECT jm.guru_id, a.tanggal, 'Hadir', 'Mengajar Kelas (Tersinkronisasi)', 0, ${madinWaktuExpr}, MIN(jm.jadwal_id)
         FROM absensi a
         JOIN jadwal_madin jm ON a.jadwal_madin_id = jm.jadwal_id
         LEFT JOIN absensi_guru ag ON ag.guru_id = jm.guru_id AND ag.tanggal = a.tanggal
         WHERE a.tanggal IN (?, ?) AND a.status = 'Hadir' AND jm.guru_id IS NOT NULL AND jm.guru_id > 0 AND ag.absensi_id IS NULL
+        GROUP BY jm.guru_id, a.tanggal
       `, [yesterdayGuruStr, todayStr]);
 
       await pool.execute(`
@@ -161,12 +162,13 @@ export async function GET() {
       `, [yesterdayGuruStr, todayStr]);
 
       await pool.execute(`
-        INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id)
-        SELECT DISTINCT jq.guru_id, aq.tanggal, 'Hadir', 'Mengajar Al-Quran (Tersinkronisasi)', 0, ${quranWaktuExpr}, jq.id
+        INSERT IGNORE INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_quran_id)
+        SELECT jq.guru_id, aq.tanggal, 'Hadir', 'Mengajar Al-Quran (Tersinkronisasi)', 0, ${quranWaktuExpr}, MIN(jq.id)
         FROM absensi_quran aq
         JOIN jadwal_quran jq ON aq.jadwal_quran_id = jq.id
         LEFT JOIN absensi_guru ag ON ag.guru_id = jq.guru_id AND ag.tanggal = aq.tanggal
         WHERE aq.tanggal IN (?, ?) AND aq.status = 'Hadir' AND jq.guru_id IS NOT NULL AND jq.guru_id > 0 AND ag.absensi_id IS NULL
+        GROUP BY jq.guru_id, aq.tanggal
       `, [yesterdayGuruStr, todayStr]);
 
       await pool.execute(`
@@ -178,12 +180,13 @@ export async function GET() {
       `, [yesterdayGuruStr, todayStr]);
 
       await pool.execute(`
-        INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id)
-        SELECT DISTINCT jk.guru_id, ak.tanggal, 'Hadir', 'Mendampingi Kegiatan (Tersinkronisasi)', 0, ${kegiatanWaktuExpr}, jk.kegiatan_id
+        INSERT IGNORE INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, kegiatan_id)
+        SELECT jk.guru_id, ak.tanggal, 'Hadir', 'Mendampingi Kegiatan (Tersinkronisasi)', 0, ${kegiatanWaktuExpr}, MIN(jk.kegiatan_id)
         FROM absensi_kegiatan ak
         JOIN jadwal_kegiatan jk ON ak.kegiatan_id = jk.kegiatan_id
         LEFT JOIN absensi_guru ag ON ag.guru_id = jk.guru_id AND ag.tanggal = ak.tanggal
         WHERE ak.tanggal IN (?, ?) AND ak.status = 'Hadir' AND jk.guru_id IS NOT NULL AND jk.guru_id > 0 AND ag.absensi_id IS NULL
+        GROUP BY jk.guru_id, ak.tanggal
       `, [yesterdayGuruStr, todayStr]);
     } catch (syncErr) {
       console.warn('auto-heal guru absensi notice:', syncErr);

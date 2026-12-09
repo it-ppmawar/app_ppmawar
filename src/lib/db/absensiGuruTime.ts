@@ -4,6 +4,42 @@ type SqlExecutor = {
 };
 
 let cachedIsDateTime: boolean | null = null;
+let cachedHasUniqueDay: boolean | null = null;
+
+/**
+ * Deteksi apakah tabel `absensi_guru` memiliki unique index `unique_guru_tanggal`
+ * pada `(guru_id, tanggal)`, dan cache hasilnya di level proses.
+ */
+export async function hasAbsensiGuruUniqueDayIndex(executor: SqlExecutor): Promise<boolean> {
+  if (cachedHasUniqueDay !== null) {
+    return cachedHasUniqueDay;
+  }
+
+  try {
+    const sql = `SELECT COUNT(*) AS cnt
+      FROM INFORMATION_SCHEMA.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'absensi_guru'
+        AND INDEX_NAME = 'unique_guru_tanggal'
+        AND NON_UNIQUE = 0`;
+    const res = executor.execute
+      ? await executor.execute(sql)
+      : executor.query
+      ? await executor.query(sql)
+      : null;
+
+    const rows = Array.isArray(res) ? res[0] : null;
+    if (Array.isArray(rows) && rows.length > 0) {
+      cachedHasUniqueDay = Number(rows[0].cnt || 0) > 0;
+      return cachedHasUniqueDay;
+    }
+
+    cachedHasUniqueDay = false;
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Deteksi apakah kolom `absensi_guru.waktu_absensi` bertipe DATETIME/TIMESTAMP
