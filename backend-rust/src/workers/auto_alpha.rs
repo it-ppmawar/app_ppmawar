@@ -90,24 +90,29 @@ pub async fn run_auto_alpha(pool: &MySqlPool) -> Result<AutoAlphaReport, sqlx::E
     let mut total_santri: u64 = 0;
     let mut total_guru: u64 = 0;
 
-    let mut tx = pool.begin().await?;
-
-    let waktu_col_type: Option<String> =
-        sqlx::query("SHOW COLUMNS FROM absensi_guru LIKE 'waktu_absensi'")
-            .fetch_optional(&mut *tx)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|r| r.try_get::<String, _>("Type").ok());
-    let is_waktu_datetime = waktu_col_type.as_deref().is_some_and(|t| {
-        let lower = t.to_ascii_lowercase();
-        lower.contains("datetime") || lower.contains("timestamp")
+    let waktu_col_type: Option<String> = sqlx::query(
+        "SELECT CAST(DATA_TYPE AS CHAR) AS col_type
+         FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'absensi_guru'
+           AND COLUMN_NAME = 'waktu_absensi'
+         LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .and_then(|r| {
+        r.try_get::<String, _>("col_type").ok().or_else(|| {
+            r.try_get::<Vec<u8>, _>("col_type")
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+        })
     });
-    let waktu_absensi_val = if is_waktu_datetime {
-        format!("{today_str} {now_time}")
-    } else {
-        now_time
-    };
+    let waktu_absensi_val =
+        resolve_waktu_absensi_val(waktu_col_type.as_deref(), &today_str, &now_time);
+
+    let mut tx = pool.begin().await?;
 
     // ===== 1. JADWAL MADIN =====
     let madin_rows = sqlx::query(
@@ -466,4 +471,41 @@ fn parse_hms_to_secs(s: &str) -> i64 {
     let m: i64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
     let sec: i64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
     h * 3600 + m * 60 + sec
+}
+
+fn resolve_waktu_absensi_val(col_type: Option<&str>, today_str: &str, now_time: &str) -> String {
+    let is_datetime = col_type.is_none_or(|t| {
+        let lower = t.trim().to_ascii_lowercase();
+        lower.contains("datetime") || lower.contains("timestamp")
+    });
+    if is_datetime {
+        format!("{today_str} {now_time}")
+    } else {
+        now_time.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_waktu_absensi_val;
+
+    #[test]
+    fn resolve_waktu_absensi_handles_column_types() {
+        assert_eq!(
+            resolve_waktu_absensi_val(Some("timestamp"), "2026-12-09", "13:58:35"),
+            "2026-12-09 13:58:35"
+        );
+        assert_eq!(
+            resolve_waktu_absensi_val(Some("DATETIME"), "2026-12-09", "13:58:35"),
+            "2026-12-09 13:58:35"
+        );
+        assert_eq!(
+            resolve_waktu_absensi_val(Some("time"), "2026-12-09", "13:58:35"),
+            "13:58:35"
+        );
+        assert_eq!(
+            resolve_waktu_absensi_val(None, "2026-12-09", "13:58:35"),
+            "2026-12-09 13:58:35"
+        );
+    }
 }
