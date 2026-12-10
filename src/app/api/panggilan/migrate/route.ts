@@ -85,46 +85,46 @@ export async function GET() {
 
         -- ──────────── BAHASA INDONESIA BAKU ────────────
         ('Indonesia Baku – Pria', 'id', 'pria',
-        'Assalamualaikum warahmatullahi wabarakatuh. Diberitahukan kepada seluruh santri, bahwa santri atas nama {nama} dari kamar {kamar}, dimohon untuk segera menuju {tujuan}. Sekali lagi, santri {nama}, harap segera menuju {tujuan}. Terima kasih.',
+        'Assalamualaikum warahmatullahi wabarakatuh. Diberitahukan kepada seluruh santri, bahwa santri atas nama {nama} dari kamar {kamar}, dimohon untuk segera menuju {tujuan}, ditunggu oleh {pemanggil}. Sekali lagi, santri {nama}, harap segera menuju {tujuan}. Terima kasih.',
         10),
 
         ('Indonesia Baku – Wanita', 'id', 'wanita',
-        'Assalamualaikum warahmatullahi wabarakatuh. Diberitahukan kepada seluruh santri, bahwa santri atas nama {nama} dari kamar {kamar}, dimohon untuk segera menuju {tujuan}. Sekali lagi, santri {nama}, harap segera menuju {tujuan}. Terima kasih.',
+        'Assalamualaikum warahmatullahi wabarakatuh. Diberitahukan kepada seluruh santri, bahwa santri atas nama {nama} dari kamar {kamar}, dimohon untuk segera menuju {tujuan}, ditunggu oleh {pemanggil}. Sekali lagi, santri {nama}, harap segera menuju {tujuan}. Terima kasih.',
         11),
 
         ('Indonesia Singkat', 'id', 'auto',
-        'Santri {nama} dari kamar {kamar}, harap segera menuju {tujuan}.',
+        'Santri {nama} dari kamar {kamar}, harap segera menuju {tujuan}, ditunggu oleh {pemanggil}.',
         12),
 
         -- ──────────── BAHASA ARAB FASIH ────────────
         ('Arab Fasih – Pria', 'ar', 'pria',
-        'السلام عليكم ورحمة الله وبركاته. يُرجى من الطالب الكريم {nama} من غرفة {kamar}، التوجه فوراً إلى {tujuan}. نكرر، الطالب {nama}، يُرجى الحضور فوراً إلى {tujuan}. شكراً لتعاونكم، والسلام عليكم.',
+        'السلام عليكم ورحمة الله وبركاته. يُرجى من الطالب الكريم {nama} من غرفة {kamar}، التوجه فوراً إلى {tujuan}، حيث ينتظره {pemanggil}. نكرر، الطالب {nama}، يُرجى الحضور فوراً إلى {tujuan}. شكراً لتعاونكم، والسلام عليكم.',
         20),
 
         ('Arab Fasih – Wanita', 'ar', 'wanita',
-        'السلام عليكم ورحمة الله وبركاته. يُرجى من الطالبة الكريمة {nama} من غرفة {kamar}، التوجه فوراً إلى {tujuan}. نكرر، الطالبة {nama}، يُرجى الحضور فوراً إلى {tujuan}. شكراً لتعاونكم، والسلام عليكم.',
+        'السلام عليكم ورحمة الله وبركاته. يُرجى من الطالبة الكريمة {nama} من غرفة {kamar}، التوجه فوراً إلى {tujuan}، حيث ينتظرها {pemanggil}. نكرر، الطالبة {nama}، يُرجى الحضور فوراً إلى {tujuan}. شكراً لتعاونكم، والسلام عليكم.',
         21),
 
         ('Arab Singkat', 'ar', 'auto',
-        'الطالب {nama} من غرفة {kamar}، يُرجى التوجه إلى {tujuan} فوراً.',
+        'الطالب {nama} من غرفة {kamar}، يُرجى التوجه إلى {tujuan} فوراً، حيث ينتظره {pemanggil}.',
         22),
 
         -- ──────────── BAHASA JAWA HALUS ────────────
         ('Jawa Halus – Pria', 'jv', 'pria',
-        'Assalamualaikum warahmatullahi wabarakatuh. Dhumateng para santri sedaya, dipunwartosaken bilih santri asmanipun {nama} saking kamar {kamar}, kasuwun enggal rawuh dhateng {tujuan}. Matur nuwun.',
+        'Assalamualaikum warahmatullahi wabarakatuh. Dhumateng para santri sedaya, dipunwartosaken bilih santri asmanipun {nama} saking kamar {kamar}, kasuwun enggal rawuh dhateng {tujuan}, dipunentosi dening {pemanggil}. Matur nuwun.',
         30),
 
         ('Jawa Halus – Wanita', 'jv', 'wanita',
-        'Assalamualaikum warahmatullahi wabarakatuh. Dhumateng para santri sedaya, dipunwartosaken bilih santri asmanipun {nama} saking kamar {kamar}, kasuwun enggal rawuh dhateng {tujuan}. Matur nuwun.',
+        'Assalamualaikum warahmatullahi wabarakatuh. Dhumateng para santri sedaya, dipunwartosaken bilih santri asmanipun {nama} saking kamar {kamar}, kasuwun enggal rawuh dhateng {tujuan}, dipunentosi dening {pemanggil}. Matur nuwun.',
         31),
 
         -- ──────────── BAHASA INGGRIS NATIVE ────────────
         ('English Native – Male', 'en', 'pria',
-        'Assalamualaikum. Attention please. This is an announcement for student {nama} from room {kamar}. You are kindly requested to proceed immediately to {tujuan}. Once again, {nama}, please report to {tujuan} at once. Thank you.',
+        'Assalamualaikum. Attention please. This is an announcement for student {nama} from room {kamar}. You are kindly requested to proceed immediately to {tujuan}, as {pemanggil} is waiting for you. Once again, {nama}, please report to {tujuan} at once. Thank you.',
         40),
 
         ('English Native – Female', 'en', 'wanita',
-        'Assalamualaikum. Attention please. This is an announcement for student {nama} from room {kamar}. You are kindly requested to proceed immediately to {tujuan}. Once again, {nama}, please report to {tujuan} at once. Thank you.',
+        'Assalamualaikum. Attention please. This is an announcement for student {nama} from room {kamar}. You are kindly requested to proceed immediately to {tujuan}, as {pemanggil} is waiting for you. Once again, {nama}, please report to {tujuan} at once. Thank you.',
         41),
 
         -- ──────────── FORMAT BEBAS ────────────

@@ -15,6 +15,10 @@ import {
   enablePushNotificationWithPrompt,
   syncPushSubscriptionToServer,
 } from '@/lib/push/syncPushSubscription';
+import {
+  getSamplePreviewValues,
+  renderPanggilanTemplate,
+} from '@/lib/panggilan/formatTemplate';
 
 interface Panggilan {
   id: number;
@@ -728,12 +732,18 @@ function TOAContent() {
       const idx = testIndexRef.current % formatList.length;
       const fmt = formatList[idx];
       testIndexRef.current = idx + 1;
-      const preview = (fmt.template || 'Sistem panggilan santri siap digunakan.')
-        .replace(/{nama}/g, 'Ahmad Fauzi')
-        .replace(/{kamar}/g, 'Kamar Al-Ikhlas')
-        .replace(/{asrama}/g, 'Asrama A')
-        .replace(/{tujuan}/g, 'kantor pengurus')
-        .replace(/{teks}/g, 'Harap segera hadir.');
+      const sample = getSamplePreviewValues(fmt.bahasa);
+      const preview = renderPanggilanTemplate({
+        template: fmt.template || 'Sistem panggilan santri siap digunakan.',
+        bahasa: fmt.bahasa || 'id',
+        jenisSuara: fmt.jenis_suara || 'pria',
+        nama: sample.nama,
+        kamar: sample.kamar,
+        asrama: sample.asrama,
+        tujuan: sample.tujuan,
+        pemanggil: sample.pemanggil,
+        teks: sample.teks,
+      });
       audioQueueRef.current?.push({
         id: -1, santri_nama: `Tes — ${fmt.nama}`,
         teks_panggilan: preview,

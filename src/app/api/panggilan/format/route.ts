@@ -3,10 +3,60 @@ import pool from '@/lib/db';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
 import { RowDataPacket } from 'mysql2';
+import { injectPemanggilIntoTemplate } from '@/lib/panggilan/formatTemplate';
+
+const PEMANGGIL_MIGRATION_KEY = 'format_panggilan_pemanggil_v1';
+let pemanggilMigrationChecked = false;
+
+async function ensurePemanggilFormatsUpgraded() {
+  if (pemanggilMigrationChecked) return;
+  try {
+    const [flagRows] = await pool.execute<RowDataPacket[]>(
+      'SELECT nilai FROM pengaturan_absensi_otomatis WHERE nama_pengaturan = ? LIMIT 1',
+      [PEMANGGIL_MIGRATION_KEY]
+    );
+    if (flagRows.length > 0 && flagRows[0].nilai === '1') {
+      pemanggilMigrationChecked = true;
+      return;
+    }
+
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      `SELECT id, bahasa, jenis_suara, template
+       FROM format_panggilan
+       WHERE template LIKE '%{tujuan}%' AND template NOT LIKE '%{pemanggil}%'`
+    );
+
+    for (const row of rows) {
+      const upgraded = injectPemanggilIntoTemplate(
+        String(row.template || ''),
+        String(row.bahasa || 'id'),
+        String(row.jenis_suara || 'auto')
+      );
+      if (upgraded !== row.template) {
+        await pool.execute(
+          'UPDATE format_panggilan SET template = ? WHERE id = ?',
+          [upgraded, row.id]
+        );
+      }
+    }
+
+    try {
+      await pool.execute(
+        'INSERT INTO pengaturan_absensi_otomatis (nama_pengaturan, nilai) VALUES (?, ?) ON DUPLICATE KEY UPDATE nilai = ?',
+        [PEMANGGIL_MIGRATION_KEY, '1', '1']
+      );
+    } catch (_) {}
+
+    pemanggilMigrationChecked = true;
+  } catch (err) {
+    console.warn('[API Format Panggilan Auto-Upgrade]', err);
+  }
+}
 
 // GET — Daftar semua format panggilan (semua user yang login bisa akses)
 export async function GET() {
   try {
+    await ensurePemanggilFormatsUpgraded();
     const [rows] = await pool.execute<RowDataPacket[]>(
       'SELECT * FROM format_panggilan WHERE aktif = 1 ORDER BY urutan ASC, id ASC'
     );

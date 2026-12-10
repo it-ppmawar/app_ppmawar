@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, Plus, Pencil, Trash2, Save, X, CheckCircle2, AlertCircle, Volume2, Globe, Hash, Mic, User, ArrowLeft } from 'lucide-react';
+import { getSamplePreviewValues, renderPanggilanTemplate } from '@/lib/panggilan/formatTemplate';
 
 type BahasaType = 'id' | 'ar' | 'en' | 'jv';
 type JenisSuaraType = 'pria' | 'wanita' | 'auto';
@@ -23,6 +24,7 @@ const PLACEHOLDERS = [
   { key: '{kamar}', desc: 'Nama kamar santri' },
   { key: '{asrama}', desc: 'Nama asrama' },
   { key: '{tujuan}', desc: 'Tujuan panggilan' },
+  { key: '{pemanggil}', desc: 'Pemanggil / yang menunggu (otomatis hilang jika kosong)' },
   { key: '{teks}', desc: 'Teks bebas (untuk format bebas)' },
 ];
 
@@ -171,12 +173,18 @@ export default function FormatPanggilanPage() {
 
   const handlePreview = async (template: string, bahasa: BahasaType, jenisSuara: JenisSuaraType) => {
     if (typeof window === 'undefined') return;
-    const preview = template
-      .replace(/{nama}/g, 'Ahmad Fauzi')
-      .replace(/{kamar}/g, 'Kamar Al-Ikhlas')
-      .replace(/{asrama}/g, 'Asrama A')
-      .replace(/{tujuan}/g, 'kantor pengurus')
-      .replace(/{teks}/g, 'Harap segera hadir.');
+    const sample = getSamplePreviewValues(bahasa);
+    const preview = renderPanggilanTemplate({
+      template,
+      bahasa,
+      jenisSuara,
+      nama: sample.nama,
+      kamar: sample.kamar,
+      asrama: sample.asrama,
+      tujuan: sample.tujuan,
+      pemanggil: sample.pemanggil,
+      teks: sample.teks,
+    });
 
     const isArabicScript = /[\u0600-\u06FF]/.test(preview);
     const targetLang = isArabicScript ? 'ar' : (bahasa === 'ar' || bahasa === 'en' || bahasa === 'jv') ? bahasa : 'id';
@@ -409,12 +417,12 @@ export default function FormatPanggilanPage() {
                 rows={5}
                 dir={formBahasa === 'ar' ? 'rtl' : 'ltr'}
                 placeholder={formBahasa === 'ar'
-                  ? 'مثال: يُرجى من الطالب {nama} التوجه إلى {tujuan}.'
+                  ? 'مثال: يُرجى من الطالب {nama} التوجه إلى {tujuan}، حيث ينتظره {pemanggil}.'
                   : formBahasa === 'jv'
-                  ? 'Tuladha: Santri {nama} saking kamar {kamar}, kasuwun enggal rawuh dhateng {tujuan}.'
+                  ? 'Tuladha: Santri {nama} saking kamar {kamar}, kasuwun enggal rawuh dhateng {tujuan}, dipunentosi dening {pemanggil}.'
                   : formBahasa === 'en'
-                  ? 'Example: Student {nama} from room {kamar}, please proceed to {tujuan}.'
-                  : 'Contoh: Santri {nama} dari {kamar}, harap segera menuju {tujuan}.'}
+                  ? 'Example: Student {nama} from room {kamar}, please proceed to {tujuan}, as {pemanggil} is waiting for you.'
+                  : 'Contoh: Santri {nama} dari {kamar}, harap segera menuju {tujuan}, ditunggu oleh {pemanggil}.'}
                 className="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 resize-none leading-relaxed font-mono"
               />
             </div>
@@ -424,10 +432,13 @@ export default function FormatPanggilanPage() {
               <input
                 type="number"
                 value={formUrutan}
-                onChange={e => setFormUrutan(parseInt(e.target.value))}
+                onChange={e => setFormUrutan(parseInt(e.target.value, 10) || 0)}
                 min={0}
                 className="w-32 px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
               />
+              <p className="text-[10px] text-gray-400 mt-1">
+                Angka lebih kecil tampil lebih atas di dropdown Format Panggilan (boleh berurutan 1, 2, 3 atau pakai jeda 10, 20, ... agar mudah menyisipkan format baru).
+              </p>
             </div>
 
             <div className="flex gap-2">

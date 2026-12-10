@@ -11,6 +11,10 @@ import {
   sanitizeJamTerlarangConfig,
   shouldRestrictRoleForJamTerlarang,
 } from '@/lib/panggilan/jamTerlarang';
+import {
+  getSamplePreviewValues,
+  renderPanggilanTemplate,
+} from '@/lib/panggilan/formatTemplate';
 import { Megaphone, Search, Send, Clock, CheckCircle2, Mic2, X, ChevronDown, RefreshCw, ExternalLink, BookOpen, User, Home, AlertCircle, Loader2, History, Trash2, Volume2, Filter, Wifi, Radio, Server, Wrench, MapPin, Navigation, ShieldAlert } from 'lucide-react';
 
 interface Santri {
@@ -91,6 +95,7 @@ export default function PanggilanSantriPage() {
   const [selectedSantri, setSelectedSantri] = useState<Santri | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<Format | null>(null);
   const [tujuan, setTujuan] = useState('');
+  const [pemanggil, setPemanggil] = useState('');
   const [teksPanggilan, setTeksPanggilan] = useState('');
   const [targetAsrama, setTargetAsrama] = useState('');
   const [pengulangan, setPengulangan] = useState(1);
@@ -318,14 +323,19 @@ export default function PanggilanSantriPage() {
   useEffect(() => {
     if (!selectedSantri || !selectedFormat) return;
     const namaPanggilan = selectedSantri.nama_panggilan || selectedSantri.nama;
-    const teksGenerated = selectedFormat.template
-      .replace(/{nama}/g, namaPanggilan)
-      .replace(/{kamar}/g, selectedSantri.nama_kamar || 'kamar Anda')
-      .replace(/{asrama}/g, selectedSantri.nama_asrama || 'asrama')
-      .replace(/{tujuan}/g, tujuan || 'kantor pengurus')
-      .replace(/{teks}/g, '');
+    const teksGenerated = renderPanggilanTemplate({
+      template: selectedFormat.template,
+      bahasa: selectedFormat.bahasa,
+      jenisSuara: selectedFormat.jenis_suara,
+      nama: namaPanggilan,
+      kamar: selectedSantri.nama_kamar || 'kamar Anda',
+      asrama: selectedSantri.nama_asrama || 'asrama',
+      tujuan,
+      pemanggil,
+      teks: '',
+    });
     setTeksPanggilan(teksGenerated);
-  }, [selectedSantri, selectedFormat, tujuan]);
+  }, [selectedSantri, selectedFormat, tujuan, pemanggil]);
 
   const roleLower = (user?.role || '').toLowerCase();
   const isWaliUser = roleLower === 'wali_murid' || roleLower === 'wali_alumni' || roleLower === 'alumni';
@@ -351,9 +361,17 @@ export default function PanggilanSantriPage() {
 
   const handleLoadTemplateText = () => {
     if (!selectedFormat) return;
-    const teksTemplate = selectedFormat.template
-      .replace(/{tujuan}/g, tujuan || 'kantor pengurus')
-      .replace(/{teks}/g, '');
+    const teksTemplate = renderPanggilanTemplate({
+      template: selectedFormat.template,
+      bahasa: selectedFormat.bahasa,
+      jenisSuara: selectedFormat.jenis_suara,
+      nama: '{nama}',
+      kamar: '{kamar}',
+      asrama: '{asrama}',
+      tujuan,
+      pemanggil,
+      teks: '',
+    });
     setTeksPanggilan(teksTemplate);
   };
 
@@ -437,6 +455,7 @@ export default function PanggilanSantriPage() {
         setSelectedSantri(null);
         setSearchQ('');
         setTujuan('');
+        setPemanggil('');
         setTeksPanggilan('');
         setTargetAsrama('');
         fetchHistory();
@@ -457,13 +476,19 @@ export default function PanggilanSantriPage() {
     // Gunakan teks panggilan aktif jika ada, atau fallback ke template format terpilih
     let textToPlay = teksPanggilan.trim();
     if (!textToPlay && selectedFormat) {
-      const namaPanggilan = selectedSantri ? (selectedSantri.nama_panggilan || selectedSantri.nama) : 'Ahmad Fauzi';
-      textToPlay = selectedFormat.template
-        .replace(/{nama}/g, namaPanggilan)
-        .replace(/{kamar}/g, selectedSantri?.nama_kamar || 'Kamar Al-Ikhlas')
-        .replace(/{asrama}/g, selectedSantri?.nama_asrama || 'Asrama A')
-        .replace(/{tujuan}/g, tujuan || 'kantor pengurus')
-        .replace(/{teks}/g, 'Harap segera hadir.');
+      const sample = getSamplePreviewValues(selectedFormat.bahasa);
+      const namaPanggilan = selectedSantri ? (selectedSantri.nama_panggilan || selectedSantri.nama) : sample.nama;
+      textToPlay = renderPanggilanTemplate({
+        template: selectedFormat.template,
+        bahasa: selectedFormat.bahasa,
+        jenisSuara: selectedFormat.jenis_suara,
+        nama: namaPanggilan,
+        kamar: selectedSantri?.nama_kamar || sample.kamar,
+        asrama: selectedSantri?.nama_asrama || sample.asrama,
+        tujuan: tujuan.trim() || sample.tujuan,
+        pemanggil: pemanggil.trim() || sample.pemanggil,
+        teks: sample.teks,
+      });
     }
     if (!textToPlay) return;
 
@@ -977,6 +1002,25 @@ export default function PanggilanSantriPage() {
               value={tujuan}
               onChange={e => setTujuan(e.target.value)}
               placeholder="Contoh: kantor pengurus, ruang piket, gerbang..."
+              className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent transition-all"
+            />
+          </div>
+
+          {/* Pemanggil / Yang Menunggu */}
+          <div>
+            <label className="block text-xs font-bold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
+              Pemanggil / Yang Menunggu{' '}
+              <span className="text-[10px] font-medium normal-case text-gray-400">(Opsional)</span>
+            </label>
+            <input
+              type="text"
+              value={pemanggil}
+              onChange={e => setPemanggil(e.target.value)}
+              placeholder={
+                isWaliUser
+                  ? 'Contoh: orang tua, ayah, ibu, wali santri...'
+                  : 'Contoh: orang tua, wali santri, Ust. Ahmad, pengurus...'
+              }
               className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent transition-all"
             />
           </div>
