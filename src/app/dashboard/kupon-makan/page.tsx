@@ -133,14 +133,17 @@ export default function KuponMakanPage() {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraButtonRef = useRef<HTMLButtonElement>(null);
+  const scannerBoxRef = useRef<HTMLDivElement>(null);
+  const cameraViewportRef = useRef<HTMLDivElement>(null);
   const resultCardRef = useRef<HTMLDivElement>(null);
-  const dispensasiSectionRef = useRef<HTMLDivElement>(null);
+  const resultActionRef = useRef<HTMLDivElement>(null);
   const html5QrCodeRef = useRef<Html5Qrcode | null>(null);
   const isCameraActiveRef = useRef(false);
   const isScanningRef = useRef(false);
   const lastCameraScanRef = useRef<{ code: string; time: number }>({ code: '', time: 0 });
   const handleScanRef = useRef<(code: string, forceDispensasi?: boolean, catatan?: string) => Promise<void>>(async () => {});
   const scrollTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const scrollTargetAfterScanRef = useRef<'result' | 'scanner'>('result');
   const [scanTriggerCount, setScanTriggerCount] = useState(0);
 
   useEffect(() => {
@@ -344,6 +347,7 @@ export default function KuponMakanPage() {
 
       if (json.status === 'BERHASIL') {
         playSound('success');
+        scrollTargetAfterScanRef.current = forceDispensasi ? 'scanner' : 'result';
         setLastResult({
           status: 'BERHASIL',
           message: json.message,
@@ -354,6 +358,7 @@ export default function KuponMakanPage() {
         });
       } else if (json.status === 'DISPENSASI') {
         playSound('success');
+        scrollTargetAfterScanRef.current = forceDispensasi ? 'scanner' : 'result';
         setLastResult({
           status: 'DISPENSASI',
           message: json.message,
@@ -365,6 +370,7 @@ export default function KuponMakanPage() {
         });
       } else if (json.status === 'SUDAH_AMBIL') {
         playSound('warning');
+        scrollTargetAfterScanRef.current = 'result';
         setLastResult({
           status: 'SUDAH_AMBIL',
           message: json.message,
@@ -375,6 +381,7 @@ export default function KuponMakanPage() {
         });
       } else if (json.status === 'TUNGGAKAN') {
         playSound('error');
+        scrollTargetAfterScanRef.current = 'result';
         setLastResult({
           status: 'TUNGGAKAN',
           message: json.message,
@@ -386,6 +393,7 @@ export default function KuponMakanPage() {
         });
       } else {
         playSound('error');
+        scrollTargetAfterScanRef.current = 'result';
         setLastResult({
           status: 'TIDAK_DITEMUKAN',
           message: json.message || 'Santri tidak ditemukan.'
@@ -397,6 +405,7 @@ export default function KuponMakanPage() {
       fetchStatsAndSesi(selectedAsrama);
     } catch (err: any) {
       playSound('error');
+      scrollTargetAfterScanRef.current = 'result';
       setLastResult({
         status: 'ERROR',
         message: 'Koneksi gagal atau terjadi error server: ' + err.message
@@ -426,7 +435,10 @@ export default function KuponMakanPage() {
   };
 
   const handleBeriDispensasi = () => {
-    if (!lastResult?.santri?.nis) return;
+    if (!lastResult?.santri?.nis || isScanningRef.current) return;
+    if (lastCameraScanRef.current.code) {
+      lastCameraScanRef.current = { ...lastCameraScanRef.current, time: Date.now() };
+    }
     handleScan(lastResult.santri.nis, true, 'Dispensasi 1x Makan oleh Petugas Kantin (Uji Coba Lapangan)');
   };
 
@@ -499,12 +511,77 @@ export default function KuponMakanPage() {
     }
   }, []);
 
+  // Autoscroll kembali ke layar scan di atas setelah klik "Beri Dispensasi Makan" atau "Scan Berikutnya"
+  const scrollToScanner = useCallback(() => {
+    scrollTimersRef.current.forEach(clearTimeout);
+    scrollTimersRef.current = [];
+
+    let lastTarget: number | null = null;
+    const doScroll = () => {
+      const scannerEl = scannerBoxRef.current;
+      if (!scannerEl) return;
+
+      const headerEl = document.querySelector('header');
+      const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 70;
+
+      const bottomNav = document.querySelector('nav.fixed.bottom-0');
+      const bottomNavTop = bottomNav ? bottomNav.getBoundingClientRect().top : window.innerHeight;
+      const safeBottom = bottomNavTop - 20;
+
+      const scannerRect = scannerEl.getBoundingClientRect();
+      const scannerTopAbsolute = window.scrollY + scannerRect.top;
+      let targetY = scannerTopAbsolute - (headerHeight + 12);
+
+      // Jika kamera aktif, pastikan kotak kamera tampil utuh di layar tanpa tertutup header atau navbar bawah
+      if (isCameraActiveRef.current && cameraViewportRef.current) {
+        const camRect = cameraViewportRef.current.getBoundingClientRect();
+        const camTopAbsolute = window.scrollY + camRect.top;
+        const camBottomAbsolute = window.scrollY + camRect.bottom;
+        const camBottomIfAtBoxTop = camBottomAbsolute - targetY;
+
+        if (camBottomIfAtBoxTop > safeBottom) {
+          const neededForCamBottom = camBottomAbsolute - safeBottom;
+          const maxCamTopScroll = camTopAbsolute - (headerHeight + 10);
+          targetY = Math.min(neededForCamBottom, maxCamTopScroll);
+        }
+      }
+
+      const clampedTarget = Math.max(0, targetY);
+      if (lastTarget !== null && Math.abs(clampedTarget - lastTarget) <= 8) {
+        return;
+      }
+      lastTarget = clampedTarget;
+
+      if (Math.abs(window.scrollY - clampedTarget) > 8) {
+        window.scrollTo({
+          top: clampedTarget,
+          behavior: 'smooth'
+        });
+      }
+    };
+
+    scrollTimersRef.current.push(
+      setTimeout(doScroll, 40),
+      setTimeout(doScroll, 380)
+    );
+  }, []);
+
+  const handleScanBerikutnya = () => {
+    scrollToScanner();
+    if (typeof window !== 'undefined' && window.innerWidth >= 768 && !isCameraActiveRef.current) {
+      inputRef.current?.focus({ preventScroll: true });
+    } else {
+      inputRef.current?.blur();
+    }
+  };
+
   // Autoscroll setelah scan berhasil agar banner status ("SUDAH MENGAMBIL PORSI SESI INI", dll.)
-  // atau tombol "Beri Dispensasi Makan" tampil utuh dan mudah diakses di layar HP
+  // atau tombol aksi ("Beri Dispensasi Makan" / "Scan Berikutnya") tampil utuh dan mudah diakses di layar HP
   const scrollToScanResult = useCallback(() => {
     scrollTimersRef.current.forEach(clearTimeout);
     scrollTimersRef.current = [];
 
+    let lastTarget: number | null = null;
     const doScroll = () => {
       const cardEl = resultCardRef.current;
       if (!cardEl) return;
@@ -521,18 +598,23 @@ export default function KuponMakanPage() {
       const cardTopAbsolute = window.scrollY + cardRect.top;
       let targetY = cardTopAbsolute - (headerHeight + 12);
 
-      // Jika status BELUM LUNAS (ada tombol Beri Dispensasi Makan), pastikan tombol tersebut terlihat utuh di atas navbar bawah
-      if (dispensasiSectionRef.current) {
-        const dispRect = dispensasiSectionRef.current.getBoundingClientRect();
-        const dispBottomAbsolute = window.scrollY + dispRect.bottom;
-        const dispBottomIfAtCardTop = dispBottomAbsolute - targetY;
+      // Pastikan tombol aksi di bagian bawah hasil scan (Beri Dispensasi Makan / Scan Berikutnya) terlihat utuh di atas navbar bawah
+      if (resultActionRef.current) {
+        const actionRect = resultActionRef.current.getBoundingClientRect();
+        const actionBottomAbsolute = window.scrollY + actionRect.bottom;
+        const actionBottomIfAtCardTop = actionBottomAbsolute - targetY;
 
-        if (dispBottomIfAtCardTop > safeBottom) {
-          targetY = dispBottomAbsolute - safeBottom;
+        if (actionBottomIfAtCardTop > safeBottom) {
+          targetY = actionBottomAbsolute - safeBottom;
         }
       }
 
       const clampedTarget = Math.max(0, targetY);
+      if (lastTarget !== null && Math.abs(clampedTarget - lastTarget) <= 8) {
+        return;
+      }
+      lastTarget = clampedTarget;
+
       if (Math.abs(window.scrollY - clampedTarget) > 8) {
         window.scrollTo({
           top: clampedTarget,
@@ -549,9 +631,13 @@ export default function KuponMakanPage() {
 
   useEffect(() => {
     if (scanTriggerCount > 0 && lastResult && !loading) {
-      scrollToScanResult();
+      if (scrollTargetAfterScanRef.current === 'scanner') {
+        scrollToScanner();
+      } else {
+        scrollToScanResult();
+      }
     }
-  }, [scanTriggerCount, lastResult, loading, scrollToScanResult]);
+  }, [scanTriggerCount, lastResult, loading, scrollToScanResult, scrollToScanner]);
 
   const toggleCamera = () => {
     if (isCameraActive) {
@@ -901,7 +987,7 @@ export default function KuponMakanPage() {
           <div className="lg:col-span-7 space-y-6">
 
             {/* BARCODE / SCANNER GUN INPUT BOX */}
-            <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3.5">
+            <div ref={scannerBoxRef} className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3.5">
               <form onSubmit={handleSubmitInput} className="space-y-3">
                 {/* Baris 1: Kolom pencarian melebar penuh memenuhi ruang kanan dan kiri */}
                 <div className="relative w-full">
@@ -946,7 +1032,7 @@ export default function KuponMakanPage() {
 
               {/* Kamera Viewport jika diaktifkan */}
               {isCameraActive && (
-                <div className="p-4 bg-slate-900 rounded-xl overflow-hidden text-center text-white">
+                <div ref={cameraViewportRef} className="p-4 bg-slate-900 rounded-xl overflow-hidden text-center text-white">
                   <p className="text-xs text-slate-400 mb-2">Arahkan kamera ke QR Code Kartu Santri</p>
                   <div id="qr-reader" className="w-full max-w-sm mx-auto overflow-hidden rounded-lg"></div>
                 </div>
@@ -1155,16 +1241,32 @@ export default function KuponMakanPage() {
 
                   {/* TOMBOL DISPENSASI CEPAT */}
                   {lastResult.status === 'TUNGGAKAN' && (
-                    <div ref={dispensasiSectionRef} className="p-4 bg-amber-50 dark:bg-amber-950/30 rounded-2xl border border-amber-200 dark:border-amber-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div ref={resultActionRef} className="p-4 bg-amber-50 dark:bg-amber-950/30 rounded-2xl border border-amber-200 dark:border-amber-800 flex flex-col sm:flex-row items-center justify-between gap-3">
                       <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 text-xs">
                         <AlertCircle size={20} className="flex-shrink-0" />
                         <span>Masa Uji Coba: Pengurus dapur dapat memberikan dispensasi makan satu kali jika santri membutuhkan.</span>
                       </div>
                       <button
+                        type="button"
                         onClick={handleBeriDispensasi}
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-sm transition-all flex-shrink-0"
+                        disabled={loading}
+                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-sm transition-all flex-shrink-0 disabled:opacity-50"
                       >
                         <Check size={16} /> Beri Dispensasi Makan
+                      </button>
+                    </div>
+                  )}
+
+                  {/* TOMBOL SCAN BERIKUTNYA (KEMBALI KE LAYAR SCAN DI ATAS) */}
+                  {lastResult.status !== 'TUNGGAKAN' && (
+                    <div ref={resultActionRef} className="pt-1">
+                      <button
+                        type="button"
+                        onClick={handleScanBerikutnya}
+                        className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 transition-all"
+                      >
+                        <QrCode size={18} />
+                        <span>Scan Berikutnya</span>
                       </button>
                     </div>
                   )}
