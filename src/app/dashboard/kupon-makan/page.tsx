@@ -133,7 +133,32 @@ export default function KuponMakanPage() {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraButtonRef = useRef<HTMLButtonElement>(null);
+  const resultCardRef = useRef<HTMLDivElement>(null);
+  const dispensasiSectionRef = useRef<HTMLDivElement>(null);
   const html5QrCodeRef = useRef<Html5Qrcode | null>(null);
+  const isCameraActiveRef = useRef(false);
+  const isScanningRef = useRef(false);
+  const lastCameraScanRef = useRef<{ code: string; time: number }>({ code: '', time: 0 });
+  const handleScanRef = useRef<(code: string, forceDispensasi?: boolean, catatan?: string) => Promise<void>>(async () => {});
+  const scrollTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const [scanTriggerCount, setScanTriggerCount] = useState(0);
+
+  useEffect(() => {
+    isCameraActiveRef.current = isCameraActive;
+  }, [isCameraActive]);
+
+  useEffect(() => {
+    return () => {
+      scrollTimersRef.current.forEach(clearTimeout);
+      scrollTimersRef.current = [];
+      if (html5QrCodeRef.current) {
+        html5QrCodeRef.current.stop().then(() => {
+          html5QrCodeRef.current?.clear();
+          html5QrCodeRef.current = null;
+        }).catch(() => {});
+      }
+    };
+  }, []);
 
   // Audio synthesizer via Web Audio API
   const playSound = useCallback((type: 'success' | 'warning' | 'error') => {
@@ -299,8 +324,9 @@ export default function KuponMakanPage() {
   // Process Scan
   const handleScan = async (code: string, forceDispensasi = false, catatan = '') => {
     const cleanCode = code.trim();
-    if (!cleanCode) return;
+    if (!cleanCode || isScanningRef.current) return;
 
+    isScanningRef.current = true;
     setLoading(true);
     try {
       const res = await fetch('/api/kupon-makan/scan', {
@@ -366,6 +392,7 @@ export default function KuponMakanPage() {
         });
       }
 
+      setScanTriggerCount(prev => prev + 1);
       setBarcodeInput('');
       fetchStatsAndSesi(selectedAsrama);
     } catch (err: any) {
@@ -374,13 +401,22 @@ export default function KuponMakanPage() {
         status: 'ERROR',
         message: 'Koneksi gagal atau terjadi error server: ' + err.message
       });
+      setScanTriggerCount(prev => prev + 1);
     } finally {
       setLoading(false);
+      isScanningRef.current = false;
       setTimeout(() => {
-        if (inputRef.current) inputRef.current.focus();
+        const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+        if (isCameraActiveRef.current || isMobile) {
+          inputRef.current?.blur();
+        } else if (inputRef.current) {
+          inputRef.current.focus({ preventScroll: true });
+        }
       }, 100);
     }
   };
+
+  handleScanRef.current = handleScan;
 
   const handleSubmitInput = (e: React.FormEvent) => {
     e.preventDefault();
@@ -463,6 +499,60 @@ export default function KuponMakanPage() {
     }
   }, []);
 
+  // Autoscroll setelah scan berhasil agar banner status ("SUDAH MENGAMBIL PORSI SESI INI", dll.)
+  // atau tombol "Beri Dispensasi Makan" tampil utuh dan mudah diakses di layar HP
+  const scrollToScanResult = useCallback(() => {
+    scrollTimersRef.current.forEach(clearTimeout);
+    scrollTimersRef.current = [];
+
+    const doScroll = () => {
+      const cardEl = resultCardRef.current;
+      if (!cardEl) return;
+
+      const headerEl = document.querySelector('header');
+      const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 70;
+
+      const bottomNav = document.querySelector('nav.fixed.bottom-0');
+      const bottomNavTop = bottomNav ? bottomNav.getBoundingClientRect().top : window.innerHeight;
+      // Beri ruang lega 24px di atas navbar bawah (termasuk tombol oktagonal Absen) agar tombol mudah ditekan
+      const safeBottom = bottomNavTop - 24;
+
+      const cardRect = cardEl.getBoundingClientRect();
+      const cardTopAbsolute = window.scrollY + cardRect.top;
+      let targetY = cardTopAbsolute - (headerHeight + 12);
+
+      // Jika status BELUM LUNAS (ada tombol Beri Dispensasi Makan), pastikan tombol tersebut terlihat utuh di atas navbar bawah
+      if (dispensasiSectionRef.current) {
+        const dispRect = dispensasiSectionRef.current.getBoundingClientRect();
+        const dispBottomAbsolute = window.scrollY + dispRect.bottom;
+        const dispBottomIfAtCardTop = dispBottomAbsolute - targetY;
+
+        if (dispBottomIfAtCardTop > safeBottom) {
+          targetY = dispBottomAbsolute - safeBottom;
+        }
+      }
+
+      const clampedTarget = Math.max(0, targetY);
+      if (Math.abs(window.scrollY - clampedTarget) > 8) {
+        window.scrollTo({
+          top: clampedTarget,
+          behavior: 'smooth'
+        });
+      }
+    };
+
+    scrollTimersRef.current.push(
+      setTimeout(doScroll, 80),
+      setTimeout(doScroll, 380)
+    );
+  }, []);
+
+  useEffect(() => {
+    if (scanTriggerCount > 0 && lastResult && !loading) {
+      scrollToScanResult();
+    }
+  }, [scanTriggerCount, lastResult, loading, scrollToScanResult]);
+
   const toggleCamera = () => {
     if (isCameraActive) {
       if (html5QrCodeRef.current) {
@@ -489,7 +579,12 @@ export default function KuponMakanPage() {
           { facingMode: 'environment' },
           { fps: 10, qrbox: { width: 250, height: 250 } },
           (decodedText) => {
-            handleScan(decodedText);
+            const clean = decodedText.trim();
+            const now = Date.now();
+            if (isScanningRef.current) return;
+            if (lastCameraScanRef.current.code === clean && now - lastCameraScanRef.current.time < 2000) return;
+            lastCameraScanRef.current = { code: clean, time: now };
+            handleScanRef.current(clean);
           },
           () => {}
         ).catch(err => {
@@ -859,7 +954,7 @@ export default function KuponMakanPage() {
             </div>
 
             {/* HASIL KUPON / KARTU TAMPILAN BESAR */}
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden min-h-[380px] flex flex-col justify-between">
+            <div ref={resultCardRef} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden min-h-[380px] flex flex-col justify-between">
 
               {/* JIKA BELUM ADA SCAN / STANDBY */}
               {!lastResult && !loading && (
@@ -888,68 +983,102 @@ export default function KuponMakanPage() {
 
               {/* JIKA ADA HASIL SCAN */}
               {lastResult && !loading && (
-                <div className="p-6 space-y-6">
+                <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
 
                   {/* BANNER STATUS UTAMA */}
                   {lastResult.status === 'BERHASIL' && (
-                    <div className="p-4 rounded-xl bg-emerald-500 text-white flex items-center justify-between shadow-lg shadow-emerald-500/20">
-                      <div className="flex items-center gap-3">
-                        <CheckCircle2 size={32} />
-                        <div>
-                          <div className="text-lg font-extrabold uppercase tracking-wide">KUPON SAH - BERHAK MAKAN</div>
-                          <div className="text-xs opacity-90">Silakan ambil porsi makan sesi {currentSesiObj?.nama_sesi || activeSesi}</div>
+                    <div className="p-4 rounded-xl bg-emerald-500 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-lg shadow-emerald-500/20">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-2.5 sm:gap-3">
+                          <CheckCircle2 size={28} className="flex-shrink-0 sm:w-8 sm:h-8" />
+                          <div className="text-base sm:text-lg font-extrabold uppercase tracking-wide leading-tight">
+                            KUPON SAH - BERHAK MAKAN
+                          </div>
+                        </div>
+                        <div className="text-xs opacity-90 leading-relaxed">
+                          Silakan ambil porsi makan sesi {currentSesiObj?.nama_sesi || activeSesi}
                         </div>
                       </div>
-                      <span className="text-xs font-mono font-bold bg-white/20 px-3 py-1 rounded-full">{lastResult.waktu} WIB</span>
+                      <span className="self-start sm:self-center text-xs font-mono font-bold bg-white/20 px-3 py-1 rounded-full whitespace-nowrap flex-shrink-0">
+                        {lastResult.waktu} WIB
+                      </span>
                     </div>
                   )}
 
                   {lastResult.status === 'DISPENSASI' && (
-                    <div className="p-4 rounded-xl bg-blue-600 text-white flex items-center justify-between shadow-lg shadow-blue-600/20">
-                      <div className="flex items-center gap-3">
-                        <CheckCircle2 size={32} />
-                        <div>
-                          <div className="text-lg font-extrabold uppercase tracking-wide">JALUR DISPENSASI (DIIZINKAN)</div>
-                          <div className="text-xs opacity-90">Diberikan izin 1x makan oleh petugas dapur</div>
+                    <div className="p-4 rounded-xl bg-blue-600 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-lg shadow-blue-600/20">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-2.5 sm:gap-3">
+                          <CheckCircle2 size={28} className="flex-shrink-0 sm:w-8 sm:h-8" />
+                          <div className="text-base sm:text-lg font-extrabold uppercase tracking-wide leading-tight">
+                            JALUR DISPENSASI (DIIZINKAN)
+                          </div>
+                        </div>
+                        <div className="text-xs opacity-90 leading-relaxed">
+                          Diberikan izin 1x makan oleh petugas dapur
                         </div>
                       </div>
-                      <span className="text-xs font-mono font-bold bg-white/20 px-3 py-1 rounded-full">{lastResult.waktu} WIB</span>
+                      <span className="self-start sm:self-center text-xs font-mono font-bold bg-white/20 px-3 py-1 rounded-full whitespace-nowrap flex-shrink-0">
+                        {lastResult.waktu} WIB
+                      </span>
                     </div>
                   )}
 
                   {lastResult.status === 'SUDAH_AMBIL' && (
-                    <div className="p-4 rounded-xl bg-amber-500 text-white flex items-center justify-between shadow-lg shadow-amber-500/20">
-                      <div className="flex items-center gap-3">
-                        <AlertTriangle size={32} />
-                        <div>
-                          <div className="text-lg font-extrabold uppercase tracking-wide">SUDAH MENGAMBIL PORSI SESI INI</div>
-                          <div className="text-xs opacity-90">Telah discan sebelumnya pada pukul {lastResult.waktuSebelumnya} WIB</div>
+                    <div className="p-4 rounded-xl bg-amber-500 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-lg shadow-amber-500/20">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-2.5 sm:gap-3">
+                          <AlertTriangle size={28} className="flex-shrink-0 sm:w-8 sm:h-8" />
+                          <div className="text-base sm:text-lg font-extrabold uppercase tracking-wide leading-tight">
+                            SUDAH MENGAMBIL PORSI SESI INI
+                          </div>
+                        </div>
+                        <div className="text-xs opacity-90 leading-relaxed">
+                          Telah discan sebelumnya pada pukul {lastResult.waktuSebelumnya} WIB
                         </div>
                       </div>
-                      <span className="text-xs font-bold bg-white/20 px-3 py-1 rounded-full">DUPLIKAT</span>
+                      <span className="self-start sm:self-center text-xs font-bold bg-white/20 px-3 py-1 rounded-full whitespace-nowrap flex-shrink-0">
+                        DUPLIKAT
+                      </span>
                     </div>
                   )}
 
                   {lastResult.status === 'TUNGGAKAN' && (
-                    <div className="p-4 rounded-xl bg-rose-600 text-white flex items-center justify-between shadow-lg shadow-rose-600/20">
-                      <div className="flex items-center gap-3">
-                        <ShieldAlert size={32} />
-                        <div>
-                          <div className="text-lg font-extrabold uppercase tracking-wide">MOHON MAAF, ADA TUNGGAKAN BULAN LALU</div>
-                          <div className="text-xs opacity-90">Belum memenuhi syarat pelunasan biaya sebelum bulan berjalan</div>
+                    <div className="p-4 rounded-xl bg-rose-600 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-lg shadow-rose-600/20">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-2.5 sm:gap-3">
+                          <ShieldAlert size={28} className="flex-shrink-0 sm:w-8 sm:h-8" />
+                          <div className="text-base sm:text-lg font-extrabold uppercase tracking-wide leading-tight">
+                            MOHON MAAF, ADA TUNGGAKAN BULAN LALU
+                          </div>
+                        </div>
+                        <div className="text-xs opacity-90 leading-relaxed">
+                          Belum memenuhi syarat pelunasan biaya sebelum bulan berjalan
                         </div>
                       </div>
-                      <span className="text-xs font-bold bg-white/20 px-3 py-1 rounded-full">BELUM LUNAS</span>
+                      <span className="self-start sm:self-center text-xs font-bold bg-white/20 px-3 py-1 rounded-full whitespace-nowrap flex-shrink-0">
+                        BELUM LUNAS
+                      </span>
                     </div>
                   )}
 
                   {lastResult.status === 'TIDAK_DITEMUKAN' && (
-                    <div className="p-4 rounded-xl bg-slate-700 text-white flex items-center gap-3">
-                      <XCircle size={32} />
-                      <div>
-                        <div className="text-base font-bold">KARTU TIDAK TERDAFTAR</div>
-                        <div className="text-xs opacity-80">{lastResult.message}</div>
+                    <div className="p-4 rounded-xl bg-slate-700 text-white space-y-1.5">
+                      <div className="flex items-center gap-2.5 sm:gap-3">
+                        <XCircle size={28} className="flex-shrink-0 sm:w-8 sm:h-8" />
+                        <div className="text-base sm:text-lg font-bold leading-tight">KARTU TIDAK TERDAFTAR</div>
                       </div>
+                      <div className="text-xs opacity-80 leading-relaxed">{lastResult.message}</div>
+                    </div>
+                  )}
+
+                  {lastResult.status === 'ERROR' && (
+                    <div className="p-4 rounded-xl bg-rose-700 text-white space-y-1.5">
+                      <div className="flex items-center gap-2.5 sm:gap-3">
+                        <XCircle size={28} className="flex-shrink-0 sm:w-8 sm:h-8" />
+                        <div className="text-base sm:text-lg font-bold leading-tight">TERJADI KESALAHAN</div>
+                      </div>
+                      <div className="text-xs opacity-85 leading-relaxed">{lastResult.message}</div>
                     </div>
                   )}
 
@@ -986,15 +1115,24 @@ export default function KuponMakanPage() {
                         </div>
 
                         {lastResult.status === 'TUNGGAKAN' && lastResult.tunggakan && (
-                          <div className="mt-3 p-3 bg-rose-50 dark:bg-rose-950/30 rounded-xl border border-rose-200 dark:border-rose-900/50 text-left text-xs space-y-1">
-                            <div className="font-bold text-rose-700 dark:text-rose-400 flex items-center justify-between">
-                              <span>Daftar Tagihan Tertunggak:</span>
-                              <span>Total: Rp {Number(lastResult.totalTunggakan || 0).toLocaleString('id-ID')}</span>
+                          <div className="mt-3 p-3 bg-rose-50 dark:bg-rose-950/30 rounded-xl border border-rose-200 dark:border-rose-900/50 text-left text-xs space-y-2">
+                            <div className="space-y-0.5 pb-1.5 border-b border-rose-200/70 dark:border-rose-900/50">
+                              <div className="font-bold text-rose-700 dark:text-rose-400">
+                                Daftar Tagihan Tertunggak:
+                              </div>
+                              <div className="font-extrabold text-rose-700 dark:text-rose-300">
+                                Total: Rp {Number(lastResult.totalTunggakan || 0).toLocaleString('id-ID')}
+                              </div>
                             </div>
-                            <ul className="list-disc list-inside text-rose-600 dark:text-rose-300/90 space-y-0.5">
+                            <ul className="space-y-2 text-rose-600 dark:text-rose-300/90">
                               {lastResult.tunggakan.slice(0, 3).map((item, idx) => (
-                                <li key={idx}>
-                                  {item.nama_tagihan} ({item.periode}): Rp {Number(item.nominal).toLocaleString('id-ID')}
+                                <li key={idx} className="space-y-0.5">
+                                  <div className="font-medium leading-snug">
+                                    {item.nama_tagihan}{item.periode ? ` (${item.periode})` : ''}:
+                                  </div>
+                                  <div className="font-bold text-rose-700 dark:text-rose-300">
+                                    Rp {Number(item.nominal).toLocaleString('id-ID')}
+                                  </div>
                                 </li>
                               ))}
                             </ul>
@@ -1017,7 +1155,7 @@ export default function KuponMakanPage() {
 
                   {/* TOMBOL DISPENSASI CEPAT */}
                   {lastResult.status === 'TUNGGAKAN' && (
-                    <div className="p-4 bg-amber-50 dark:bg-amber-950/30 rounded-2xl border border-amber-200 dark:border-amber-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div ref={dispensasiSectionRef} className="p-4 bg-amber-50 dark:bg-amber-950/30 rounded-2xl border border-amber-200 dark:border-amber-800 flex flex-col sm:flex-row items-center justify-between gap-3">
                       <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 text-xs">
                         <AlertCircle size={20} className="flex-shrink-0" />
                         <span>Masa Uji Coba: Pengurus dapur dapat memberikan dispensasi makan satu kali jika santri membutuhkan.</span>
