@@ -936,7 +936,16 @@ function TOAContent() {
             </div>
           </div>
 
-          <div className="justify-self-end">
+          <div className="justify-self-end flex items-center gap-1.5">
+            {/* Badge status koneksi (khusus PC) — di sebelah kiri tombol Pengaturan */}
+            <div className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold ${
+              connected ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/20'
+              : reconnecting ? 'bg-amber-500/20 text-amber-400 border border-amber-500/20 animate-pulse'
+              : 'bg-red-500/20 text-red-400 border border-red-500/20'
+            }`}>
+              {connected ? <Wifi size={10} /> : <WifiOff size={10} />}
+              {connected ? 'Online' : reconnecting ? 'Reconnecting...' : 'Offline'}
+            </div>
             <button
               onClick={() => setShowSettings(!showSettings)}
               title="Pengaturan Audio & TOA"
@@ -963,14 +972,6 @@ function TOAContent() {
               }`}
             >
               <Radio size={14} className={connected ? 'text-emerald-400' : 'text-red-400'} />
-            </div>
-            <div className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold ${
-              connected ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/20'
-              : reconnecting ? 'bg-amber-500/20 text-amber-400 border border-amber-500/20 animate-pulse'
-              : 'bg-red-500/20 text-red-400 border border-red-500/20'
-            }`}>
-              {connected ? <Wifi size={10} /> : <WifiOff size={10} />}
-              {connected ? 'Online' : reconnecting ? 'Reconnecting...' : 'Offline'}
             </div>
             <button
               onClick={() => {
