@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/auth/jwt";
 import { resolveToken } from "@/lib/auth/shortToken";
 import { extractDisplayTimeHHMM } from "@/lib/db/absensiGuruTime";
+import { ensureDewanGuruDB } from "@/lib/ensureDewanGuruDB";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -739,6 +740,15 @@ export async function GET(request: Request) {
         });
       }
     } else if (effectiveTipe === "dewan_guru" && guru_id) {
+      await ensureDewanGuruDB();
+      const sf = (sub_filter || "").toLowerCase().trim();
+      let subFilterCond = "";
+      if (sf === "rutin" || sf === "rutin mingguan") {
+        subFilterCond = " AND j.id IS NOT NULL AND (j.tipe_jadwal = 'rutin' OR j.tipe_jadwal IS NULL)";
+      } else if (sf === "insidental" || sf === "insidental / rapat" || sf === "rapat") {
+        subFilterCond = " AND j.tipe_jadwal = 'insidental'";
+      }
+
       const dateWhere = isRentang ? "a.tanggal BETWEEN ? AND ?" : "MONTH(a.tanggal) = ? AND YEAR(a.tanggal) = ?";
       const dateParams: any[] = isRentang ? [guru_id, tanggal_dari, tanggal_sampai] : [guru_id, bulan, tahun];
       const [result] = await pool.execute<RowDataPacket[]>(
@@ -752,11 +762,15 @@ export async function GET(request: Request) {
           COALESCE(dg.nama, "") as guru_nama,
           COALESCE(a.metode, "QR_Scan") as metode,
           COALESCE(a.dicatat_oleh, "") as dicatat_oleh,
-          "Dewan Guru" as tipe_label
+          CASE
+            WHEN j.tipe_jadwal = 'insidental' THEN 'Insidental / Rapat'
+            WHEN j.id IS NOT NULL THEN 'Rutin Mingguan'
+            ELSE 'Dewan Guru'
+          END as tipe_label
          FROM absensi_dewan_guru a
          LEFT JOIN dewan_guru dg ON a.guru_id = dg.id
          LEFT JOIN jadwal_dewan_guru j ON a.jadwal_id = j.id
-         WHERE a.guru_id = ? AND ${dateWhere}
+         WHERE a.guru_id = ? AND ${dateWhere}${subFilterCond}
          ORDER BY a.tanggal DESC, a.jam_absen DESC`,
         dateParams
       );

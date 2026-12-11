@@ -396,6 +396,10 @@ function RekapPreviewContent() {
   // Daftar Mapel & Kelas Terkait untuk Guru Mapel
   const mapelKelasSummary = useMemo(() => {
     if (!meta?.is_guru_mapel) {
+      if (meta?.tipe === 'dewan_guru' && meta?.sub_filter) {
+        if (meta.sub_filter === 'rutin') return '(Rutin Mingguan)';
+        if (meta.sub_filter === 'insidental') return '(Insidental / Rapat)';
+      }
       return meta?.sub_filter ? `(${meta.sub_filter})` : '';
     }
     if (meta?.daftar_mapel_teks) return meta.daftar_mapel_teks;

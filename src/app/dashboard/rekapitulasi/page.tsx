@@ -762,13 +762,16 @@ export default function RekapitulasiPage() {
       if (subFilter === 'quran') schedLabel = "\nJenis Jadwal: Jadwal Qur'an";
       else if (subFilter === 'madin') schedLabel = '\nJenis Jadwal: Jadwal Madin';
       else if (subFilter === 'kegiatan') schedLabel = '\nJenis Jadwal: Jadwal Kegiatan';
+    } else if (filter.tipe === 'dewan_guru') {
+      if (subFilter === 'rutin') schedLabel = '\nTipe Jadwal: Rutin Mingguan';
+      else if (subFilter === 'insidental') schedLabel = '\nTipe Jadwal: Insidental / Rapat';
     } else if (subFilter) {
       schedLabel = `\n${filter.tipe === 'quran' ? 'Majlis' : filter.tipe === 'madin' ? 'Mapel' : 'Kegiatan'}: ${subFilter}`;
     }
 
     const title = filter.tipe === 'dewan_guru' ? 'REKAPITULASI PRESENSI DEWAN GURU YPMA' : 'REKAPITULASI KEHADIRAN';
     const subtitle = filter.tipe === 'dewan_guru'
-      ? `Unit / Homebase: ${targetName}`
+      ? `Unit / Homebase: ${targetName}${schedLabel}`
       : `Tipe: ${tipeText}\n${filter.tipe === 'guru' ? 'Guru' : 'Kelas/Kamar'}: ${targetName}${schedLabel}`;
     const period = getPeriodText();
     const safePeriod = modeRentang
@@ -937,6 +940,9 @@ export default function RekapitulasiPage() {
       if (subFilter === 'quran') detailSchedLabel = " (Qur'an)";
       else if (subFilter === 'madin') detailSchedLabel = ' (Madin)';
       else if (subFilter === 'kegiatan') detailSchedLabel = ' (Kegiatan)';
+    } else if (filter.tipe === 'dewan_guru') {
+      if (subFilter === 'rutin') detailSchedLabel = ' (Rutin Mingguan)';
+      else if (subFilter === 'insidental') detailSchedLabel = ' (Insidental / Rapat)';
     } else if (subFilter) {
       detailSchedLabel = ` (${subFilter})`;
     }
@@ -1267,8 +1273,23 @@ export default function RekapitulasiPage() {
                   <option value="kegiatan">Jadwal Kegiatan</option>
                 </select>
               </>
+            ) : filter.tipe === 'dewan_guru' ? (
+              <>
+                <label className="block text-xs font-bold text-gray-500 mb-1">
+                  Pilih Tipe Jadwal
+                </label>
+                <select
+                  value={subFilter}
+                  onChange={e => setSubFilter(e.target.value)}
+                  className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 focus:ring-2 focus:ring-purple-500 transition-all cursor-pointer"
+                >
+                  <option value="">Semua Jadwal</option>
+                  <option value="rutin">🔄 Rutin Mingguan</option>
+                  <option value="insidental">📢 Insidental / Rapat</option>
+                </select>
+              </>
             ) : (
-              /* Kolom kosong untuk tipe Dewan Guru — tetap mengisi grid agar Cari Nama tidak bergeser */
+              /* Kolom kosong fallback */
               <div className="hidden md:block" aria-hidden="true" />
             )}
           </div>
@@ -1397,6 +1418,9 @@ export default function RekapitulasiPage() {
                   {searchNama && <span> untuk kata kunci &quot;<strong className="text-purple-600 dark:text-purple-400">{searchNama}</strong>&quot;</span>}
                   {filter.tipe === 'guru' && subFilter && (
                     <span className="text-purple-600 dark:text-purple-400 font-bold"> ({subFilter === 'quran' ? "Jadwal Qur'an" : subFilter === 'madin' ? "Jadwal Madin" : "Jadwal Kegiatan"})</span>
+                  )}
+                  {filter.tipe === 'dewan_guru' && subFilter && (
+                    <span className="text-purple-600 dark:text-purple-400 font-bold"> ({subFilter === 'rutin' ? 'Rutin Mingguan' : 'Insidental / Rapat'})</span>
                   )}
                 </span>
                 {viewMode !== 'grafik' && (

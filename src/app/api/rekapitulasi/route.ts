@@ -4,6 +4,7 @@ import { RowDataPacket } from 'mysql2';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
 import { createShortTokensBatch } from '@/lib/auth/shortToken';
+import { ensureDewanGuruDB } from '@/lib/ensureDewanGuruDB';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -452,7 +453,18 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'Akses ditolak. Rekapitulasi Presensi Dewan Guru hanya khusus Admin, Staf, dan Pengasuh.' }, { status: 403, headers: noCacheHeaders });
       }
 
+      await ensureDewanGuruDB();
+
       const { cond: joinDateCond, params: joinDateParams } = makeDateCond('a.tanggal');
+
+      // Filter sub_filter tipe jadwal dewan guru: 'rutin' | 'insidental'
+      const sf = (sub_filter || '').toLowerCase().trim();
+      let dewanSubCond = '';
+      if (sf === 'rutin' || sf === 'rutin mingguan') {
+        dewanSubCond = " AND j.id IS NOT NULL AND (j.tipe_jadwal = 'rutin' OR j.tipe_jadwal IS NULL)";
+      } else if (sf === 'insidental' || sf === 'insidental / rapat' || sf === 'rapat') {
+        dewanSubCond = " AND j.tipe_jadwal = 'insidental'";
+      }
 
       let whereCond = 'WHERE dg.aktif = 1';
       let whereParams: any[] = [];
@@ -462,6 +474,15 @@ export async function GET(request: Request) {
         whereParams.push(target_id);
       }
 
+      const attendanceJoinSql = dewanSubCond
+        ? `LEFT JOIN (
+            SELECT a.guru_id, a.status, a.tanggal
+            FROM absensi_dewan_guru a
+            LEFT JOIN jadwal_dewan_guru j ON a.jadwal_id = j.id
+            WHERE ${joinDateCond}${dewanSubCond}
+          ) a ON dg.id = a.guru_id`
+        : `LEFT JOIN absensi_dewan_guru a ON dg.id = a.guru_id AND ${joinDateCond}`;
+
       query = `
         SELECT dg.id, dg.nip as identifier, dg.nama, dg.foto, dg.homebase, dg.homebase as alamat, dg.no_hp, dg.no_hp as nama_wali,
           SUM(CASE WHEN LOWER(a.status) = 'hadir' THEN 1 ELSE 0 END) as hadir,
@@ -469,7 +490,7 @@ export async function GET(request: Request) {
           SUM(CASE WHEN LOWER(a.status) = 'sakit' THEN 1 ELSE 0 END) as sakit,
           SUM(CASE WHEN LOWER(a.status) IN ('alpha', 'alpa') THEN 1 ELSE 0 END) as alpha
         FROM dewan_guru dg
-        LEFT JOIN absensi_dewan_guru a ON dg.id = a.guru_id AND ${joinDateCond}
+        ${attendanceJoinSql}
         ${whereCond}
         GROUP BY dg.id, dg.nip, dg.nama, dg.foto, dg.homebase, dg.no_hp
         ORDER BY dg.homebase ASC, dg.nama ASC
@@ -495,7 +516,8 @@ export async function GET(request: Request) {
           COUNT(*) as total
         FROM absensi_dewan_guru a
         JOIN dewan_guru dg ON a.guru_id = dg.id
-        WHERE ${trendDateCond} ${trendWhere}
+        ${dewanSubCond ? 'LEFT JOIN jadwal_dewan_guru j ON a.jadwal_id = j.id' : ''}
+        WHERE ${trendDateCond} ${trendWhere}${dewanSubCond}
         GROUP BY DATE_FORMAT(a.tanggal, '%Y-%m-%d')
         ORDER BY tanggal ASC
       `;
