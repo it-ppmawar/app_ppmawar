@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { FileText, Clock, CalendarDays, Download, Filter, User, BookOpen, AlertCircle, ArrowRight, Search, Eye, X, Calendar, ToggleLeft, ToggleRight, ArrowUpDown, ArrowUp, ArrowDown, MapPin, List, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, CheckCircle, AlertTriangle, Info, Loader2, BarChart3, TrendingUp, Award, Users, CheckCircle2, XCircle, LayoutGrid, Table } from 'lucide-react';
+import { FileText, Clock, CalendarDays, Download, Filter, User, BookOpen, AlertCircle, ArrowRight, Search, Eye, X, Calendar, ToggleLeft, ToggleRight, ArrowUpDown, ArrowUp, ArrowDown, MapPin, List, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, ChevronDown, Check, CheckCircle, AlertTriangle, Info, Loader2, BarChart3, TrendingUp, Award, Users, CheckCircle2, XCircle, LayoutGrid, Table } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { exportToPDF, exportToExcel, exportStatsPDF } from '@/lib/exportUtils';
@@ -131,6 +131,11 @@ export default function RekapitulasiPage() {
   // Filter pencarian nama / nis / wali / alamat (client-side)
   const [searchNama, setSearchNama] = useState('');
 
+  // Searchable dropdown "Pilih Guru" pada tipe Absensi Pengajar / Guru
+  const [guruFilterSearch, setGuruFilterSearch] = useState('');
+  const [showGuruFilterDropdown, setShowGuruFilterDropdown] = useState(false);
+  const guruFilterDropdownRef = useRef<HTMLDivElement>(null);
+
   // Mode rentang tanggal
   const [modeRentang, setModeRentang] = useState(false);
 
@@ -201,6 +206,17 @@ export default function RekapitulasiPage() {
   const toggleTrendLine = (key: 'hadir' | 'izin' | 'sakit' | 'alpha') => {
     setVisibleTrendLines(prev => ({ ...prev, [key]: !prev[key] }));
   };
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (guruFilterDropdownRef.current && !guruFilterDropdownRef.current.contains(e.target as Node)) {
+        setShowGuruFilterDropdown(false);
+        setGuruFilterSearch('');
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     // Check User Role & Fetch User's Jadwal
@@ -369,6 +385,8 @@ export default function RekapitulasiPage() {
     setFilter(prev => ({ ...prev, tipe: t }));
     setSubFilter('');
     setSubFilterOptions([]);
+    setGuruFilterSearch('');
+    setShowGuruFilterDropdown(false);
     loadOptions(t);
   };
 
@@ -998,7 +1016,7 @@ export default function RekapitulasiPage() {
       </div>
 
       {/* Filter Panel */}
-      <div className="bg-white dark:bg-gray-800 rounded-3xl p-5 shadow-sm border border-gray-100 dark:border-gray-700 transition-colors duration-300 space-y-3">
+      <div className="relative z-20 bg-white dark:bg-gray-800 rounded-3xl p-5 shadow-sm border border-gray-100 dark:border-gray-700 transition-colors duration-300 space-y-3">
 
         {/* ── Baris 1: Dropdown filter — urutan: Cari Nama | Pilih Tipe | Pilih Guru/Kelas | Pilih Mapel ── */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -1055,31 +1073,161 @@ export default function RekapitulasiPage() {
             <label className="block text-xs font-bold text-gray-500 mb-1">
               {filter.tipe === 'guru' ? 'Pilih Guru' : filter.tipe === 'dewan_guru' ? 'Pilih Unit / Homebase' : 'Pilih Kelas / Kamar'}
             </label>
-            <select
-              value={filter.target_id}
-              onChange={e => {
-                const newTargetId = e.target.value;
-                setFilter({...filter, target_id: newTargetId});
-                if (['madin', 'quran', 'kegiatan'].includes(filter.tipe)) {
-                  loadSubFilterOptions(filter.tipe, newTargetId);
-                }
-              }}
-              disabled={loadingOptions || options.length === 0}
-              className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 disabled:opacity-50 focus:ring-2 focus:ring-purple-500 transition-all"
-            >
-              {loadingOptions ? (
-                <option value="">Memuat...</option>
-              ) : options.length === 0 ? (
-                <option value="">{filter.tipe === 'guru' ? 'Tidak ada data guru' : filter.tipe === 'dewan_guru' ? 'Tidak ada unit' : 'Tidak ada akses / kelas'}</option>
-              ) : (
-                <>
-                  {filter.tipe === 'guru' && <option value="all">Semua Guru</option>}
-                  {options.map(opt => (
+            {filter.tipe === 'guru' ? (() => {
+              const selectedGuruObj = filter.target_id && filter.target_id !== 'all'
+                ? options.find(o => o.id.toString() === filter.target_id)
+                : null;
+              const selectedGuruName = selectedGuruObj?.nama || '';
+              const queryTerms = guruFilterSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+              const filteredGuruOptions = queryTerms.length > 0
+                ? options.filter(opt => {
+                    const namaLower = String(opt.nama || '').toLowerCase();
+                    return queryTerms.every(term => namaLower.includes(term));
+                  })
+                : options;
+              const showSemuaOption = queryTerms.length === 0 || queryTerms.every(term => 'semua guru'.includes(term));
+
+              return (
+                <div className="relative" ref={guruFilterDropdownRef}>
+                  <div className="relative">
+                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      disabled={loadingOptions || options.length === 0}
+                      placeholder={
+                        loadingOptions
+                          ? 'Memuat...'
+                          : options.length === 0
+                          ? 'Tidak ada data guru'
+                          : selectedGuruName || 'Semua Guru'
+                      }
+                      value={guruFilterSearch}
+                      onChange={e => {
+                        setGuruFilterSearch(e.target.value);
+                        setShowGuruFilterDropdown(true);
+                      }}
+                      onFocus={() => setShowGuruFilterDropdown(true)}
+                      onClick={() => setShowGuruFilterDropdown(true)}
+                      onKeyDown={e => {
+                        if (e.key === 'Escape' || e.key === 'Tab') {
+                          setShowGuruFilterDropdown(false);
+                          setGuruFilterSearch('');
+                        } else if (e.key === 'Enter' && showGuruFilterDropdown) {
+                          e.preventDefault();
+                          if (queryTerms.length === 0 && showSemuaOption) {
+                            setFilter(prev => ({ ...prev, target_id: 'all' }));
+                            setGuruFilterSearch('');
+                            setShowGuruFilterDropdown(false);
+                          } else if (filteredGuruOptions.length > 0) {
+                            setFilter(prev => ({ ...prev, target_id: filteredGuruOptions[0].id.toString() }));
+                            setGuruFilterSearch('');
+                            setShowGuruFilterDropdown(false);
+                          }
+                        }
+                      }}
+                      className="w-full pl-9 pr-8 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 disabled:opacity-50 focus:ring-2 focus:ring-purple-500 focus:outline-none transition-all placeholder:text-gray-700 dark:placeholder:text-gray-200 placeholder:font-bold focus:placeholder:text-gray-400 dark:focus:placeholder:text-gray-500 focus:placeholder:font-normal"
+                    />
+                    {((filter.target_id && filter.target_id !== 'all') || guruFilterSearch) ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilter(prev => ({ ...prev, target_id: 'all' }));
+                          setGuruFilterSearch('');
+                          setShowGuruFilterDropdown(false);
+                        }}
+                        title="Reset ke Semua Guru"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
+                      >
+                        <X size={15} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={loadingOptions || options.length === 0}
+                        onClick={() => setShowGuruFilterDropdown(v => !v)}
+                        title="Buka daftar guru"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        <ChevronDown size={15} className={`transition-transform duration-200 ${showGuruFilterDropdown ? 'rotate-180' : ''}`} />
+                      </button>
+                    )}
+                  </div>
+
+                  {showGuruFilterDropdown && !loadingOptions && options.length > 0 && (
+                    <div className="absolute z-50 mt-1.5 w-full max-h-60 overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl py-1">
+                      {showSemuaOption && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilter(prev => ({ ...prev, target_id: 'all' }));
+                            setGuruFilterSearch('');
+                            setShowGuruFilterDropdown(false);
+                          }}
+                          className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 hover:bg-purple-50 dark:hover:bg-purple-900/30 transition-colors cursor-pointer ${
+                            !filter.target_id || filter.target_id === 'all'
+                              ? 'bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold'
+                              : 'text-gray-700 dark:text-gray-300'
+                          }`}
+                        >
+                          <span>Semua Guru</span>
+                          {(!filter.target_id || filter.target_id === 'all') && <Check size={14} className="shrink-0" />}
+                        </button>
+                      )}
+                      {filteredGuruOptions.map(opt => {
+                        const isSelected = filter.target_id === opt.id.toString();
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setFilter(prev => ({ ...prev, target_id: opt.id.toString() }));
+                              setGuruFilterSearch('');
+                              setShowGuruFilterDropdown(false);
+                            }}
+                            className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 hover:bg-purple-50 dark:hover:bg-purple-900/30 transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold'
+                                : 'text-gray-700 dark:text-gray-300'
+                            }`}
+                          >
+                            <span className="truncate">{opt.nama}</span>
+                            {isSelected && <Check size={14} className="shrink-0" />}
+                          </button>
+                        );
+                      })}
+                      {!showSemuaOption && filteredGuruOptions.length === 0 && (
+                        <div className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400 text-center">
+                          Guru &quot;{guruFilterSearch}&quot; tidak ditemukan
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })() : (
+              <select
+                value={filter.target_id}
+                onChange={e => {
+                  const newTargetId = e.target.value;
+                  setFilter({...filter, target_id: newTargetId});
+                  if (['madin', 'quran', 'kegiatan'].includes(filter.tipe)) {
+                    loadSubFilterOptions(filter.tipe, newTargetId);
+                  }
+                }}
+                disabled={loadingOptions || options.length === 0}
+                className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 disabled:opacity-50 focus:ring-2 focus:ring-purple-500 transition-all"
+              >
+                {loadingOptions ? (
+                  <option value="">Memuat...</option>
+                ) : options.length === 0 ? (
+                  <option value="">{filter.tipe === 'dewan_guru' ? 'Tidak ada unit' : 'Tidak ada akses / kelas'}</option>
+                ) : (
+                  options.map(opt => (
                     <option key={opt.id} value={opt.id}>{opt.nama}</option>
-                  ))}
-                </>
-              )}
-            </select>
+                  ))
+                )}
+              </select>
+            )}
           </div>
 
           {/* Kolom 4: Sub-filter Mapel / Majlis / Kegiatan / Jenis Jadwal Guru — selalu di ujung kanan */}
