@@ -133,10 +133,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (muridRows.length === 0) {
+      const displayCode = rawCode.length > 24 ? `${rawCode.slice(0, 24)}...` : rawCode;
       return NextResponse.json({
         success: false,
         status: 'TIDAK_DITEMUKAN',
-        message: `Santri dengan kode "${rawCode}" tidak terdaftar di sistem.`,
+        message: `Santri dengan kode "${displayCode}" tidak terdaftar di sistem.`,
       }, { status: 404 });
     }
 

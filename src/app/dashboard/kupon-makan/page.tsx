@@ -61,6 +61,18 @@ interface KuotaPorsiData {
 
 const ASRAMA_LIST = ['A', 'B', 'C', 'D', 'E', 'F', 'Tahfid'];
 
+// Potong kode QR/teks acak yang terlalu panjang agar tidak meluber ke tepi layar HP
+const formatScanAlertMessage = (msg: string): string => {
+  if (!msg) return '';
+  return msg
+    .replace(/"([^"\s]{25,})"/g, (_, code: string) =>
+      code.endsWith('...') ? `"${code}"` : `"${code.slice(0, 24)}..."`
+    )
+    .replace(/\S{32,}/g, (token: string) =>
+      token.endsWith('...') ? token : `${token.slice(0, 28)}...`
+    );
+};
+
 export default function KuponMakanPage() {
   const [sessions, setSessions] = useState<SesiMakan[]>([]);
   const [activeSesi, setActiveSesi] = useState<string>('siang');
@@ -984,7 +996,7 @@ export default function KuponMakanPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
           {/* SISI KIRI: INPUT & DISPLAY SCAN (7 Kolom) */}
-          <div className="lg:col-span-7 space-y-6">
+          <div className="lg:col-span-7 space-y-6 min-w-0">
 
             {/* BARCODE / SCANNER GUN INPUT BOX */}
             <div ref={scannerBoxRef} className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3.5">
@@ -1149,22 +1161,26 @@ export default function KuponMakanPage() {
                   )}
 
                   {lastResult.status === 'TIDAK_DITEMUKAN' && (
-                    <div className="p-4 rounded-xl bg-slate-700 text-white space-y-1.5">
+                    <div className="p-4 rounded-xl bg-slate-700 text-white space-y-1.5 min-w-0 overflow-hidden">
                       <div className="flex items-center gap-2.5 sm:gap-3">
                         <XCircle size={28} className="flex-shrink-0 sm:w-8 sm:h-8" />
                         <div className="text-base sm:text-lg font-bold leading-tight">KARTU TIDAK TERDAFTAR</div>
                       </div>
-                      <div className="text-xs opacity-80 leading-relaxed">{lastResult.message}</div>
+                      <div className="text-xs opacity-80 leading-relaxed break-words [overflow-wrap:anywhere]">
+                        {formatScanAlertMessage(lastResult.message)}
+                      </div>
                     </div>
                   )}
 
                   {lastResult.status === 'ERROR' && (
-                    <div className="p-4 rounded-xl bg-rose-700 text-white space-y-1.5">
+                    <div className="p-4 rounded-xl bg-rose-700 text-white space-y-1.5 min-w-0 overflow-hidden">
                       <div className="flex items-center gap-2.5 sm:gap-3">
                         <XCircle size={28} className="flex-shrink-0 sm:w-8 sm:h-8" />
                         <div className="text-base sm:text-lg font-bold leading-tight">TERJADI KESALAHAN</div>
                       </div>
-                      <div className="text-xs opacity-85 leading-relaxed">{lastResult.message}</div>
+                      <div className="text-xs opacity-85 leading-relaxed break-words [overflow-wrap:anywhere]">
+                        {formatScanAlertMessage(lastResult.message)}
+                      </div>
                     </div>
                   )}
 
@@ -1282,7 +1298,7 @@ export default function KuponMakanPage() {
           </div>
 
           {/* SISI KANAN: STATISTIK & LIVE FEED TERKINI (5 Kolom) */}
-          <div className="lg:col-span-5 space-y-6">
+          <div className="lg:col-span-5 space-y-6 min-w-0">
 
             {/* RINGKASAN STATISTIK HARI INI */}
             <div className="space-y-2.5">
