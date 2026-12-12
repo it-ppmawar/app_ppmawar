@@ -56,6 +56,10 @@ export async function GET(request: Request) {
     const tanggal_sampai = payload.tanggal_sampai || searchParams.get("tanggal_sampai");
     const sub_filter = payload.sub_filter || searchParams.get("sub_filter") || "";
     const kategori = payload.kategori || searchParams.get("kategori") || "all";
+    const detailMuridId = searchParams.get("detail_murid_id");
+    const detailKategori = searchParams.get("detail_kategori") || "";
+    const detailKelasId = searchParams.get("detail_kelas_id") || "";
+    const detailMapel = searchParams.get("detail_mapel") || "";
 
     if ((payload.role === 'wali_murid' || payload.role === 'wali_alumni') && !isGuruTipe && !isGuruMapel) {
       if (!payload.muridId && !murid_id) {
@@ -71,9 +75,12 @@ export async function GET(request: Request) {
 
     const isRentang = !!(tanggal_dari && tanggal_sampai);
 
+    let overriddenRows: RowDataPacket[] | null = null;
+
     // =========================================================================
     // KHUSUS GURU MAPEL: Tampilkan daftar santri per mapel & kelas yang diampu guru
     // Jika guru mengajar >1 mapel/kelas, seluruhnya digabung dalam 1 halaman dengan pemisah
+    // Jika query param `detail_murid_id` dikirim, verifikasi santri masuk kelas guru tsb lalu muat rincian sesinya
     // =========================================================================
     if (isGuruMapel && guru_id) {
       const [gRows]: any = await pool.execute(
@@ -125,6 +132,143 @@ export async function GET(request: Request) {
         );
         schedulesList.push(...(kegiatanSchedules || []));
       }
+
+      if (detailMuridId) {
+        const normDetailMapel = detailMapel.trim().toLowerCase();
+        const matchedSchedules = schedulesList.filter(s => {
+          if (detailKategori && s.kategori !== detailKategori) return false;
+          if (detailKelasId && String(s.kelas_id) !== String(detailKelasId)) return false;
+          if (normDetailMapel && String(s.mata_pelajaran || '').trim().toLowerCase() !== normDetailMapel) return false;
+          return true;
+        });
+
+        if (matchedSchedules.length === 0) {
+          return NextResponse.json(
+            { error: 'Jadwal santri tidak ditemukan untuk guru ini' },
+            { status: 403, headers: noCacheHeaders }
+          );
+        }
+
+        const madinClassIds = Array.from(new Set(matchedSchedules.filter(s => s.kategori === 'madin').map(s => s.kelas_id)));
+        const quranClassIds = Array.from(new Set(matchedSchedules.filter(s => s.kategori === 'quran').map(s => s.kelas_id)));
+        const kamarIds = Array.from(new Set(matchedSchedules.filter(s => s.kategori === 'kegiatan').map(s => s.kelas_id)));
+
+        const enrollConds: string[] = [];
+        const enrollParams: any[] = [detailMuridId];
+        if (madinClassIds.length > 0) {
+          const ph = madinClassIds.map(() => '?').join(',');
+          enrollConds.push(`(kelas_madin_id IN (${ph}) OR kelas_madin_2_id IN (${ph}))`);
+          enrollParams.push(...madinClassIds, ...madinClassIds);
+        }
+        if (quranClassIds.length > 0) {
+          const ph = quranClassIds.map(() => '?').join(',');
+          enrollConds.push(`kelas_quran_id IN (${ph})`);
+          enrollParams.push(...quranClassIds);
+        }
+        if (kamarIds.length > 0) {
+          const ph = kamarIds.map(() => '?').join(',');
+          enrollConds.push(`kamar_id IN (${ph})`);
+          enrollParams.push(...kamarIds);
+        }
+
+        const [enrolledRows]: any = enrollConds.length > 0
+          ? await pool.execute(
+              `SELECT murid_id FROM murid WHERE murid_id = ? AND (${enrollConds.join(' OR ')}) LIMIT 1`,
+              enrollParams
+            )
+          : [[]];
+
+        if (!enrolledRows || enrolledRows.length === 0) {
+          return NextResponse.json(
+            { error: 'Santri tidak terdaftar pada kelas/jadwal pengajar ini' },
+            { status: 403, headers: noCacheHeaders }
+          );
+        }
+
+        const detailRowsAcc: RowDataPacket[] = [];
+        const madinJIds = matchedSchedules.filter(s => s.kategori === 'madin').map(s => s.jadwal_id);
+        const quranJIds = matchedSchedules.filter(s => s.kategori === 'quran').map(s => s.jadwal_id);
+        const kegiatanJIds = matchedSchedules.filter(s => s.kategori === 'kegiatan').map(s => s.jadwal_id);
+
+        if (madinJIds.length > 0) {
+          const ph = madinJIds.map(() => '?').join(',');
+          const [res]: any = await pool.execute(
+            `SELECT DATE_FORMAT(a.tanggal, '%Y-%m-%d') as tanggal, a.status, COALESCE(a.keterangan, "") as keterangan,
+              COALESCE(jm.hari, "") as hari,
+              COALESCE(jm.jam_mulai, "") as jam_mulai,
+              COALESCE(jm.jam_selesai, "") as jam_selesai,
+              COALESCE(jm.mata_pelajaran, "Madin") as mata_pelajaran,
+              COALESCE(km.nama_kelas, km_murid.nama_kelas, "-") as kelas_nama,
+              COALESCE(g.nama, "") as guru_nama,
+              "Madin" as tipe_label
+             FROM absensi a
+             LEFT JOIN jadwal_madin jm ON a.jadwal_madin_id = jm.jadwal_id
+             LEFT JOIN kelas_madin km ON jm.kelas_madin_id = km.kelas_id
+             LEFT JOIN murid mrd ON a.murid_id = mrd.murid_id
+             LEFT JOIN kelas_madin km_murid ON mrd.kelas_madin_id = km_murid.kelas_id
+             LEFT JOIN guru g ON jm.guru_id = g.guru_id
+             WHERE a.murid_id = ? AND a.jadwal_madin_id IN (${ph}) AND ${dateCond}`,
+            [detailMuridId, ...madinJIds, ...dateParams]
+          );
+          if (Array.isArray(res)) detailRowsAcc.push(...res);
+        }
+
+        if (quranJIds.length > 0) {
+          const ph = quranJIds.map(() => '?').join(',');
+          const [res]: any = await pool.execute(
+            `SELECT DATE_FORMAT(a.tanggal, '%Y-%m-%d') as tanggal, a.status, COALESCE(a.keterangan, "") as keterangan,
+              COALESCE(jq.hari, "") as hari,
+              COALESCE(jq.jam_mulai, "") as jam_mulai,
+              COALESCE(jq.jam_selesai, "") as jam_selesai,
+              COALESCE(jq.mata_pelajaran, "Tahfidz / Tilawah") as mata_pelajaran,
+              COALESCE(kq.nama_kelas, kq_murid.nama_kelas, "-") as kelas_nama,
+              COALESCE(g.nama, "") as guru_nama,
+              "Quran" as tipe_label
+             FROM absensi_quran a
+             LEFT JOIN jadwal_quran jq ON a.jadwal_quran_id = jq.id
+             LEFT JOIN kelas_quran kq ON jq.kelas_quran_id = kq.id
+             LEFT JOIN murid mrd ON a.murid_id = mrd.murid_id
+             LEFT JOIN kelas_quran kq_murid ON mrd.kelas_quran_id = kq_murid.id
+             LEFT JOIN guru g ON jq.guru_id = g.guru_id
+             WHERE a.murid_id = ? AND a.jadwal_quran_id IN (${ph}) AND ${dateCond}`,
+            [detailMuridId, ...quranJIds, ...dateParams]
+          );
+          if (Array.isArray(res)) detailRowsAcc.push(...res);
+        }
+
+        if (kegiatanJIds.length > 0) {
+          const ph = kegiatanJIds.map(() => '?').join(',');
+          const [res]: any = await pool.execute(
+            `SELECT DATE_FORMAT(a.tanggal, '%Y-%m-%d') as tanggal, a.status, COALESCE(a.keterangan, "") as keterangan,
+              COALESCE(jk.hari, "") as hari,
+              COALESCE(jk.jam_mulai, "") as jam_mulai,
+              COALESCE(jk.jam_selesai, "") as jam_selesai,
+              COALESCE(jk.nama_kegiatan, "Kegiatan Asrama") as mata_pelajaran,
+              COALESCE(k.nama_kamar, k_murid.nama_kamar, "-") as kelas_nama,
+              COALESCE(g.nama, "") as guru_nama,
+              "Kegiatan" as tipe_label
+             FROM absensi_kegiatan a
+             LEFT JOIN jadwal_kegiatan jk ON a.kegiatan_id = jk.kegiatan_id
+             LEFT JOIN kamar k ON jk.kamar_id = k.kamar_id
+             LEFT JOIN murid mrd ON a.murid_id = mrd.murid_id
+             LEFT JOIN kamar k_murid ON mrd.kamar_id = k_murid.kamar_id
+             LEFT JOIN guru g ON jk.guru_id = g.guru_id
+             WHERE a.murid_id = ? AND a.kegiatan_id IN (${ph}) AND ${dateCond}`,
+            [detailMuridId, ...kegiatanJIds, ...dateParams]
+          );
+          if (Array.isArray(res)) detailRowsAcc.push(...res);
+        }
+
+        detailRowsAcc.sort((a: any, b: any) => {
+          const tglCmp = String(b.tanggal || '').localeCompare(String(a.tanggal || ''));
+          if (tglCmp !== 0) return tglCmp;
+          return String(a.jam_mulai || '').localeCompare(String(b.jam_mulai || ''));
+        });
+
+        overriddenRows = detailRowsAcc;
+        murid_id = String(detailMuridId);
+        effectiveTipe = detailKategori || matchedSchedules[0]?.kategori || 'madin';
+      } else {
 
       interface MapelSection {
         section_key: string;
@@ -400,30 +544,31 @@ export async function GET(request: Request) {
       else if (kategori === 'quran') kategoriLabelDisplay = "Al-Qur'an (Tahfidz/Tartil)";
       else if (kategori === 'kegiatan') kategoriLabelDisplay = 'Kegiatan Asrama / Pesantren';
 
-      return NextResponse.json({
-        success: true,
-        data: allStudentsRows,
-        trend: trendDataList,
-        murid: muridInfo,
-        meta: {
-          tipe: 'guru_mapel',
-          is_guru_mapel: true,
-          kategori,
-          kategori_label: kategoriLabelDisplay,
-          bulan,
-          tahun,
-          tanggal_dari,
-          tanggal_sampai,
-          isRentang,
-          sub_filter,
-          total_mapel: sectionsMap.size,
-          total_santri: totalSantriTerbina,
-          total_rincian_mapel: allStudentsRows.length,
-          daftar_mapel_list: daftarMapelList,
-          daftar_mapel_teks: daftarMapelTeks,
-          expires_at: payload.exp ? payload.exp * 1000 : null,
-        }
-      }, { headers: noCacheHeaders });
+        return NextResponse.json({
+          success: true,
+          data: allStudentsRows,
+          trend: trendDataList,
+          murid: muridInfo,
+          meta: {
+            tipe: 'guru_mapel',
+            is_guru_mapel: true,
+            kategori,
+            kategori_label: kategoriLabelDisplay,
+            bulan,
+            tahun,
+            tanggal_dari,
+            tanggal_sampai,
+            isRentang,
+            sub_filter,
+            total_mapel: sectionsMap.size,
+            total_santri: totalSantriTerbina,
+            total_rincian_mapel: allStudentsRows.length,
+            daftar_mapel_list: daftarMapelList,
+            daftar_mapel_teks: daftarMapelTeks,
+            expires_at: payload.exp ? payload.exp * 1000 : null,
+          }
+        }, { headers: noCacheHeaders });
+      }
     }
     let rows: RowDataPacket[] = [];
 
@@ -538,7 +683,9 @@ export async function GET(request: Request) {
       }
     }
 
-    if (effectiveTipe === "madin" && murid_id) {
+    if (overriddenRows !== null) {
+      rows = overriddenRows;
+    } else if (effectiveTipe === "madin" && murid_id) {
       const dateWhere = isRentang ? "a.tanggal BETWEEN ? AND ?" : "MONTH(a.tanggal) = ? AND YEAR(a.tanggal) = ?";
       const dateParams: any[] = isRentang ? [murid_id, tanggal_dari, tanggal_sampai] : [murid_id, bulan, tahun];
       let subFilterWhere = "";

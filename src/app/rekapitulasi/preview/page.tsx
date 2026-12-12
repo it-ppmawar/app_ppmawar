@@ -2,8 +2,8 @@
 
 import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Download, Printer, Calendar, Clock, User, CheckCircle2, XCircle, AlertCircle, HelpCircle, FileText, ArrowLeft, RefreshCw, Sparkles, MapPin, BookOpen, ShieldCheck, Sun, Moon, X, TrendingUp, CalendarDays, ArrowUp, ArrowDown, ArrowUpDown, ChevronDown, ChevronRight } from 'lucide-react';
-import { exportToPDF } from '@/lib/exportUtils';
+import { Download, Printer, Calendar, Clock, User, CheckCircle2, XCircle, AlertCircle, HelpCircle, FileText, ArrowLeft, RefreshCw, Sparkles, MapPin, BookOpen, ShieldCheck, Sun, Moon, X, TrendingUp, CalendarDays, ArrowUp, ArrowDown, ArrowUpDown, ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
+import { exportToPDF, exportToExcel } from '@/lib/exportUtils';
 
 const AVATAR_COLORS = [
   '#2563eb', '#16a34a', '#9333ea', '#dc2626', '#ea580c',
@@ -126,6 +126,19 @@ function RekapPreviewContent() {
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
+  // Modal Detail Presensi Per Santri (saat klik nama / angka status di tampilan Guru Mapel)
+  const [studentDetailModal, setStudentDetailModal] = useState<{
+    item: any;
+    data: any[];
+    loading: boolean;
+    error: string;
+    activeStatus: string; // 'semua' | 'Hadir' | 'Izin' | 'Sakit' | 'Alpha'
+  } | null>(null);
+  const [detailSortField, setDetailSortField] = useState<'tanggal' | 'waktu' | 'mata_pelajaran' | 'status' | 'keterangan' | 'penginput'>('tanggal');
+  const [detailSortOrder, setDetailSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [modalPdfUrl, setModalPdfUrl] = useState('');
+  const [showModalPdfPreview, setShowModalPdfPreview] = useState(false);
+
   const toggleSectionCollapse = (key: string) => {
     setCollapsedSections(prev => ({ ...prev, [key]: !prev[key] }));
   };
@@ -147,6 +160,21 @@ function RekapPreviewContent() {
   const toggleTrendLine = (key: 'hadir' | 'izin' | 'sakit' | 'alpha') => {
     setVisibleTrendLines(prev => ({ ...prev, [key]: !prev[key] }));
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showModalPdfPreview) {
+        setShowModalPdfPreview(false);
+      } else if (zoomPhoto) {
+        setZoomPhoto(null);
+      } else if (studentDetailModal) {
+        setStudentDetailModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showModalPdfPreview, zoomPhoto, studentDetailModal]);
 
   // Dark/Light Theme State
   const [isDark, setIsDark] = useState(false);
@@ -551,6 +579,122 @@ function RekapPreviewContent() {
       });
     } finally {
       setIsDownloadingPdf(false);
+    }
+  };
+
+  const openStudentDetail = async (row: any, initialStatus: string = 'semua') => {
+    if (!token || !row?.murid_id) return;
+    setDetailSortField('tanggal');
+    setDetailSortOrder('desc');
+    setStudentDetailModal({
+      item: row,
+      data: [],
+      loading: true,
+      error: '',
+      activeStatus: initialStatus,
+    });
+
+    try {
+      const params = new URLSearchParams({
+        token,
+        detail_murid_id: String(row.murid_id),
+      });
+      if (row.kategori) params.set('detail_kategori', String(row.kategori));
+      if (row.kelas_id !== undefined && row.kelas_id !== null && row.kelas_id !== '') {
+        params.set('detail_kelas_id', String(row.kelas_id));
+      }
+      if (row.mata_pelajaran) params.set('detail_mapel', String(row.mata_pelajaran));
+
+      const res = await fetch(`/api/rekapitulasi/detail?${params.toString()}`);
+      const json = await res.json();
+      if (json.success) {
+        setStudentDetailModal(prev => (prev ? { ...prev, data: json.data || [], loading: false } : null));
+      } else {
+        setStudentDetailModal(prev => (prev ? { ...prev, error: json.error || 'Gagal memuat rincian absensi', loading: false } : null));
+      }
+    } catch {
+      setStudentDetailModal(prev => (prev ? { ...prev, error: 'Terjadi kesalahan jaringan saat memuat rincian.', loading: false } : null));
+    }
+  };
+
+  const handleDetailSort = (field: 'tanggal' | 'waktu' | 'mata_pelajaran' | 'status' | 'keterangan' | 'penginput') => {
+    if (detailSortField === field) {
+      setDetailSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setDetailSortField(field);
+      setDetailSortOrder(field === 'tanggal' ? 'desc' : 'asc');
+    }
+  };
+
+  const handleExportStudentDetail = (format: 'pdf' | 'excel' = 'pdf', previewOnly = false) => {
+    if (!studentDetailModal || studentDetailModal.data.length === 0) {
+      alert('Tidak ada data absensi untuk diexport.');
+      return;
+    }
+
+    const rawList = studentDetailModal.activeStatus === 'semua'
+      ? studentDetailModal.data
+      : studentDetailModal.data.filter((d: any) => d.status === studentDetailModal.activeStatus);
+
+    if (rawList.length === 0) {
+      alert(`Tidak ada data untuk status ${studentDetailModal.activeStatus}.`);
+      return;
+    }
+
+    const list = [...rawList].sort((a: any, b: any) => {
+      let valA = '';
+      let valB = '';
+      if (detailSortField === 'tanggal') {
+        valA = `${a.tanggal || ''} ${a.jam_mulai || ''}`;
+        valB = `${b.tanggal || ''} ${b.jam_mulai || ''}`;
+      } else if (detailSortField === 'waktu') {
+        valA = a.jam_mulai || '';
+        valB = b.jam_mulai || '';
+      } else if (detailSortField === 'mata_pelajaran') {
+        valA = (a.mata_pelajaran || '').toLowerCase();
+        valB = (b.mata_pelajaran || '').toLowerCase();
+      } else if (detailSortField === 'status') {
+        valA = (a.status || '').toLowerCase();
+        valB = (b.status || '').toLowerCase();
+      } else if (detailSortField === 'keterangan') {
+        valA = (a.keterangan || '').toLowerCase();
+        valB = (b.keterangan || '').toLowerCase();
+      } else if (detailSortField === 'penginput') {
+        valA = (a.penginput || '').toLowerCase();
+        valB = (b.penginput || '').toLowerCase();
+      }
+      return detailSortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+    });
+
+    const item = studentDetailModal.item;
+    const katLabel = item.kategori === 'quran' ? "Qur'an" : item.kategori === 'kegiatan' ? 'Kegiatan Asrama' : 'Madin';
+    const schedLabel = item.mata_pelajaran ? ` (${item.mata_pelajaran})` : '';
+    const title = 'RINCIAN KEHADIRAN INDIVIDUAL';
+    const subtitle = `Nama: ${item.nama}\nNIS: ${item.nis || '-'}\nKategori: ${katLabel}${schedLabel}${studentDetailModal.activeStatus !== 'semua' ? `\nFilter Status: ${studentDetailModal.activeStatus}` : ''}`;
+    const safeNama = (item.nama || 'Santri').replace(/[^a-zA-Z0-9]/g, '_');
+    const safePeriod = periodeLabel.replace(/[^a-zA-Z0-9]/g, '_');
+    const filename = `Rincian_Absensi_${safeNama}_${safePeriod}`;
+
+    const columns = ['No', 'Hari, Tanggal', 'Waktu', 'Jadwal / Mapel / Kegiatan', 'Kelas / Kamar', 'Status', 'Keterangan', 'Diinput Oleh'];
+    const rows = list.map((r: any, idx: number) => [
+      idx + 1,
+      `${r.hari}, ${r.tanggal}`,
+      r.jam_mulai ? `${r.jam_mulai}${r.jam_selesai ? ` - ${r.jam_selesai}` : ''}` : '-',
+      r.mata_pelajaran || '-',
+      r.kelas_nama || '-',
+      r.status || '-',
+      r.keterangan || '-',
+      r.penginput || '-',
+    ]);
+
+    if (format === 'excel') {
+      exportToExcel({ title, subtitle, period: periodeLabel, columns, rows, filename });
+    } else {
+      const result = exportToPDF({ title, subtitle, period: periodeLabel, columns, rows, filename, previewOnly });
+      if (previewOnly && result) {
+        setModalPdfUrl(result);
+        setShowModalPdfPreview(true);
+      }
     }
   };
 
@@ -1403,7 +1547,12 @@ function RekapPreviewContent() {
                 </button>
               )}
               <span className="text-xs text-slate-400 font-medium">
-                {meta?.is_guru_mapel ? `${uniqueSantriCount} Santri Terbina` : `${filteredData.length} Catatan`}
+                {meta?.is_guru_mapel ? (
+                  <>
+                    {uniqueSantriCount} Santri Terbina
+                    <span className="hidden sm:inline text-slate-400/80"> • 💡 Klik nama santri untuk rincian</span>
+                  </>
+                ) : `${filteredData.length} Catatan`}
               </span>
             </div>
           </div>
@@ -1608,7 +1757,10 @@ function RekapPreviewContent() {
                                   <td className="py-3 px-4">
                                     <div className="flex items-center gap-2.5">
                                       <div
-                                        onClick={() => sFoto && setZoomPhoto({ url: sFoto, nama: row.nama })}
+                                        onClick={e => {
+                                          e.stopPropagation();
+                                          if (sFoto) setZoomPhoto({ url: sFoto, nama: row.nama });
+                                        }}
                                         style={{ backgroundColor: getAvatarColor(row.nama) }}
                                         className={`w-8 h-8 rounded-lg flex items-center justify-center text-white text-[10px] font-extrabold shrink-0 overflow-hidden select-none ${
                                           sFoto ? 'cursor-pointer hover:opacity-90' : ''
@@ -1621,16 +1773,68 @@ function RekapPreviewContent() {
                                         )}
                                       </div>
                                       <div className="min-w-0">
-                                        <div className="font-bold text-slate-900 dark:text-white truncate">{row.nama}</div>
+                                        <button
+                                          type="button"
+                                          onClick={() => openStudentDetail(row, 'semua')}
+                                          className="font-bold text-slate-900 dark:text-white hover:text-purple-600 dark:hover:text-purple-400 cursor-pointer transition-colors truncate block max-w-full text-left"
+                                          title="Klik untuk melihat seluruh riwayat absensi santri ini"
+                                        >
+                                          {row.nama}
+                                        </button>
                                         <div className="text-[10px] text-slate-400 font-mono">NIS: {row.nis || '-'}</div>
                                       </div>
                                     </div>
                                   </td>
-                                  <td className="py-3 px-2 text-center font-bold text-emerald-600 dark:text-emerald-400 font-mono text-xs">{row.hadir ?? 0}</td>
-                                  <td className="py-3 px-2 text-center font-bold text-blue-600 dark:text-blue-400 font-mono text-xs">{row.izin ?? 0}</td>
-                                  <td className="py-3 px-2 text-center font-bold text-amber-600 dark:text-amber-400 font-mono text-xs">{row.sakit ?? 0}</td>
-                                  <td className="py-3 px-2 text-center font-bold text-rose-600 dark:text-rose-400 font-mono text-xs">{row.alpha ?? 0}</td>
-                                  <td className="py-3 px-3 text-center text-slate-500 dark:text-slate-400 font-mono text-xs">{row.total ?? 0}</td>
+                                  <td className="py-3 px-2 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => openStudentDetail(row, 'Hadir')}
+                                      className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-400 px-2.5 py-0.5 rounded-lg font-mono font-bold text-xs transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                                      title="Klik untuk melihat tanggal & detail Hadir"
+                                    >
+                                      {row.hadir ?? 0}
+                                    </button>
+                                  </td>
+                                  <td className="py-3 px-2 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => openStudentDetail(row, 'Izin')}
+                                      className="bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 dark:text-blue-400 px-2.5 py-0.5 rounded-lg font-mono font-bold text-xs transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                                      title="Klik untuk melihat tanggal & detail Izin"
+                                    >
+                                      {row.izin ?? 0}
+                                    </button>
+                                  </td>
+                                  <td className="py-3 px-2 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => openStudentDetail(row, 'Sakit')}
+                                      className="bg-amber-50 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 dark:text-amber-400 px-2.5 py-0.5 rounded-lg font-mono font-bold text-xs transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                                      title="Klik untuk melihat tanggal & detail Sakit"
+                                    >
+                                      {row.sakit ?? 0}
+                                    </button>
+                                  </td>
+                                  <td className="py-3 px-2 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => openStudentDetail(row, 'Alpha')}
+                                      className="bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-400 px-2.5 py-0.5 rounded-lg font-mono font-bold text-xs transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                                      title="Klik untuk melihat tanggal & detail Alpha"
+                                    >
+                                      {row.alpha ?? 0}
+                                    </button>
+                                  </td>
+                                  <td className="py-3 px-3 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => openStudentDetail(row, 'semua')}
+                                      className="text-slate-600 dark:text-slate-300 hover:text-purple-600 dark:hover:text-purple-400 font-mono font-bold text-xs cursor-pointer transition-colors"
+                                      title="Klik untuk melihat semua sesi santri ini"
+                                    >
+                                      {row.total ?? 0}
+                                    </button>
+                                  </td>
                                   <td className="py-3 px-4 text-center whitespace-nowrap">
                                     <span className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${badgeClass}`}>
                                       {persentase}%
@@ -1783,6 +1987,431 @@ function RekapPreviewContent() {
         </div>
 
       </main>
+
+      {/* Modal Detail Absensi Santri (saat klik nama di tampilan Guru Mapel) */}
+      {studentDetailModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/70 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out] print:hidden"
+          onClick={() => setStudentDetailModal(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-800 w-[96vw] sm:w-full max-w-4xl max-h-[90vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700 mx-auto"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Header Modal */}
+            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-700 bg-gradient-to-r from-purple-50 via-white to-purple-50/30 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900/50">
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl overflow-hidden shadow-md shrink-0 border border-purple-200 dark:border-purple-800/50 mt-0.5">
+                  {getFotoUrl(studentDetailModal.item.foto, studentDetailModal.item.nis) ? (
+                    <img
+                      src={getFotoUrl(studentDetailModal.item.foto, studentDetailModal.item.nis)}
+                      alt={studentDetailModal.item.nama}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div
+                      className="w-full h-full flex items-center justify-center text-white font-extrabold text-sm"
+                      style={{ backgroundColor: getAvatarColor(studentDetailModal.item.nama) }}
+                    >
+                      {getInitials(studentDetailModal.item.nama)}
+                    </div>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start gap-2 flex-wrap">
+                    <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white leading-tight">
+                      {studentDetailModal.item.nama}
+                    </h3>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 shrink-0 mt-0.5">
+                      {studentDetailModal.item.kategori === 'quran' ? "Qur'an" : studentDetailModal.item.kategori === 'kegiatan' ? 'Kegiatan' : 'Madin'}
+                      {studentDetailModal.item.mata_pelajaran ? ` • ${studentDetailModal.item.mata_pelajaran}` : ''}
+                    </span>
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    NIS: <strong className="font-mono text-slate-700 dark:text-slate-300">{studentDetailModal.item.nis || '-'}</strong>
+                    {studentDetailModal.item.kelas_nama && (
+                      <span className="ml-2">• Kelas: <strong className="text-slate-700 dark:text-slate-300">{studentDetailModal.item.kelas_nama}</strong></span>
+                    )}
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => setStudentDetailModal(null)}
+                  className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer shrink-0"
+                  title="Tutup (Esc)"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-2">
+                Periode: <strong className="text-purple-600 dark:text-purple-400">{periodeLabel}</strong>
+              </p>
+
+              <div className="grid grid-cols-3 gap-2 mt-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleExportStudentDetail('pdf', true)}
+                  className="bg-white hover:bg-purple-50 dark:bg-slate-700 dark:hover:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold py-2 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 border border-purple-200 dark:border-purple-700 cursor-pointer shadow-sm"
+                  title="Preview PDF Rincian Kehadiran"
+                >
+                  <FileText size={13} />
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportStudentDetail('pdf', false)}
+                  className="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-sm shadow-purple-500/20"
+                  title="Unduh PDF Rincian Kehadiran"
+                >
+                  <Download size={13} />
+                  PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportStudentDetail('excel', false)}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-sm shadow-emerald-500/20"
+                  title="Unduh Excel Rincian Kehadiran"
+                >
+                  <Download size={13} />
+                  Excel
+                </button>
+              </div>
+            </div>
+
+            {/* Filter Tabs Status */}
+            <div className="px-4 sm:px-6 py-2.5 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-700 flex flex-wrap items-center justify-center gap-x-2 gap-y-2 w-full text-center">
+              {[
+                { id: 'semua', label: 'Semua Status', count: studentDetailModal.data.length },
+                { id: 'Hadir', label: 'Hadir', count: studentDetailModal.data.filter((d: any) => d.status === 'Hadir').length },
+                { id: 'Izin', label: 'Izin', count: studentDetailModal.data.filter((d: any) => d.status === 'Izin').length },
+                { id: 'Sakit', label: 'Sakit', count: studentDetailModal.data.filter((d: any) => d.status === 'Sakit').length },
+                { id: 'Alpha', label: 'Alpha', count: studentDetailModal.data.filter((d: any) => d.status === 'Alpha').length },
+              ].map(tab => {
+                const isActive = studentDetailModal.activeStatus === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStudentDetailModal(prev => (prev ? { ...prev, activeStatus: tab.id } : null))}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
+                      isActive
+                        ? 'bg-purple-600 text-white shadow-md shadow-purple-500/20'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-purple-300'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}>
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 space-y-3 min-h-[300px] w-full">
+              {studentDetailModal.loading ? (
+                <div className="flex flex-col items-center justify-center py-20 text-slate-400 gap-3 w-full">
+                  <Loader2 className="animate-spin text-purple-600 dark:text-purple-400" size={32} />
+                  <p className="text-sm font-semibold text-slate-500">Memuat rincian absensi...</p>
+                </div>
+              ) : studentDetailModal.error ? (
+                <div className="p-6 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-2xl text-center w-full">
+                  <AlertCircle size={28} className="mx-auto text-red-500 mb-2" />
+                  <p className="text-sm font-bold text-red-700 dark:text-red-300">{studentDetailModal.error}</p>
+                </div>
+              ) : (() => {
+                const rawList = studentDetailModal.activeStatus === 'semua'
+                  ? studentDetailModal.data
+                  : studentDetailModal.data.filter((d: any) => d.status === studentDetailModal.activeStatus);
+
+                if (rawList.length === 0) {
+                  return (
+                    <div className="flex flex-col items-center justify-center py-20 text-slate-400 text-center w-full">
+                      <CalendarDays size={38} className="mx-auto mb-2.5 text-slate-300 dark:text-slate-600" />
+                      <p className="text-sm font-bold text-slate-700 dark:text-slate-200">Tidak ada catatan absensi</p>
+                      <p className="text-xs text-slate-400 mt-1 max-w-sm">
+                        {studentDetailModal.activeStatus !== 'semua'
+                          ? `Tidak ada jadwal kehadiran dengan status ${studentDetailModal.activeStatus}.`
+                          : 'Belum ada data kehadiran pada periode ini.'}
+                      </p>
+                    </div>
+                  );
+                }
+
+                const list = [...rawList].sort((a: any, b: any) => {
+                  let valA = '';
+                  let valB = '';
+                  if (detailSortField === 'tanggal') {
+                    valA = `${a.tanggal || ''} ${a.jam_mulai || ''}`;
+                    valB = `${b.tanggal || ''} ${b.jam_mulai || ''}`;
+                  } else if (detailSortField === 'waktu') {
+                    valA = a.jam_mulai || '';
+                    valB = b.jam_mulai || '';
+                  } else if (detailSortField === 'mata_pelajaran') {
+                    valA = (a.mata_pelajaran || '').toLowerCase();
+                    valB = (b.mata_pelajaran || '').toLowerCase();
+                  } else if (detailSortField === 'status') {
+                    valA = (a.status || '').toLowerCase();
+                    valB = (b.status || '').toLowerCase();
+                  } else if (detailSortField === 'keterangan') {
+                    valA = (a.keterangan || '').toLowerCase();
+                    valB = (b.keterangan || '').toLowerCase();
+                  } else if (detailSortField === 'penginput') {
+                    valA = (a.penginput || '').toLowerCase();
+                    valB = (b.penginput || '').toLowerCase();
+                  }
+                  return detailSortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+                });
+
+                return (
+                  <div className="overflow-x-auto w-full border border-slate-100 dark:border-slate-700 rounded-2xl shadow-sm bg-white dark:bg-slate-800">
+                    <table className="w-full min-w-[820px] text-left text-xs sm:text-sm">
+                      <thead className="bg-slate-50 dark:bg-slate-900/70 text-slate-500 dark:text-slate-400 font-bold uppercase text-[11px] border-b border-slate-100 dark:border-slate-700">
+                        <tr>
+                          <th className="py-3 px-4 text-center w-12 min-w-[48px]">No</th>
+                          <th
+                            onClick={() => handleDetailSort('tanggal')}
+                            className="py-3 px-4 w-[160px] min-w-[160px] cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors select-none group"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span>Hari, Tanggal</span>
+                              {detailSortField === 'tanggal' ? (
+                                detailSortOrder === 'asc' ? <ArrowUp size={13} className="text-purple-600 dark:text-purple-400" /> : <ArrowDown size={13} className="text-purple-600 dark:text-purple-400" />
+                              ) : (
+                                <ArrowUpDown size={12} className="text-slate-300 dark:text-slate-600 group-hover:text-slate-400" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => handleDetailSort('waktu')}
+                            className="py-3 px-4 w-[130px] min-w-[130px] cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors select-none group"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span>Waktu</span>
+                              {detailSortField === 'waktu' ? (
+                                detailSortOrder === 'asc' ? <ArrowUp size={13} className="text-purple-600 dark:text-purple-400" /> : <ArrowDown size={13} className="text-purple-600 dark:text-purple-400" />
+                              ) : (
+                                <ArrowUpDown size={12} className="text-slate-300 dark:text-slate-600 group-hover:text-slate-400" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => handleDetailSort('mata_pelajaran')}
+                            className="py-3 px-4 w-[240px] min-w-[240px] cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors select-none group"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span>Jadwal / Mapel / Kegiatan</span>
+                              {detailSortField === 'mata_pelajaran' ? (
+                                detailSortOrder === 'asc' ? <ArrowUp size={13} className="text-purple-600 dark:text-purple-400" /> : <ArrowDown size={13} className="text-purple-600 dark:text-purple-400" />
+                              ) : (
+                                <ArrowUpDown size={12} className="text-slate-300 dark:text-slate-600 group-hover:text-slate-400" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => handleDetailSort('status')}
+                            className="py-3 px-4 text-center w-[100px] min-w-[100px] cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors select-none group"
+                          >
+                            <div className="flex items-center justify-center gap-1.5">
+                              <span>Status</span>
+                              {detailSortField === 'status' ? (
+                                detailSortOrder === 'asc' ? <ArrowUp size={13} className="text-purple-600 dark:text-purple-400" /> : <ArrowDown size={13} className="text-purple-600 dark:text-purple-400" />
+                              ) : (
+                                <ArrowUpDown size={12} className="text-slate-300 dark:text-slate-600 group-hover:text-slate-400" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => handleDetailSort('keterangan')}
+                            className="py-3 px-4 w-[140px] min-w-[140px] cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors select-none group"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span>Keterangan</span>
+                              {detailSortField === 'keterangan' ? (
+                                detailSortOrder === 'asc' ? <ArrowUp size={13} className="text-purple-600 dark:text-purple-400" /> : <ArrowDown size={13} className="text-purple-600 dark:text-purple-400" />
+                              ) : (
+                                <ArrowUpDown size={12} className="text-slate-300 dark:text-slate-600 group-hover:text-slate-400" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => handleDetailSort('penginput')}
+                            className="py-3 px-4 w-[150px] min-w-[150px] cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors select-none group"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span>Diinput Oleh</span>
+                              {detailSortField === 'penginput' ? (
+                                detailSortOrder === 'asc' ? <ArrowUp size={13} className="text-purple-600 dark:text-purple-400" /> : <ArrowDown size={13} className="text-purple-600 dark:text-purple-400" />
+                              ) : (
+                                <ArrowUpDown size={12} className="text-slate-300 dark:text-slate-600 group-hover:text-slate-400" />
+                              )}
+                            </div>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                        {list.map((row: any, i: number) => {
+                          const statusColor =
+                            row.status === 'Hadir' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800' :
+                            row.status === 'Izin' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200 dark:border-blue-800' :
+                            row.status === 'Sakit' ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border-orange-200 dark:border-orange-800' :
+                            'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-800';
+
+                          return (
+                            <tr key={i} className="hover:bg-purple-50/30 dark:hover:bg-slate-700/30 transition-colors">
+                              <td className="py-3 px-4 text-center text-slate-400 font-medium">{i + 1}</td>
+                              <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  <Calendar size={13} className="text-purple-500 shrink-0" />
+                                  <span>{row.hari}, {row.tanggal}</span>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-mono text-xs whitespace-nowrap">
+                                <div className="flex items-center gap-1">
+                                  <Clock size={12} className="text-slate-400 shrink-0" />
+                                  <span>{row.jam_mulai ? `${row.jam_mulai}${row.jam_selesai ? ` - ${row.jam_selesai}` : ''}` : '-'}</span>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="font-bold text-slate-900 dark:text-white leading-snug">{row.mata_pelajaran}</div>
+                                {row.kelas_nama && row.kelas_nama !== '-' && (
+                                  <div className="text-[11px] text-slate-400 mt-0.5">{row.kelas_nama}</div>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-center whitespace-nowrap">
+                                <span className={`px-2.5 py-1 rounded-lg text-xs font-bold inline-block border ${statusColor}`}>
+                                  {row.status}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-slate-600 dark:text-slate-300 text-xs">
+                                {row.keterangan ? (
+                                  <span className="italic font-medium">{row.keterangan}</span>
+                                ) : (
+                                  <span className="text-slate-400">-</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-xs whitespace-nowrap">
+                                {row.penginput === 'Sistem Otomatis' ? (
+                                  <span className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 px-2 py-0.5 rounded-md font-medium text-[11px] border border-slate-200 dark:border-slate-700">
+                                    🤖 {row.penginput}
+                                  </span>
+                                ) : (
+                                  <span className="bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 px-2 py-0.5 rounded-md font-medium text-[11px] border border-purple-200 dark:border-purple-800">
+                                    👤 {row.penginput || 'Pengajar'}
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Footer Modal */}
+            <div className="p-3.5 sm:p-5 border-t border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 flex items-center justify-between">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                Total data: <strong>{studentDetailModal.data.length}</strong> sesi kehadiran
+              </div>
+              <button
+                type="button"
+                onClick={() => setStudentDetailModal(null)}
+                className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm shadow-md shadow-purple-500/20 transition-all cursor-pointer"
+              >
+                Selesai
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Preview PDF Rincian Santri */}
+      {showModalPdfPreview && modalPdfUrl && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-black/70 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out] print:hidden"
+          onClick={() => setShowModalPdfPreview(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-800 w-full max-w-4xl h-[92vh] sm:h-[85vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/50 gap-3">
+              <div className="flex items-center justify-between w-full sm:w-auto">
+                <h3 className="font-bold text-base sm:text-lg text-slate-800 dark:text-white flex items-center gap-2">
+                  <FileText size={20} className="text-purple-600" />
+                  Preview PDF Rincian
+                </h3>
+                <button
+                  onClick={() => setShowModalPdfPreview(false)}
+                  className="sm:hidden bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-200 p-2 rounded-xl transition-colors"
+                  aria-label="Tutup Preview"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <button
+                  onClick={() => handleExportStudentDetail('pdf', false)}
+                  className="w-full sm:w-auto justify-center bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-xl text-sm transition-colors flex items-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <Download size={16} /> Download
+                </button>
+                <button
+                  onClick={() => setShowModalPdfPreview(false)}
+                  className="hidden sm:flex bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 p-2 rounded-xl transition-colors cursor-pointer"
+                  aria-label="Tutup Preview"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+            <div className="hidden md:block flex-1 bg-slate-200 dark:bg-black/50 p-4 h-full">
+              <iframe
+                src={modalPdfUrl}
+                className="w-full h-full rounded-xl shadow-inner bg-white"
+                title="Preview PDF Rincian"
+                style={{ minHeight: '60vh' }}
+              />
+            </div>
+            <div className="flex md:hidden flex-1 flex-col items-center justify-center gap-5 p-8 bg-slate-50 dark:bg-slate-900/50">
+              <div className="w-20 h-20 bg-purple-100 dark:bg-purple-900/40 rounded-full flex items-center justify-center">
+                <FileText size={40} className="text-purple-500" />
+              </div>
+              <div className="text-center">
+                <p className="font-bold text-slate-700 dark:text-slate-200 mb-1">Preview PDF tidak tersedia di HP</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Browser HP tidak mendukung tampilan PDF dalam aplikasi. Gunakan tombol di bawah untuk membuka atau mengunduh file PDF.</p>
+              </div>
+              <div className="flex flex-col gap-3 w-full max-w-xs">
+                <a
+                  href={modalPdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-2 w-full py-3 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-2xl shadow-md transition-colors"
+                >
+                  <FileText size={18} /> Buka di Tab Baru
+                </a>
+                <a
+                  href={modalPdfUrl}
+                  download
+                  className="flex items-center justify-center gap-2 w-full py-3 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold rounded-2xl transition-colors"
+                >
+                  <Download size={18} /> Unduh PDF
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Foto Layar Penuh (Zoom Photo) */}
       {zoomPhoto && (
