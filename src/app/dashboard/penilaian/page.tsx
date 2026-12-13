@@ -1554,12 +1554,12 @@ export default function PenilaianRaportPage() {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <div className="overflow-x-auto overscroll-x-contain">
+                  <table className="w-full min-w-[1060px] text-left border-collapse text-xs sm:text-sm">
                     <thead>
                       <tr className="bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-gray-200 font-bold border-b border-gray-200 dark:border-gray-700 text-xs sm:text-sm">
                         {/* Profil Santri: header 1 baris ramping (Foto · No · Nama Santri · tombol urut Kelas/Kamar/Alamat) */}
-                        <th colSpan={3} className="py-3 px-3 min-w-[330px]">
+                        <th colSpan={3} className="py-2.5 px-3 min-w-[330px]">
                           <div className="flex items-center gap-x-2 whitespace-nowrap">
                             <span className="w-10 shrink-0">Foto</span>
                             <button
@@ -1634,7 +1634,7 @@ export default function PenilaianRaportPage() {
                         {/* Kolom NIS */}
                         <th
                           onClick={() => handleSort('nis')}
-                          className="py-3.5 px-3 w-24 text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+                          className="py-2.5 px-2.5 min-w-[84px] text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors whitespace-nowrap"
                           title="Klik untuk mengurutkan NIS"
                         >
                           <div className="inline-flex items-center justify-center gap-1">
@@ -1650,10 +1650,10 @@ export default function PenilaianRaportPage() {
                         {/* Kolom Kehadiran */}
                         <th
                           onClick={() => handleSort('kehadiran')}
-                          className="py-3.5 px-2.5 w-24 text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+                          className="py-2.5 px-2 min-w-[88px] text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors whitespace-nowrap"
                           title="Klik untuk mengurutkan Persentase Kehadiran"
                         >
-                          <div className="flex flex-col items-center justify-center">
+                          <div className="flex flex-col items-center justify-center leading-tight">
                             <div className="inline-flex items-center gap-1">
                               <span>Kehadiran</span>
                               {sortField === 'kehadiran' ? (
@@ -1671,10 +1671,10 @@ export default function PenilaianRaportPage() {
                         {/* Kolom Harian */}
                         <th
                           onClick={() => handleSort('harian')}
-                          className="py-3.5 px-2 w-24 text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+                          className="py-2.5 px-2 min-w-[80px] text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors whitespace-nowrap"
                           title="Klik untuk mengurutkan Nilai Harian"
                         >
-                          <div className="flex flex-col items-center justify-center">
+                          <div className="flex flex-col items-center justify-center leading-tight">
                             <div className="inline-flex items-center gap-1">
                               <span>Harian</span>
                               {sortField === 'harian' ? (
@@ -1692,10 +1692,10 @@ export default function PenilaianRaportPage() {
                         {/* Kolom Ujian Lisan */}
                         <th
                           onClick={() => handleSort('lisan')}
-                          className="py-3.5 px-2 w-24 text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+                          className="py-2.5 px-2 min-w-[78px] text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors whitespace-nowrap"
                           title="Klik untuk mengurutkan Nilai Ujian Lisan"
                         >
-                          <div className="flex flex-col items-center justify-center">
+                          <div className="flex flex-col items-center justify-center leading-tight">
                             <div className="inline-flex items-center gap-1">
                               <span>Lisan</span>
                               {sortField === 'lisan' ? (
@@ -1713,10 +1713,10 @@ export default function PenilaianRaportPage() {
                         {/* Kolom UTS */}
                         <th
                           onClick={() => handleSort('uts')}
-                          className="py-3.5 px-2 w-24 text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+                          className="py-2.5 px-2 min-w-[80px] text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors whitespace-nowrap"
                           title="Klik untuk mengurutkan Nilai UTS"
                         >
-                          <div className="flex flex-col items-center justify-center">
+                          <div className="flex flex-col items-center justify-center leading-tight">
                             <div className="inline-flex items-center gap-1">
                               <span>UTS</span>
                               {sortField === 'uts' ? (
@@ -1734,10 +1734,10 @@ export default function PenilaianRaportPage() {
                         {/* Kolom UAS */}
                         <th
                           onClick={() => handleSort('uas')}
-                          className="py-3.5 px-2 w-24 text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+                          className="py-2.5 px-2 min-w-[80px] text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors whitespace-nowrap"
                           title="Klik untuk mengurutkan Nilai UAS"
                         >
-                          <div className="flex flex-col items-center justify-center">
+                          <div className="flex flex-col items-center justify-center leading-tight">
                             <div className="inline-flex items-center gap-1">
                               <span>UAS</span>
                               {sortField === 'uas' ? (
@@ -1752,18 +1752,25 @@ export default function PenilaianRaportPage() {
                           </div>
                         </th>
 
-                        {/* Kolom Nilai Akhir */}
+                        {/* Kolom Nilai Akhir (2 baris: Nilai Akhir + (Rerata)) */}
                         <th
                           onClick={() => handleSort('akhir')}
-                          className="py-3.5 px-2 w-28 text-center cursor-pointer select-none bg-amber-100/90 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200 font-black border-l border-r border-amber-200 dark:border-amber-800/60 hover:bg-amber-200/90 transition-colors"
+                          className="py-2.5 px-3 min-w-[112px] text-center cursor-pointer select-none bg-amber-100/90 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200 font-black border-l border-r border-amber-200 dark:border-amber-800/60 hover:bg-amber-200/90 transition-colors whitespace-nowrap"
                           title="Klik untuk mengurutkan Nilai Akhir"
                         >
-                          <div className="inline-flex items-center justify-center gap-1">
-                            <span>{isLegerMode ? 'Nilai Akhir (Rerata)' : 'Nilai Akhir'}</span>
-                            {sortField === 'akhir' ? (
-                              sortOrder === 'asc' ? <ArrowUp size={12} className="text-amber-700 dark:text-amber-300" /> : <ArrowDown size={12} className="text-amber-700 dark:text-amber-300" />
-                            ) : (
-                              <ArrowUpDown size={11} className="opacity-30" />
+                          <div className="flex flex-col items-center justify-center leading-tight">
+                            <div className="inline-flex items-center justify-center gap-1">
+                              <span>Nilai Akhir</span>
+                              {sortField === 'akhir' ? (
+                                sortOrder === 'asc' ? <ArrowUp size={12} className="text-amber-700 dark:text-amber-300" /> : <ArrowDown size={12} className="text-amber-700 dark:text-amber-300" />
+                              ) : (
+                                <ArrowUpDown size={11} className="opacity-30" />
+                              )}
+                            </div>
+                            {isLegerMode && (
+                              <span className="text-[10px] font-normal text-amber-800/80 dark:text-amber-300/80">
+                                (Rerata)
+                              </span>
                             )}
                           </div>
                         </th>
@@ -1771,15 +1778,22 @@ export default function PenilaianRaportPage() {
                         {/* Kolom Predikat */}
                         <th
                           onClick={() => handleSort('predikat')}
-                          className="py-3.5 px-2 w-24 text-center cursor-pointer select-none bg-amber-100/90 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200 font-black border-r border-amber-200 dark:border-amber-800/60 hover:bg-amber-200/90 transition-colors"
+                          className="py-2.5 px-2.5 min-w-[88px] text-center cursor-pointer select-none bg-amber-100/90 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200 font-black border-r border-amber-200 dark:border-amber-800/60 hover:bg-amber-200/90 transition-colors whitespace-nowrap"
                           title="Klik untuk mengurutkan Predikat"
                         >
-                          <div className="inline-flex items-center justify-center gap-1">
-                            <span>{isLegerMode ? 'Predikat Umum' : 'Predikat'}</span>
-                            {sortField === 'predikat' ? (
-                              sortOrder === 'asc' ? <ArrowUp size={12} className="text-amber-700 dark:text-amber-300" /> : <ArrowDown size={12} className="text-amber-700 dark:text-amber-300" />
-                            ) : (
-                              <ArrowUpDown size={11} className="opacity-30" />
+                          <div className="flex flex-col items-center justify-center leading-tight">
+                            <div className="inline-flex items-center justify-center gap-1">
+                              <span>Predikat</span>
+                              {sortField === 'predikat' ? (
+                                sortOrder === 'asc' ? <ArrowUp size={12} className="text-amber-700 dark:text-amber-300" /> : <ArrowDown size={12} className="text-amber-700 dark:text-amber-300" />
+                              ) : (
+                                <ArrowUpDown size={11} className="opacity-30" />
+                              )}
+                            </div>
+                            {isLegerMode && (
+                              <span className="text-[10px] font-normal text-amber-800/80 dark:text-amber-300/80">
+                                (Umum)
+                              </span>
                             )}
                           </div>
                         </th>
@@ -1787,7 +1801,7 @@ export default function PenilaianRaportPage() {
                         {/* Kolom Catatan / Kelengkapan Nilai */}
                         <th
                           onClick={() => handleSort('catatan')}
-                          className="py-3.5 px-4 min-w-[160px] cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+                          className="py-2.5 px-3 min-w-[140px] cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors whitespace-nowrap"
                           title="Klik untuk mengurutkan Catatan/Kelengkapan"
                         >
                           <div className="inline-flex items-center gap-1">
@@ -1800,8 +1814,8 @@ export default function PenilaianRaportPage() {
                           </div>
                         </th>
 
-                        {/* Kolom Aksi (Edit & Hapus Nilai Percobaan) */}
-                        <th className="py-3.5 px-3 w-28 text-center select-none text-gray-700 dark:text-gray-300 font-bold">
+                        {/* Kolom Aksi (ramping) */}
+                        <th className="py-2.5 px-2 w-20 min-w-[74px] text-center select-none text-gray-700 dark:text-gray-300 font-bold whitespace-nowrap">
                           Aksi
                         </th>
                       </tr>
