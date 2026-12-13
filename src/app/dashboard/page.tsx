@@ -39,6 +39,12 @@ export default function DashboardPage() {
   const dateContainerRef = useRef<HTMLDivElement>(null);
   const measureFullDateRef = useRef<HTMLDivElement>(null);
   const measureCoreDateRef = useRef<HTMLDivElement>(null);
+  const measureFullLeftRef = useRef<HTMLSpanElement>(null);
+  const measureFullDividerRef = useRef<HTMLSpanElement>(null);
+  const measureFullRightRef = useRef<HTMLSpanElement>(null);
+  const measureCoreLeftRef = useRef<HTMLSpanElement>(null);
+  const measureCoreDividerRef = useRef<HTMLSpanElement>(null);
+  const measureCoreRightRef = useRef<HTMLSpanElement>(null);
 
   const [petugasPushReady, setPetugasPushReady] = useState(false);
   const [petugasPushLoading, setPetugasPushLoading] = useState(false);
@@ -148,7 +154,17 @@ export default function DashboardPage() {
     const container = dateContainerRef.current;
     const fullEl = measureFullDateRef.current;
     const coreEl = measureCoreDateRef.current;
-    if (!container || !fullEl || !coreEl) return;
+    const fullLeftEl = measureFullLeftRef.current;
+    const fullDivEl = measureFullDividerRef.current;
+    const fullRightEl = measureFullRightRef.current;
+    const coreLeftEl = measureCoreLeftRef.current;
+    const coreDivEl = measureCoreDividerRef.current;
+    const coreRightEl = measureCoreRightRef.current;
+    if (
+      !container || !fullEl || !coreEl ||
+      !fullLeftEl || !fullDivEl || !fullRightEl ||
+      !coreLeftEl || !coreDivEl || !coreRightEl
+    ) return;
 
     const containerStyle = window.getComputedStyle(container);
     const padLeft = parseFloat(containerStyle.paddingLeft || '0') || 0;
@@ -156,13 +172,36 @@ export default function DashboardPage() {
     const available = container.clientWidth - padLeft - padRight - 4;
     if (available <= 0) return;
 
-    const fullWidth = fullEl.getBoundingClientRect().width;
-    const coreWidth = coreEl.getBoundingClientRect().width;
+    // Pembatas `|` selalu tepat di tengah (grid 1fr | auto | 1fr),
+    // sehingga kedua sisi memakai lebar sisi terpanjang tanpa menggeser pembatas.
+    const getSymmetricMetrics = (
+      gridEl: HTMLElement,
+      leftEl: HTMLElement,
+      divEl: HTMLElement,
+      rightEl: HTMLElement
+    ) => {
+      const style = window.getComputedStyle(gridEl);
+      const padX = (parseFloat(style.paddingLeft || '0') || 0) + (parseFloat(style.paddingRight || '0') || 0);
+      const colGap = parseFloat(style.columnGap || style.gap || '0') || 0;
+      const borderX = (parseFloat(style.borderLeftWidth || '0') || 0) + (parseFloat(style.borderRightWidth || '0') || 0);
+      const divW = divEl.getBoundingClientRect().width;
+      const chrome = padX + colGap * 2 + divW + borderX;
+      const maxSide = Math.max(leftEl.getBoundingClientRect().width, rightEl.getBoundingClientRect().width);
+      return {
+        chrome,
+        textSpan: maxSide * 2,
+        totalWidth: chrome + maxSide * 2,
+      };
+    };
 
-    if (fullWidth > available) {
+    const fullMetrics = getSymmetricMetrics(fullEl, fullLeftEl, fullDivEl, fullRightEl);
+    const coreMetrics = getSymmetricMetrics(coreEl, coreLeftEl, coreDivEl, coreRightEl);
+
+    if (fullMetrics.totalWidth > available) {
       setAutoHideDateSuffix(true);
-      if (coreWidth > available && coreWidth > 0) {
-        setDateFontScale(Math.max(0.74, (available - 2) / coreWidth));
+      if (coreMetrics.totalWidth > available && coreMetrics.textSpan > 0) {
+        const availableTextSpan = Math.max(0, available - 2 - coreMetrics.chrome);
+        setDateFontScale(Math.max(0.68, Math.min(1, availableTextSpan / coreMetrics.textSpan)));
       } else {
         setDateFontScale(1);
       }
@@ -286,51 +325,63 @@ export default function DashboardPage() {
               </span>
             )}
           </div>
-        {/* Tanggal — 1 Baris Presisi: Kiri Masehi, Tengah Pembatas, Kanan Hijriyah (Karakter "M" & "هـ" dinamis saat layar diperbesar/sempit) */}
+        {/* Tanggal — 1 Baris Presisi: Kiri Masehi (Rata Kiri), Tengah Pembatas Tetap di Tengah (1fr | auto | 1fr), Kanan Hijriyah (Rata Kanan) */}
         <div ref={dateContainerRef} className="mt-5 flex justify-center w-full px-2 sm:px-4 relative">
-          {/* Elemen pengukur lebar penuh (dengan "M" & "هـ") */}
-          <div
-            ref={measureFullDateRef}
-            aria-hidden="true"
-            className="inline-flex items-center justify-center px-3.5 sm:px-6 py-2 sm:py-2.5 gap-1.5 sm:gap-2.5 whitespace-nowrap invisible pointer-events-none select-none absolute top-0 left-0"
-          >
-            <span
-              className="font-medium whitespace-nowrap"
-              style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: 'clamp(8.8px, 2.65vw, 11px)', letterSpacing: '0.04em' }}
+          {/* Elemen pengukur simetris: lebar penuh (dengan "M" & "هـ") dan lebar inti (tanpa "M" & "هـ") */}
+          {[
+            {
+              key: 'full',
+              containerRef: measureFullDateRef,
+              leftRef: measureFullLeftRef,
+              divRef: measureFullDividerRef,
+              rightRef: measureFullRightRef,
+              masehiText: dateStr ? `${dateStr.toUpperCase()} M` : 'MEMUAT...',
+              hijriText: hijriDateStr ? `${hijriDateStr} هـ` : '',
+            },
+            {
+              key: 'core',
+              containerRef: measureCoreDateRef,
+              leftRef: measureCoreLeftRef,
+              divRef: measureCoreDividerRef,
+              rightRef: measureCoreRightRef,
+              masehiText: dateStr ? dateStr.toUpperCase() : 'MEMUAT...',
+              hijriText: hijriDateStr || '',
+            },
+          ].map((m) => (
+            <div
+              key={m.key}
+              ref={m.containerRef}
+              aria-hidden="true"
+              className="inline-grid grid-cols-[1fr_auto_1fr] items-center px-3.5 sm:px-6 py-2 sm:py-2.5 gap-1.5 sm:gap-2.5 w-max whitespace-nowrap invisible pointer-events-none select-none absolute top-0 left-0 border border-transparent"
             >
-              {dateStr ? `${dateStr.toUpperCase()} M` : 'MEMUAT...'}
-            </span>
-            <span className="font-light" style={{ fontSize: 'clamp(11px, 2.8vw, 14px)' }}>|</span>
-            <span
-              dir="rtl"
-              className="font-bold leading-none whitespace-nowrap"
-              style={{ fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif', fontSize: 'clamp(10.5px, 3vw, 12.5px)' }}
-            >
-              {hijriDateStr ? `${hijriDateStr} هـ` : ''}
-            </span>
-          </div>
-
-          {/* Elemen pengukur lebar inti (tanpa "M" & "هـ") */}
-          <div
-            ref={measureCoreDateRef}
-            aria-hidden="true"
-            className="inline-flex items-center justify-center px-3.5 sm:px-6 py-2 sm:py-2.5 gap-1.5 sm:gap-2.5 whitespace-nowrap invisible pointer-events-none select-none absolute top-0 left-0"
-          >
-            <span
-              className="font-medium whitespace-nowrap"
-              style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: 'clamp(8.8px, 2.65vw, 11px)', letterSpacing: '0.04em' }}
-            >
-              {dateStr ? dateStr.toUpperCase() : 'MEMUAT...'}
-            </span>
-            <span className="font-light" style={{ fontSize: 'clamp(11px, 2.8vw, 14px)' }}>|</span>
-            <span
-              dir="rtl"
-              className="font-bold leading-none whitespace-nowrap"
-              style={{ fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif', fontSize: 'clamp(10.5px, 3vw, 12.5px)' }}
-            >
-              {hijriDateStr || ''}
-            </span>
-          </div>
+              <span className="flex items-center justify-start">
+                <span
+                  ref={m.leftRef}
+                  className="font-medium whitespace-nowrap"
+                  style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: 'clamp(8.8px, 2.65vw, 11px)', letterSpacing: '0.04em' }}
+                >
+                  {m.masehiText}
+                </span>
+              </span>
+              <span
+                ref={m.divRef}
+                className="flex items-center justify-center font-light"
+                style={{ fontSize: 'clamp(11px, 2.8vw, 14px)' }}
+              >
+                |
+              </span>
+              <span className="flex items-center justify-end">
+                <span
+                  ref={m.rightRef}
+                  dir="rtl"
+                  className="font-bold leading-none whitespace-nowrap"
+                  style={{ fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif', fontSize: 'clamp(10.5px, 3vw, 12.5px)' }}
+                >
+                  {m.hijriText}
+                </span>
+              </span>
+            </div>
+          ))}
 
           {/* Pill Tanggal Aktif */}
           <button
@@ -345,40 +396,46 @@ export default function DashboardPage() {
                 ? 'Karakter M & هـ disembunyikan otomatis agar pas dengan ukuran layar'
                 : 'Ketuk untuk menyembunyikan atau menampilkan karakter M & هـ'
             }
-            className={`inline-flex items-center justify-center bg-[#0f172a]/90 backdrop-blur-md px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-full shadow-lg border border-gray-800/90 gap-1.5 sm:gap-2.5 max-w-full overflow-hidden transition-all ${!autoHideDateSuffix ? 'cursor-pointer hover:border-emerald-700/60' : 'cursor-default'}`}
+            className={`block bg-[#0f172a]/90 backdrop-blur-md rounded-full shadow-lg border border-gray-800/90 w-fit max-w-full overflow-hidden transition-all ${!autoHideDateSuffix ? 'cursor-pointer hover:border-emerald-700/60' : 'cursor-default'}`}
           >
-            {/* Kiri: Tanggal Masehi */}
-            <span
-              className="text-slate-300/90 font-medium whitespace-nowrap shrink-0"
-              style={{
-                fontFamily: '"Cormorant Garamond", serif',
-                fontSize: `calc(clamp(8.8px, 2.65vw, 11px) * ${dateFontScale})`,
-                letterSpacing: '0.04em'
-              }}
-            >
-              {dateStr ? dateStr.toUpperCase() : 'MEMUAT...'}
-              {!shouldHideDateSuffix && dateStr && <span> M</span>}
-            </span>
+            <span className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center px-3.5 sm:px-6 py-2 sm:py-2.5 gap-1.5 sm:gap-2.5 w-full">
+              {/* Kiri: Tanggal Masehi (Rata Kiri) */}
+              <span className="flex items-center justify-start min-w-0">
+                <span
+                  className="text-slate-300/90 font-medium whitespace-nowrap"
+                  style={{
+                    fontFamily: '"Cormorant Garamond", serif',
+                    fontSize: `calc(clamp(8.8px, 2.65vw, 11px) * ${dateFontScale})`,
+                    letterSpacing: '0.04em'
+                  }}
+                >
+                  {dateStr ? dateStr.toUpperCase() : 'MEMUAT...'}
+                  {!shouldHideDateSuffix && dateStr && <span> M</span>}
+                </span>
+              </span>
 
-            {/* Tengah: Pembatas Presisi */}
-            <span
-              className="text-emerald-500/50 font-light select-none shrink-0"
-              style={{ fontSize: `calc(clamp(11px, 2.8vw, 14px) * ${dateFontScale})` }}
-            >
-              |
-            </span>
+              {/* Tengah: Pembatas Presisi */}
+              <span
+                className="flex items-center justify-center text-emerald-500/50 font-light select-none shrink-0"
+                style={{ fontSize: `calc(clamp(11px, 2.8vw, 14px) * ${dateFontScale})` }}
+              >
+                |
+              </span>
 
-            {/* Kanan: Tanggal Hijriyah */}
-            <span
-              dir="rtl"
-              className="text-emerald-400 font-bold leading-none whitespace-nowrap shrink-0"
-              style={{
-                fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif',
-                fontSize: `calc(clamp(10.5px, 3vw, 12.5px) * ${dateFontScale})`
-              }}
-            >
-              {hijriDateStr || ''}
-              {!shouldHideDateSuffix && hijriDateStr && <span> هـ</span>}
+              {/* Kanan: Tanggal Hijriyah (Rata Kanan) */}
+              <span className="flex items-center justify-end min-w-0">
+                <span
+                  dir="rtl"
+                  className="text-emerald-400 font-bold leading-none whitespace-nowrap"
+                  style={{
+                    fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif',
+                    fontSize: `calc(clamp(10.5px, 3vw, 12.5px) * ${dateFontScale})`
+                  }}
+                >
+                  {hijriDateStr || ''}
+                  {!shouldHideDateSuffix && hijriDateStr && <span> هـ</span>}
+                </span>
+              </span>
             </span>
           </button>
         </div>
