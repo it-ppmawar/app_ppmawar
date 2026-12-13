@@ -956,9 +956,9 @@ export default function PenilaianRaportPage() {
                 </span>
                 <span className="min-w-0 break-words leading-snug">{m.nama}</span>
               </div>
-              {(isSemuaKelasMode && m.nama_kelas) || m.nama_kamar || m.nama_asrama ? (
+              {(m.nama_kelas || m.nama_kamar || m.nama_asrama) && (
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                  {isSemuaKelasMode && m.nama_kelas && (
+                  {m.nama_kelas && (
                     <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60">
                       🏷️ {m.nama_kelas}
                     </span>
@@ -969,7 +969,7 @@ export default function PenilaianRaportPage() {
                     </span>
                   )}
                 </div>
-              ) : null}
+              )}
             </div>
           </div>
 
@@ -1558,14 +1558,14 @@ export default function PenilaianRaportPage() {
                   <table className="w-full text-left border-collapse text-xs sm:text-sm">
                     <thead>
                       <tr className="bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-gray-200 font-bold border-b border-gray-200 dark:border-gray-700 text-xs sm:text-sm">
-                        {/* Profil Santri: header mengikuti susunan foto, nomor, dan nama */}
-                        <th colSpan={3} className="py-3.5 px-3 min-w-[320px]">
-                          <div className="grid grid-cols-[2.5rem_auto_minmax(0,1fr)] items-center gap-x-2">
-                            <span>Foto</span>
+                        {/* Profil Santri: header 1 baris ramping (Foto · No · Nama Santri · tombol urut Kelas/Kamar/Alamat) */}
+                        <th colSpan={3} className="py-3 px-3 min-w-[330px]">
+                          <div className="flex items-center gap-x-2 whitespace-nowrap">
+                            <span className="w-10 shrink-0">Foto</span>
                             <button
                               type="button"
                               onClick={() => handleSort('no')}
-                              className="inline-flex items-center gap-1 cursor-pointer select-none hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
+                              className="inline-flex items-center gap-1 cursor-pointer select-none hover:text-amber-600 dark:hover:text-amber-400 transition-colors shrink-0"
                               title="Klik untuk mengurutkan Nomor Urut Asli"
                             >
                               <span>No</span>
@@ -1575,57 +1575,59 @@ export default function PenilaianRaportPage() {
                                 <ArrowUpDown size={11} className="opacity-30" />
                               )}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSort('nama')}
-                              className="inline-flex items-center gap-1 font-bold hover:text-amber-600 dark:hover:text-amber-400 transition"
-                              title="Klik untuk mengurutkan Nama Santri (A-Z)"
-                            >
-                              <span>Nama Santri</span>
-                              {sortField === 'nama' ? (
-                                sortOrder === 'asc' ? <ArrowUp size={13} className="text-amber-600 dark:text-amber-400" /> : <ArrowDown size={13} className="text-amber-600 dark:text-amber-400" />
-                              ) : (
-                                <ArrowUpDown size={12} className="opacity-35" />
-                              )}
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-1 text-[10px] font-normal mt-1">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('nama_kelas')}
-                              title="Urutkan berdasarkan Rombel/Kelas"
-                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition ${
-                                sortField === 'nama_kelas'
-                                  ? 'bg-amber-600 text-white border-amber-600'
-                                  : 'bg-white dark:bg-gray-800 text-gray-500 hover:text-amber-600 border-gray-200 dark:border-gray-700'
-                              }`}
-                            >
-                              Kelas {sortField === 'nama_kelas' && (sortOrder === 'asc' ? '↑' : '↓')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSort('kamar')}
-                              title="Urutkan berdasarkan Kamar/Asrama"
-                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition ${
-                                sortField === 'kamar'
-                                  ? 'bg-amber-600 text-white border-amber-600'
-                                  : 'bg-white dark:bg-gray-800 text-gray-500 hover:text-amber-600 border-gray-200 dark:border-gray-700'
-                              }`}
-                            >
-                              Kamar {sortField === 'kamar' && (sortOrder === 'asc' ? '↑' : '↓')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSort('alamat')}
-                              title="Urutkan berdasarkan Alamat"
-                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition ${
-                                sortField === 'alamat'
-                                  ? 'bg-amber-600 text-white border-amber-600'
-                                  : 'bg-white dark:bg-gray-800 text-gray-500 hover:text-amber-600 border-gray-200 dark:border-gray-700'
-                              }`}
-                            >
-                              Alamat {sortField === 'alamat' && (sortOrder === 'asc' ? '↑' : '↓')}
-                            </button>
+                            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => handleSort('nama')}
+                                className="inline-flex items-center gap-1 font-bold hover:text-amber-600 dark:hover:text-amber-400 transition shrink-0"
+                                title="Klik untuk mengurutkan Nama Santri (A-Z)"
+                              >
+                                <span>Nama Santri</span>
+                                {sortField === 'nama' ? (
+                                  sortOrder === 'asc' ? <ArrowUp size={13} className="text-amber-600 dark:text-amber-400" /> : <ArrowDown size={13} className="text-amber-600 dark:text-amber-400" />
+                                ) : (
+                                  <ArrowUpDown size={12} className="opacity-35" />
+                                )}
+                              </button>
+                              <div className="flex items-center gap-1 text-[10px] font-normal shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSort('nama_kelas')}
+                                  title="Urutkan berdasarkan Rombel/Kelas"
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition ${
+                                    sortField === 'nama_kelas'
+                                      ? 'bg-amber-600 text-white border-amber-600'
+                                      : 'bg-white dark:bg-gray-800 text-gray-500 hover:text-amber-600 border-gray-200 dark:border-gray-700'
+                                  }`}
+                                >
+                                  Kelas {sortField === 'nama_kelas' && (sortOrder === 'asc' ? '↑' : '↓')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSort('kamar')}
+                                  title="Urutkan berdasarkan Kamar/Asrama"
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition ${
+                                    sortField === 'kamar'
+                                      ? 'bg-amber-600 text-white border-amber-600'
+                                      : 'bg-white dark:bg-gray-800 text-gray-500 hover:text-amber-600 border-gray-200 dark:border-gray-700'
+                                  }`}
+                                >
+                                  Kamar {sortField === 'kamar' && (sortOrder === 'asc' ? '↑' : '↓')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSort('alamat')}
+                                  title="Urutkan berdasarkan Alamat"
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition ${
+                                    sortField === 'alamat'
+                                      ? 'bg-amber-600 text-white border-amber-600'
+                                      : 'bg-white dark:bg-gray-800 text-gray-500 hover:text-amber-600 border-gray-200 dark:border-gray-700'
+                                  }`}
+                                >
+                                  Alamat {sortField === 'alamat' && (sortOrder === 'asc' ? '↑' : '↓')}
+                                </button>
+                              </div>
+                            </div>
                           </div>
                         </th>
 
