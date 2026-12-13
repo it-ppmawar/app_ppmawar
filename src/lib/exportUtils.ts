@@ -183,11 +183,10 @@ function drawPdfFooter(doc: jsPDF): void {
 
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
-    doc.setFontSize(7.5);
+    doc.setFontSize(8);
     doc.setFont('courier', 'normal');
     doc.setTextColor(0, 0, 0);
-    doc.text('Sistem Aplikasi Layanan Akademik', 14, footerY - 3.3);
-    doc.text("Pondok Pesantren Matholi'ul Anwar", 14, footerY);
+    doc.text("Sistem Aplikasi Layanan Akademik | Pondok Pesantren Matholi'ul Anwar", 14, footerY);
     doc.text(`Halaman ${i} dari ${totalPages}`, pageWidth - 14, footerY, { align: 'right' });
   }
 }
