@@ -109,6 +109,89 @@ export function svgToDataUrl(svgId: string): Promise<string | null> {
   });
 }
 
+/** Menggambar bar legenda warna garis grafik tren kehadiran (Hadir, Izin, Sakit, Alpha, Target 85%) di PDF. */
+function drawTrendChartLegend(doc: jsPDF, startY: number, pageWidth: number): number {
+  const items: Array<{
+    label: string;
+    stroke: [number, number, number];
+    fill: [number, number, number];
+    text: [number, number, number];
+    kind: 'dot' | 'dash';
+  }> = [
+    { label: 'Hadir', stroke: [16, 185, 129], fill: [236, 253, 245], text: [6, 95, 70], kind: 'dot' },
+    { label: 'Izin', stroke: [59, 130, 246], fill: [239, 246, 255], text: [30, 64, 175], kind: 'dot' },
+    { label: 'Sakit', stroke: [249, 115, 22], fill: [255, 247, 237], text: [154, 52, 18], kind: 'dot' },
+    { label: 'Alpha', stroke: [239, 68, 68], fill: [254, 242, 242], text: [153, 27, 27], kind: 'dot' },
+    { label: 'Target 85%', stroke: [245, 158, 11], fill: [255, 251, 235], text: [146, 64, 14], kind: 'dash' },
+  ];
+
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(7.2);
+
+  const pillH = 5.2;
+  const gap = 2.4;
+  const widths = items.map((item) => {
+    const markerW = item.kind === 'dash' ? 4.4 : 3.2;
+    return 2.6 + markerW + 1.4 + doc.getTextWidth(item.label) + 2.4;
+  });
+  const totalW = widths.reduce((sum, w) => sum + w, 0) + gap * (items.length - 1);
+  let curX = Math.max(14, (pageWidth - totalW) / 2);
+  const centerY = startY + pillH / 2;
+
+  items.forEach((item, idx) => {
+    const w = widths[idx];
+    doc.setFillColor(...item.fill);
+    doc.setDrawColor(...item.stroke);
+    doc.setLineWidth(0.25);
+    doc.setLineDashPattern([], 0);
+    doc.roundedRect(curX, startY, w, pillH, 1.4, 1.4, 'FD');
+
+    if (item.kind === 'dot') {
+      doc.setFillColor(...item.stroke);
+      doc.circle(curX + 3.4, centerY, 0.95, 'F');
+      doc.setTextColor(...item.text);
+      doc.text(item.label, curX + 5.8, startY + 3.55);
+    } else {
+      doc.setDrawColor(...item.stroke);
+      doc.setLineWidth(0.55);
+      doc.setLineDashPattern([1.2, 0.8], 0);
+      doc.line(curX + 2.4, centerY, curX + 6.4, centerY);
+      doc.setLineDashPattern([], 0);
+      doc.setTextColor(...item.text);
+      doc.text(item.label, curX + 7.6, startY + 3.55);
+    }
+
+    curX += w + gap;
+  });
+
+  // Reset style agar elemen berikutnya tidak terpengaruh warna badge
+  doc.setDrawColor(0, 0, 0);
+  doc.setFillColor(255, 255, 255);
+  doc.setTextColor(0, 0, 0);
+  doc.setLineWidth(0.1);
+  doc.setLineDashPattern([], 0);
+
+  return startY + pillH + 2;
+}
+
+/** Menulis footer standar resmi PPMA pada seluruh halaman dokumen PDF. */
+function drawPdfFooter(doc: jsPDF): void {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const totalPages = (doc as any).internal.getNumberOfPages();
+  const footerY = pageHeight - 8;
+
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFontSize(7.5);
+    doc.setFont('courier', 'normal');
+    doc.setTextColor(0, 0, 0);
+    doc.text('Sistem Aplikasi Layanan Akademik', 14, footerY - 3.3);
+    doc.text("Pondok Pesantren Matholi'ul Anwar", 14, footerY);
+    doc.text(`Halaman ${i} dari ${totalPages}`, pageWidth - 14, footerY, { align: 'right' });
+  }
+}
+
 export const exportToPDF = (options: ExportOptions & { previewOnly?: boolean }): string | void => {
   const { title, subtitle, period, columns, rows, filename, orientation, previewOnly, chartImg, stats } = options;
 
@@ -180,14 +263,15 @@ export const exportToPDF = (options: ExportOptions & { previewOnly?: boolean }):
 
   // Sisipkan Gambar Grafik Tren jika disediakan
   if (chartImg) {
-    if (startY > pageHeight - 97) {
+    if (startY > pageHeight - 102) {
       doc.addPage();
       startY = 18;
     }
     doc.setFontSize(9);
     doc.setFont('courier', 'bold');
     doc.text(`${stats ? 'II' : 'I'}. GRAFIK TREN KEHADIRAN HARIAN (%):`, 14, startY);
-    startY += 3;
+    startY += 2.5;
+    startY = drawTrendChartLegend(doc, startY, pageWidth);
 
     try {
       doc.addImage(chartImg, 'PNG', 14, startY, pageWidth - 28, 58);
@@ -225,15 +309,7 @@ export const exportToPDF = (options: ExportOptions & { previewOnly?: boolean }):
   });
 
   // Footer Penomoran Halaman Dokumen
-  const totalPages = (doc as any).internal.getNumberOfPages();
-  const footerY = pageHeight - 10;
-  for (let i = 1; i <= totalPages; i++) {
-    doc.setPage(i);
-    doc.setFontSize(7.5);
-    doc.setFont('courier', 'normal');
-    doc.text(`Halaman ${i} dari ${totalPages}`, pageWidth - 14, footerY, { align: 'right' });
-    doc.text("Sistem Informasi Akademik & Presensi PP Matholi'ul Anwar", 14, footerY);
-  }
+  drawPdfFooter(doc);
 
   if (previewOnly) {
     const blobURL = doc.output('bloburl');
@@ -390,7 +466,7 @@ export const exportStatsPDF = (options: StatsExportOptions): string | void => {
 
   // II. GRAFIK & RIWAYAT TREN KEHADIRAN HARIAN
   if (trendRows && trendRows.length > 0) {
-    if (startY > 200) {
+    if (startY > 195) {
       doc.addPage();
       startY = 20;
     }
@@ -398,9 +474,10 @@ export const exportStatsPDF = (options: StatsExportOptions): string | void => {
     doc.setFontSize(9.5);
     doc.setFont('courier', 'bold');
     doc.text(`II. GRAFIK & RIWAYAT TREN KEHADIRAN HARIAN (${trendRows.length} Sesi)`, 14, startY);
-    startY += 3;
+    startY += 2.5;
 
     if (trendChartImg) {
+      startY = drawTrendChartLegend(doc, startY, doc.internal.pageSize.getWidth());
       try {
         doc.addImage(trendChartImg, 'PNG', 14, startY, 182, 62);
         startY += 65;
@@ -552,14 +629,7 @@ export const exportStatsPDF = (options: StatsExportOptions): string | void => {
   }
 
   // Footer Page Numbers
-  const totalPages = (doc as any).internal.getNumberOfPages();
-  for (let i = 1; i <= totalPages; i++) {
-    doc.setPage(i);
-    doc.setFontSize(7.5);
-    doc.setFont('courier', 'normal');
-    doc.text(`Halaman ${i} dari ${totalPages}`, 196, 287, { align: 'right' });
-    doc.text("Sistem Informasi Akademik & Presensi PP Matholi'ul Anwar", 14, 287);
-  }
+  drawPdfFooter(doc);
 
   if (previewOnly) {
     const blobURL = doc.output('bloburl');
