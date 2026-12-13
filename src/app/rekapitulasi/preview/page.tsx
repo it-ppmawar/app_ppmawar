@@ -44,6 +44,57 @@ const MONTH_NAMES = [
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
 ];
 
+function AvatarWithFallback({
+  src,
+  nama,
+  className,
+  initialsClassName,
+  onZoom,
+  title,
+}: {
+  src: string;
+  nama: string;
+  className: string;
+  initialsClassName?: string;
+  onZoom?: (foto: { url: string; nama?: string }) => void;
+  title?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const showImg = Boolean(src) && !failed;
+
+  return (
+    <div
+      onClick={e => {
+        if (showImg && onZoom) {
+          e.stopPropagation();
+          onZoom({ url: src, nama });
+        }
+      }}
+      style={!showImg ? { backgroundColor: getAvatarColor(nama) } : undefined}
+      className={`${className} ${showImg && onZoom ? 'cursor-pointer hover:opacity-90' : ''}`}
+      title={showImg && title ? title : nama}
+    >
+      {showImg ? (
+        <img
+          src={src}
+          alt={nama}
+          className="w-full h-full object-cover"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className={initialsClassName || 'text-white font-extrabold select-none'}>
+          {getInitials(nama)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /**
  * Mengonversi elemen SVG menjadi URL data PNG resolusi tinggi (2x)
  * dengan latar belakang putih agar tajam dan rapi saat disematkan ke PDF.
@@ -136,8 +187,11 @@ function RekapPreviewContent() {
   } | null>(null);
   const [detailSortField, setDetailSortField] = useState<'tanggal' | 'waktu' | 'mata_pelajaran' | 'status' | 'keterangan' | 'penginput'>('tanggal');
   const [detailSortOrder, setDetailSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [modalPdfUrl, setModalPdfUrl] = useState('');
-  const [showModalPdfPreview, setShowModalPdfPreview] = useState(false);
+  const [pdfPreviewModal, setPdfPreviewModal] = useState<{
+    url: string;
+    title: string;
+    onDownload: () => void;
+  } | null>(null);
 
   const toggleSectionCollapse = (key: string) => {
     setCollapsedSections(prev => ({ ...prev, [key]: !prev[key] }));
@@ -164,8 +218,8 @@ function RekapPreviewContent() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (showModalPdfPreview) {
-        setShowModalPdfPreview(false);
+      if (pdfPreviewModal) {
+        setPdfPreviewModal(null);
       } else if (zoomPhoto) {
         setZoomPhoto(null);
       } else if (studentDetailModal) {
@@ -174,7 +228,7 @@ function RekapPreviewContent() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showModalPdfPreview, zoomPhoto, studentDetailModal]);
+  }, [pdfPreviewModal, zoomPhoto, studentDetailModal]);
 
   // Dark/Light Theme State
   const [isDark, setIsDark] = useState(false);
@@ -485,13 +539,78 @@ function RekapPreviewContent() {
     });
   }, [data]);
 
-  // Handler Unduh PDF
-  const handleDownloadPdf = async () => {
+  const buildMainExportPayload = () => {
+    const isGuruMapel = meta?.is_guru_mapel || meta?.tipe === 'guru_mapel';
+    const isGuru =
+      isGuruMapel ||
+      meta?.tipe === 'guru' ||
+      meta?.tipe === 'dewan_guru' ||
+      murid?.jenis_kelamin === 'Guru' ||
+      murid?.jenis_kelamin === 'Dewan Guru';
+
+    let title = 'RINCIAN REKAPITULASI PRESENSI SANTRI';
+    let subtitle = '';
+    let columns: string[] = [];
+    let rows: any[] = [];
+
+    if (isGuruMapel) {
+      title = 'REKAPITULASI PRESENSI SANTRI PER MATA PELAJARAN';
+      subtitle = `Guru Pengampu: ${murid.nama || '-'}\nNIP: ${murid.nis || '-'}\nTugas: ${murid.kelas_madin || '-'}\nTotal Santri Terbina: ${murid.kelas_quran || '-'}\nPeriode: ${periodeLabel}`;
+      columns = ['No', 'Kelas & Mapel', 'NIS', 'Nama Santri', 'H', 'I', 'S', 'A', 'Total', 'Kehadiran (%)'];
+      rows = filteredData.map((r, idx) => [
+        idx + 1,
+        `${r.kelas_nama || '-'} (${r.mata_pelajaran || '-'})`,
+        r.nis || '-',
+        r.nama || '-',
+        r.hadir ?? 0,
+        r.izin ?? 0,
+        r.sakit ?? 0,
+        r.alpha ?? 0,
+        r.total ?? 0,
+        `${r.persentase ?? 0}%`,
+      ]);
+    } else if (isGuru) {
+      title = 'RINCIAN REKAPITULASI PRESENSI PENGAJAR & DEWAN GURU';
+      subtitle = `Nama: ${murid.nama || '-'}\nNIP: ${murid.nis || '-'}\nUnit / Alamat: ${murid.kelas_madin || '-'}\nKategori: ${tipeLabel}${meta?.sub_filter ? ` (${meta.sub_filter})` : ''}`;
+      columns = ['No', 'Hari, Tanggal', 'Waktu', 'Jadwal / Mapel / Kegiatan', 'Status', 'Keterangan', 'Diinput Oleh'];
+      rows = filteredData.map((r, idx) => [
+        idx + 1,
+        `${r.hari || ''}, ${r.tanggal || ''}`,
+        r.jam_mulai ? `${r.jam_mulai}${r.jam_selesai ? ` - ${r.jam_selesai}` : ''}` : '-',
+        r.mata_pelajaran || '-',
+        r.status || '-',
+        r.keterangan || '-',
+        r.penginput || '-',
+      ]);
+    } else {
+      title = 'RINCIAN REKAPITULASI PRESENSI SANTRI';
+      subtitle = `Nama: ${murid.nama || '-'}\nNIS: ${murid.nis || '-'}\nKelas / Kamar: ${murid.kelas_madin || murid.kelas_quran || murid.nama_kamar || '-'}\nKategori: ${tipeLabel}${meta?.sub_filter ? ` (${meta.sub_filter})` : ''}`;
+      columns = ['No', 'Hari, Tanggal', 'Waktu', 'Jadwal / Mapel / Kegiatan', 'Status', 'Keterangan', 'Diinput Oleh'];
+      rows = filteredData.map((r, idx) => [
+        idx + 1,
+        `${r.hari || ''}, ${r.tanggal || ''}`,
+        r.jam_mulai ? `${r.jam_mulai}${r.jam_selesai ? ` - ${r.jam_selesai}` : ''}` : '-',
+        r.mata_pelajaran || '-',
+        r.status || '-',
+        r.keterangan || '-',
+        r.penginput || '-',
+      ]);
+    }
+
+    const period = periodeLabel;
+    const safeNama = (murid.nama || (isGuru ? 'Guru' : 'Santri')).replace(/[^a-zA-Z0-9]/g, '_');
+    const safePeriod = periodeLabel.replace(/[^a-zA-Z0-9]/g, '_');
+    const filename = `Rekap_Presensi_${safeNama}_${safePeriod}`;
+
+    return { title, subtitle, period, columns, rows, filename };
+  };
+
+  // Handler Unduh / Preview PDF
+  const handleDownloadPdf = async (previewOnly = false) => {
     if (!murid || data.length === 0) return;
 
     setIsDownloadingPdf(true);
     try {
-      // Tangkap gambar SVG grafik jika ada untuk disematkan dalam PDF
       let chartImg: string | undefined;
       if (trendData.length > 0) {
         try {
@@ -502,71 +621,10 @@ function RekapPreviewContent() {
         }
       }
 
-      const isGuruMapel = meta?.is_guru_mapel || meta?.tipe === 'guru_mapel';
-      const isGuru = isGuruMapel || meta?.tipe === 'guru' || meta?.tipe === 'dewan_guru' || murid.jenis_kelamin === 'Guru' || murid.jenis_kelamin === 'Dewan Guru';
-
-      let title = 'RINCIAN REKAPITULASI PRESENSI SANTRI';
-      let subtitle = '';
-      let columns: string[] = [];
-      let rows: any[] = [];
-
-      if (isGuruMapel) {
-        title = 'REKAPITULASI PRESENSI SANTRI PER MATA PELAJARAN';
-        subtitle = `Guru Pengampu: ${murid.nama || '-'}\nNIP: ${murid.nis || '-'}\nTugas: ${murid.kelas_madin || '-'}\nTotal Santri Terbina: ${murid.kelas_quran || '-'}\nPeriode: ${periodeLabel}`;
-        columns = ['No', 'Kelas & Mapel', 'NIS', 'Nama Santri', 'H', 'I', 'S', 'A', 'Total', 'Kehadiran (%)'];
-        rows = filteredData.map((r, idx) => [
-          idx + 1,
-          `${r.kelas_nama || '-'} (${r.mata_pelajaran || '-'})`,
-          r.nis || '-',
-          r.nama || '-',
-          r.hadir ?? 0,
-          r.izin ?? 0,
-          r.sakit ?? 0,
-          r.alpha ?? 0,
-          r.total ?? 0,
-          `${r.persentase ?? 0}%`,
-        ]);
-      } else if (isGuru) {
-        title = 'RINCIAN REKAPITULASI PRESENSI PENGAJAR & DEWAN GURU';
-        subtitle = `Nama: ${murid.nama || '-'}\nNIP: ${murid.nis || '-'}\nUnit / Alamat: ${murid.kelas_madin || '-'}\nKategori: ${tipeLabel}${meta?.sub_filter ? ` (${meta.sub_filter})` : ''}`;
-        columns = ['No', 'Hari, Tanggal', 'Waktu', 'Jadwal / Mapel / Kegiatan', 'Status', 'Keterangan', 'Diinput Oleh'];
-        rows = filteredData.map((r, idx) => [
-          idx + 1,
-          `${r.hari || ''}, ${r.tanggal || ''}`,
-          r.jam_mulai ? `${r.jam_mulai}${r.jam_selesai ? ` - ${r.jam_selesai}` : ''}` : '-',
-          r.mata_pelajaran || '-',
-          r.status || '-',
-          r.keterangan || '-',
-          r.penginput || '-',
-        ]);
-      } else {
-        title = 'RINCIAN REKAPITULASI PRESENSI SANTRI';
-        subtitle = `Nama: ${murid.nama || '-'}\nNIS: ${murid.nis || '-'}\nKelas / Kamar: ${murid.kelas_madin || murid.kelas_quran || murid.nama_kamar || '-'}\nKategori: ${tipeLabel}${meta?.sub_filter ? ` (${meta.sub_filter})` : ''}`;
-        columns = ['No', 'Hari, Tanggal', 'Waktu', 'Jadwal / Mapel / Kegiatan', 'Status', 'Keterangan', 'Diinput Oleh'];
-        rows = filteredData.map((r, idx) => [
-          idx + 1,
-          `${r.hari || ''}, ${r.tanggal || ''}`,
-          r.jam_mulai ? `${r.jam_mulai}${r.jam_selesai ? ` - ${r.jam_selesai}` : ''}` : '-',
-          r.mata_pelajaran || '-',
-          r.status || '-',
-          r.keterangan || '-',
-          r.penginput || '-',
-        ]);
-      }
-
-      const period = periodeLabel;
-      const safeNama = (murid.nama || (isGuru ? 'Guru' : 'Santri')).replace(/[^a-zA-Z0-9]/g, '_');
-      const safePeriod = periodeLabel.replace(/[^a-zA-Z0-9]/g, '_');
-      const filename = `Rekap_Presensi_${safeNama}_${safePeriod}`;
-
-      exportToPDF({
-        title,
-        subtitle,
-        period,
-        columns,
-        rows,
-        filename,
-        previewOnly: false,
+      const payloadExport = buildMainExportPayload();
+      const result = exportToPDF({
+        ...payloadExport,
+        previewOnly,
         chartImg,
         stats: {
           hadir: stats.hadir,
@@ -577,9 +635,26 @@ function RekapPreviewContent() {
           persentase: stats.persentase,
         }
       });
+
+      if (previewOnly && result) {
+        setPdfPreviewModal({
+          url: result,
+          title: 'Preview PDF Rekapitulasi',
+          onDownload: () => handleDownloadPdf(false),
+        });
+      }
     } finally {
       setIsDownloadingPdf(false);
     }
+  };
+
+  // Handler Unduh Excel
+  const handleDownloadExcel = () => {
+    if (!murid || data.length === 0) {
+      alert('Tidak ada data untuk diexport ke Excel.');
+      return;
+    }
+    exportToExcel(buildMainExportPayload());
   };
 
   const openStudentDetail = async (row: any, initialStatus: string = 'semua') => {
@@ -692,8 +767,11 @@ function RekapPreviewContent() {
     } else {
       const result = exportToPDF({ title, subtitle, period: periodeLabel, columns, rows, filename, previewOnly });
       if (previewOnly && result) {
-        setModalPdfUrl(result);
-        setShowModalPdfPreview(true);
+        setPdfPreviewModal({
+          url: result,
+          title: 'Preview PDF Rincian',
+          onDownload: () => handleExportStudentDetail('pdf', false),
+        });
       }
     }
   };
@@ -902,31 +980,75 @@ function RekapPreviewContent() {
             {/* Action Buttons for Desktop */}
             <div className="hidden sm:flex items-center gap-2 shrink-0 pt-1 print:hidden">
               <button
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl transition-all cursor-pointer border border-slate-200/80 dark:border-slate-700"
-                title="Cetak Dokumen"
+                type="button"
+                onClick={() => handleDownloadPdf(true)}
+                disabled={isDownloadingPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-purple-50 dark:bg-slate-800 dark:hover:bg-purple-900/30 text-purple-700 dark:text-purple-300 text-xs font-bold rounded-xl border border-purple-200 dark:border-purple-700 transition-all shadow-xs cursor-pointer disabled:opacity-60"
+                title="Preview PDF Rekapitulasi"
               >
-                <Printer size={15} /> Cetak
+                {isDownloadingPdf ? <RefreshCw size={14} className="animate-spin" /> : <FileText size={14} />}
+                <span>Preview</span>
               </button>
               <button
-                onClick={handleDownloadPdf}
+                type="button"
+                onClick={() => handleDownloadPdf(false)}
                 disabled={isDownloadingPdf}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow transition-all cursor-pointer"
+                title="Unduh Dokumen PDF"
               >
-                {isDownloadingPdf ? <RefreshCw size={15} className="animate-spin" /> : <Download size={15} />}
-                <span>{isDownloadingPdf ? 'Menyiapkan...' : 'Unduh PDF'}</span>
+                <Download size={14} />
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow transition-all cursor-pointer"
+                title="Unduh Dokumen Excel"
+              >
+                <Download size={14} />
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 p-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl transition-all cursor-pointer border border-slate-200/80 dark:border-slate-700"
+                title="Cetak Dokumen"
+                aria-label="Cetak Dokumen"
+              >
+                <Printer size={15} />
               </button>
             </div>
 
-            {/* Quick Action Button for Mobile */}
-            <div className="sm:hidden w-full pt-3 print:hidden">
+            {/* Quick Action Buttons for Mobile (Preview | PDF | Excel sejajar 3 kolom) */}
+            <div className="sm:hidden w-full grid grid-cols-3 gap-2 pt-3 print:hidden">
               <button
-                onClick={handleDownloadPdf}
+                type="button"
+                onClick={() => handleDownloadPdf(true)}
                 disabled={isDownloadingPdf}
-                className="w-full flex items-center justify-center gap-2 py-3 bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white rounded-2xl text-xs font-bold shadow-md shadow-purple-600/20 active:scale-[0.98] transition-all cursor-pointer"
+                className="bg-white hover:bg-purple-50 dark:bg-slate-800 dark:hover:bg-purple-900/30 disabled:opacity-60 text-purple-700 dark:text-purple-300 font-bold py-2.5 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 border border-purple-200 dark:border-purple-700 cursor-pointer shadow-xs active:scale-[0.98]"
+                title="Preview Dokumen PDF"
               >
-                {isDownloadingPdf ? <RefreshCw size={16} className="animate-spin" /> : <Download size={16} />}
-                <span>{isDownloadingPdf ? 'Menyiapkan Dokumen PDF...' : 'Unduh Dokumen PDF'}</span>
+                {isDownloadingPdf ? <RefreshCw size={14} className="animate-spin" /> : <FileText size={14} />}
+                <span>Preview</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadPdf(false)}
+                disabled={isDownloadingPdf}
+                className="bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-bold py-2.5 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm shadow-purple-600/20 active:scale-[0.98]"
+                title="Unduh Dokumen PDF"
+              >
+                <Download size={14} />
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm shadow-emerald-600/20 active:scale-[0.98]"
+                title="Unduh Dokumen Excel"
+              >
+                <Download size={14} />
+                <span>Excel</span>
               </button>
             </div>
           </div>
@@ -1093,7 +1215,7 @@ function RekapPreviewContent() {
                 <button
                   type="button"
                   disabled={isDownloadingPdf}
-                  onClick={handleDownloadPdf}
+                  onClick={() => handleDownloadPdf(false)}
                   className="flex items-center gap-1 text-[11px] font-bold text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-60 px-2.5 py-1.5 rounded-xl transition-all shadow-xs cursor-pointer"
                   title="Unduh Dokumen PDF beserta Grafik"
                 >
@@ -1756,22 +1878,14 @@ function RekapPreviewContent() {
                                   <td className="py-3 px-3 text-center text-slate-400 font-mono text-[11px]">{idx + 1}</td>
                                   <td className="py-3 px-4">
                                     <div className="flex items-center gap-2.5">
-                                      <div
-                                        onClick={e => {
-                                          e.stopPropagation();
-                                          if (sFoto) setZoomPhoto({ url: sFoto, nama: row.nama });
-                                        }}
-                                        style={{ backgroundColor: getAvatarColor(row.nama) }}
-                                        className={`w-8 h-8 rounded-lg flex items-center justify-center text-white text-[10px] font-extrabold shrink-0 overflow-hidden select-none ${
-                                          sFoto ? 'cursor-pointer hover:opacity-90' : ''
-                                        }`}
-                                      >
-                                        {sFoto ? (
-                                          <img src={sFoto} alt={row.nama} className="w-full h-full object-cover" onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
-                                        ) : (
-                                          getInitials(row.nama)
-                                        )}
-                                      </div>
+                                      <AvatarWithFallback
+                                        src={sFoto}
+                                        nama={row.nama}
+                                        className="w-8 h-8 rounded-lg flex items-center justify-center text-white text-[10px] font-extrabold shrink-0 overflow-hidden select-none"
+                                        initialsClassName="text-white text-[10px] font-extrabold select-none"
+                                        onZoom={setZoomPhoto}
+                                        title="Klik untuk memperbesar foto"
+                                      />
                                       <div className="min-w-0">
                                         <button
                                           type="button"
@@ -1973,16 +2087,38 @@ function RekapPreviewContent() {
           )}
 
           {/* Footer Dokumen */}
-          <div className="p-5 bg-slate-50/60 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 gap-3 text-center sm:text-left">
+          <div className="p-5 bg-slate-50/60 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 gap-3 text-center sm:text-left print:hidden">
             <span>Dokumen ini diterbitkan sah oleh Sistem Presensi Terpadu Pondok Pesantren Matholi&apos;ul Anwar.</span>
-            <button
-              onClick={handleDownloadPdf}
-              disabled={isDownloadingPdf}
-              className="inline-flex items-center gap-1.5 text-purple-600 dark:text-purple-400 font-bold hover:underline cursor-pointer disabled:opacity-60"
-            >
-              {isDownloadingPdf ? <RefreshCw size={13} className="animate-spin" /> : <Download size={13} />}
-              <span>{isDownloadingPdf ? 'Menyiapkan...' : 'Unduh PDF Lengkap'}</span>
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleDownloadPdf(true)}
+                disabled={isDownloadingPdf}
+                className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 font-bold hover:text-purple-600 dark:hover:text-purple-400 cursor-pointer disabled:opacity-60"
+              >
+                <FileText size={13} />
+                <span>Preview</span>
+              </button>
+              <span className="text-slate-300 dark:text-slate-700">•</span>
+              <button
+                type="button"
+                onClick={() => handleDownloadPdf(false)}
+                disabled={isDownloadingPdf}
+                className="inline-flex items-center gap-1 text-purple-600 dark:text-purple-400 font-bold hover:underline cursor-pointer disabled:opacity-60"
+              >
+                {isDownloadingPdf ? <RefreshCw size={13} className="animate-spin" /> : <Download size={13} />}
+                <span>{isDownloadingPdf ? 'Menyiapkan...' : 'PDF'}</span>
+              </button>
+              <span className="text-slate-300 dark:text-slate-700">•</span>
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold hover:underline cursor-pointer"
+              >
+                <Download size={13} />
+                <span>Excel</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -2001,22 +2137,14 @@ function RekapPreviewContent() {
             {/* Header Modal */}
             <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-700 bg-gradient-to-r from-purple-50 via-white to-purple-50/30 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900/50">
               <div className="flex items-start gap-3">
-                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl overflow-hidden shadow-md shrink-0 border border-purple-200 dark:border-purple-800/50 mt-0.5">
-                  {getFotoUrl(studentDetailModal.item.foto, studentDetailModal.item.nis) ? (
-                    <img
-                      src={getFotoUrl(studentDetailModal.item.foto, studentDetailModal.item.nis)}
-                      alt={studentDetailModal.item.nama}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div
-                      className="w-full h-full flex items-center justify-center text-white font-extrabold text-sm"
-                      style={{ backgroundColor: getAvatarColor(studentDetailModal.item.nama) }}
-                    >
-                      {getInitials(studentDetailModal.item.nama)}
-                    </div>
-                  )}
-                </div>
+                <AvatarWithFallback
+                  src={getFotoUrl(studentDetailModal.item.foto, studentDetailModal.item.nis)}
+                  nama={studentDetailModal.item.nama}
+                  className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl overflow-hidden shadow-md shrink-0 border border-purple-200 dark:border-purple-800/50 mt-0.5 flex items-center justify-center"
+                  initialsClassName="text-white font-extrabold text-sm select-none"
+                  onZoom={setZoomPhoto}
+                  title="Klik untuk memperbesar foto"
+                />
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start gap-2 flex-wrap">
@@ -2335,11 +2463,11 @@ function RekapPreviewContent() {
         </div>
       )}
 
-      {/* Modal Preview PDF Rincian Santri */}
-      {showModalPdfPreview && modalPdfUrl && (
+      {/* Modal Preview PDF (untuk Rincian maupun Halaman Utama) */}
+      {pdfPreviewModal && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-black/70 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out] print:hidden"
-          onClick={() => setShowModalPdfPreview(false)}
+          onClick={() => setPdfPreviewModal(null)}
         >
           <div
             className="bg-white dark:bg-slate-800 w-full max-w-4xl h-[92vh] sm:h-[85vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden"
@@ -2349,10 +2477,10 @@ function RekapPreviewContent() {
               <div className="flex items-center justify-between w-full sm:w-auto">
                 <h3 className="font-bold text-base sm:text-lg text-slate-800 dark:text-white flex items-center gap-2">
                   <FileText size={20} className="text-purple-600" />
-                  Preview PDF Rincian
+                  {pdfPreviewModal.title}
                 </h3>
                 <button
-                  onClick={() => setShowModalPdfPreview(false)}
+                  onClick={() => setPdfPreviewModal(null)}
                   className="sm:hidden bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-200 p-2 rounded-xl transition-colors"
                   aria-label="Tutup Preview"
                 >
@@ -2361,13 +2489,13 @@ function RekapPreviewContent() {
               </div>
               <div className="flex items-center gap-2 w-full sm:w-auto">
                 <button
-                  onClick={() => handleExportStudentDetail('pdf', false)}
+                  onClick={pdfPreviewModal.onDownload}
                   className="w-full sm:w-auto justify-center bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-xl text-sm transition-colors flex items-center gap-2 shadow-sm cursor-pointer"
                 >
                   <Download size={16} /> Download
                 </button>
                 <button
-                  onClick={() => setShowModalPdfPreview(false)}
+                  onClick={() => setPdfPreviewModal(null)}
                   className="hidden sm:flex bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 p-2 rounded-xl transition-colors cursor-pointer"
                   aria-label="Tutup Preview"
                 >
@@ -2377,9 +2505,9 @@ function RekapPreviewContent() {
             </div>
             <div className="hidden md:block flex-1 bg-slate-200 dark:bg-black/50 p-4 h-full">
               <iframe
-                src={modalPdfUrl}
+                src={pdfPreviewModal.url}
                 className="w-full h-full rounded-xl shadow-inner bg-white"
-                title="Preview PDF Rincian"
+                title={pdfPreviewModal.title}
                 style={{ minHeight: '60vh' }}
               />
             </div>
@@ -2393,7 +2521,7 @@ function RekapPreviewContent() {
               </div>
               <div className="flex flex-col gap-3 w-full max-w-xs">
                 <a
-                  href={modalPdfUrl}
+                  href={pdfPreviewModal.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-center gap-2 w-full py-3 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-2xl shadow-md transition-colors"
@@ -2401,7 +2529,7 @@ function RekapPreviewContent() {
                   <FileText size={18} /> Buka di Tab Baru
                 </a>
                 <a
-                  href={modalPdfUrl}
+                  href={pdfPreviewModal.url}
                   download
                   className="flex items-center justify-center gap-2 w-full py-3 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold rounded-2xl transition-colors"
                 >
@@ -2416,7 +2544,7 @@ function RekapPreviewContent() {
       {/* Modal Foto Layar Penuh (Zoom Photo) */}
       {zoomPhoto && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-[fadeIn_0.2s_ease-out] print:hidden cursor-pointer"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-[fadeIn_0.2s_ease-out] print:hidden cursor-pointer"
           onClick={() => setZoomPhoto(null)}
         >
           <div className="relative max-w-sm w-full" onClick={e => e.stopPropagation()}>

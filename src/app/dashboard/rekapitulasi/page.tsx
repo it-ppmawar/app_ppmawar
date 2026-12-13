@@ -79,12 +79,12 @@ function FormattedDateInput({
 
   return (
     <div>
-      <label className="block text-xs font-bold text-gray-500 mb-1">{label}</label>
+      <label className="block text-xs font-bold text-gray-500 mb-1 truncate">{label}</label>
       <div
         onClick={handleOpenPicker}
-        className="relative flex items-center bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-purple-400 dark:hover:border-purple-500 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 justify-between cursor-pointer transition-all shadow-sm group select-none"
+        className="relative flex items-center bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-purple-400 dark:hover:border-purple-500 px-2.5 sm:px-3 py-2.5 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 justify-between cursor-pointer transition-all shadow-sm group select-none"
       >
-        <span className="font-mono text-xs sm:text-sm">{formatDisplay(value)}</span>
+        <span className="font-mono text-xs sm:text-sm truncate">{formatDisplay(value)}</span>
         <Calendar size={15} className="text-purple-500 group-hover:scale-110 shrink-0 ml-1.5 transition-transform" />
         <input
           ref={inputRef}
@@ -1295,8 +1295,8 @@ export default function RekapitulasiPage() {
           </div>
         </div>
 
-        {/* ── Baris 2: Filter waktu + Tombol Tampilkan — 4 kolom seimbang & presisi ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+        {/* ── Baris 2: Filter waktu + Tombol Tampilkan — 4 kolom seimbang di desktop, Dari/Sampai & Bulan/Tahun berdampingan di HP ── */}
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-end">
 
           {/* Kolom 1: Toggle Mode Waktu */}
           <div>
@@ -1334,50 +1334,48 @@ export default function RekapitulasiPage() {
             </button>
           </div>
 
-          {/* Kolom 2 & 3: Input Waktu (Konsisten 2 kolom di kedua mode) */}
-          {modeRentang ? (
-            <>
-              <div>
+          {/* Kolom 2 & 3: Input Waktu — selalu berdampingan 2 kolom di HP maupun Desktop */}
+          <div className="lg:col-span-2 grid grid-cols-2 gap-2.5 sm:gap-3">
+            {modeRentang ? (
+              <>
                 <FormattedDateInput
                   label="Dari (Tgl/Bln/Thn)"
                   value={filter.tanggal_dari}
                   max={filter.tanggal_sampai}
                   onChange={val => setFilter({ ...filter, tanggal_dari: val })}
                 />
-              </div>
-              <div>
                 <FormattedDateInput
                   label="Sampai (Tgl/Bln/Thn)"
                   value={filter.tanggal_sampai}
                   min={filter.tanggal_dari}
                   onChange={val => setFilter({ ...filter, tanggal_sampai: val })}
                 />
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <label className="block text-xs font-bold text-gray-500 mb-1">Bulan</label>
-                <select
-                  value={filter.bulan}
-                  onChange={e => setFilter({ ...filter, bulan: e.target.value })}
-                  className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 focus:ring-2 focus:ring-purple-500 transition-all cursor-pointer"
-                >
-                  {months.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-gray-500 mb-1">Tahun</label>
-                <select
-                  value={filter.tahun}
-                  onChange={e => setFilter({ ...filter, tahun: e.target.value })}
-                  className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 focus:ring-2 focus:ring-purple-500 transition-all cursor-pointer"
-                >
-                  {[currentYear, currentYear - 1, currentYear - 2].map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-              </div>
-            </>
-          )}
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-xs font-bold text-gray-500 mb-1">Bulan</label>
+                  <select
+                    value={filter.bulan}
+                    onChange={e => setFilter({ ...filter, bulan: e.target.value })}
+                    className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-2.5 sm:px-3 py-2.5 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 focus:ring-2 focus:ring-purple-500 transition-all cursor-pointer"
+                  >
+                    {months.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-500 mb-1">Tahun</label>
+                  <select
+                    value={filter.tahun}
+                    onChange={e => setFilter({ ...filter, tahun: e.target.value })}
+                    className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-2.5 sm:px-3 py-2.5 rounded-xl text-sm font-bold text-gray-700 dark:text-gray-200 focus:ring-2 focus:ring-purple-500 transition-all cursor-pointer"
+                  >
+                    {[currentYear, currentYear - 1, currentYear - 2].map(y => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                </div>
+              </>
+            )}
+          </div>
 
           {/* Kolom 4: Tombol Tampilkan */}
           <div>
