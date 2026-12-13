@@ -35,6 +35,80 @@ export function sanitizeTextForPDF(text: string): string {
     .trim();
 }
 
+/**
+ * Mengonversi elemen SVG menjadi URL data PNG resolusi tinggi (2x)
+ * dengan latar belakang putih serta atribut font/warna eksplisit agar teks sumbu tidak terpotong di PDF.
+ */
+export function svgToDataUrl(svgId: string): Promise<string | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  const el = document.getElementById(svgId) as SVGSVGElement | null;
+  if (!el) return Promise.resolve(null);
+
+  const cloned = el.cloneNode(true) as SVGSVGElement;
+
+  cloned.querySelectorAll('line').forEach((line) => {
+    const stroke = line.getAttribute('stroke');
+    if (!stroke || stroke === 'currentColor') {
+      line.setAttribute('stroke', '#e2e8f0');
+    }
+  });
+
+  cloned.querySelectorAll('text').forEach((text) => {
+    const fill = text.getAttribute('fill');
+    if (!fill || fill === 'currentColor') {
+      text.setAttribute('fill', '#64748b');
+    }
+    if (!text.getAttribute('font-family')) {
+      text.setAttribute('font-family', 'Arial, Helvetica, sans-serif');
+    }
+    if (!text.getAttribute('font-size')) {
+      text.setAttribute('font-size', '11');
+    }
+    if (!text.getAttribute('font-weight')) {
+      text.setAttribute('font-weight', '600');
+    }
+  });
+
+  const vb = el.viewBox?.baseVal;
+  const width = vb?.width || 800;
+  const height = vb?.height || 210;
+
+  const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bgRect.setAttribute('width', String(width));
+  bgRect.setAttribute('height', String(height));
+  bgRect.setAttribute('fill', '#ffffff');
+  cloned.insertBefore(bgRect, cloned.firstChild);
+
+  cloned.setAttribute('width', String(width));
+  cloned.setAttribute('height', String(height));
+
+  const serialized = new XMLSerializer().serializeToString(cloned);
+  const blob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width * 2;
+      canvas.height = height * 2;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      }
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
 export const exportToPDF = (options: ExportOptions & { previewOnly?: boolean }): string | void => {
   const { title, subtitle, period, columns, rows, filename, orientation, previewOnly, chartImg, stats } = options;
 

@@ -1387,8 +1387,14 @@ function QuickAbsenContent() {
               <h1 className="text-sm font-bold text-slate-900 dark:text-white leading-tight whitespace-nowrap">
                 Pintasan Salam Mawar
               </h1>
-              <span className="px-2 py-0.5 text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800/60 rounded-full uppercase tracking-wider shrink-0">
-                {tipe}
+              <span className="px-2 py-0.5 text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800/60 rounded-full shrink-0">
+                {String(tipe || '').toLowerCase() === 'madin'
+                  ? 'Madin'
+                  : String(tipe || '').toLowerCase() === 'quran'
+                    ? "Qur'an"
+                    : ['kegiatan', 'asrama'].includes(String(tipe || '').toLowerCase())
+                      ? 'Asrama'
+                      : tipe}
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 text-center font-medium">

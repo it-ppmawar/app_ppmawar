@@ -1258,7 +1258,7 @@ function PenilaianInputContent() {
                 {activeTab === 'raport' ? 'Raport Santri' : 'Input & Leger Nilai'}
               </h1>
               <span className="px-1.5 py-0.5 text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800/60 rounded-md shrink-0">
-                (Guru Madin)
+                Madin
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 text-center font-medium max-w-full break-words leading-snug">

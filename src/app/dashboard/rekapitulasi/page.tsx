@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { FileText, Clock, CalendarDays, Download, Filter, User, BookOpen, AlertCircle, ArrowRight, Search, Eye, X, Calendar, ToggleLeft, ToggleRight, ArrowUpDown, ArrowUp, ArrowDown, MapPin, List, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, ChevronDown, Check, CheckCircle, AlertTriangle, Info, Loader2, BarChart3, TrendingUp, Award, Users, CheckCircle2, XCircle, LayoutGrid, Table } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { exportToPDF, exportToExcel, exportStatsPDF } from '@/lib/exportUtils';
+import { exportToPDF, exportToExcel, exportStatsPDF, svgToDataUrl } from '@/lib/exportUtils';
 
 // ====== Avatar & Foto Helpers ======
 const AVATAR_COLORS = [
@@ -706,34 +706,6 @@ export default function RekapitulasiPage() {
       return `${fmt(filter.tanggal_dari)} s/d ${fmt(filter.tanggal_sampai)}`;
     }
     return `${months[parseInt(filter.bulan) - 1]} ${filter.tahun}`;
-  };
-
-  // Helper: Capture SVG element as PNG data URL for PDF embedding
-  const svgToDataUrl = (svgId: string): Promise<string | null> => {
-    const el = document.getElementById(svgId) as SVGSVGElement | null;
-    if (!el) return Promise.resolve(null);
-    const serialized = new XMLSerializer().serializeToString(el);
-    const blob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    return new Promise(resolve => {
-      const img = new Image();
-      img.onload = () => {
-        const vb = el.viewBox?.baseVal;
-        const canvas = document.createElement('canvas');
-        canvas.width = (vb?.width || 600) * 2;
-        canvas.height = (vb?.height || 210) * 2;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        }
-        URL.revokeObjectURL(url);
-        resolve(canvas.toDataURL('image/png'));
-      };
-      img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
-      img.src = url;
-    });
   };
 
   const handleExport = async (format: 'pdf' | 'excel' = 'pdf', previewOnly = false) => {
@@ -1748,9 +1720,9 @@ export default function RekapitulasiPage() {
                         (() => {
                           const svgW = 800;
                           const svgH = 210;
-                          const padL = 40;
-                          const padR = 20;
-                          const padT = 20;
+                          const padL = 52;
+                          const padR = 28;
+                          const padT = 22;
                           const padB = 40;
                           const plotW = svgW - padL - padR;
                           const plotH = svgH - padT - padB;
@@ -1848,10 +1820,13 @@ export default function RekapitulasiPage() {
                                         className="text-gray-100 dark:text-gray-700/60"
                                       />
                                       <text
-                                        x={padL - 6}
-                                        y={y + 3}
+                                        x={padL - 8}
+                                        y={y + 3.5}
                                         textAnchor="end"
-                                        className="text-[9px] font-bold fill-gray-400 dark:fill-gray-500"
+                                        fontSize="11"
+                                        fontWeight="700"
+                                        fontFamily="Arial, Helvetica, sans-serif"
+                                        className="fill-gray-400 dark:fill-gray-500"
                                       >
                                         {pct}%
                                       </text>
@@ -2019,7 +1994,10 @@ export default function RekapitulasiPage() {
                                           x={p.x}
                                           y={padT + plotH + 18}
                                           textAnchor="middle"
-                                          className={`text-[9px] font-semibold transition-colors ${
+                                          fontSize="10.5"
+                                          fontWeight="600"
+                                          fontFamily="Arial, Helvetica, sans-serif"
+                                          className={`transition-colors ${
                                             isHovered
                                               ? 'fill-emerald-600 dark:fill-emerald-400 font-bold'
                                               : 'fill-gray-400 dark:fill-gray-500'

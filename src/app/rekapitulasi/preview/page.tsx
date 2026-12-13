@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Download, Printer, Calendar, Clock, User, CheckCircle2, XCircle, AlertCircle, HelpCircle, FileText, ArrowLeft, RefreshCw, Sparkles, MapPin, BookOpen, ShieldCheck, Sun, Moon, X, TrendingUp, CalendarDays, ArrowUp, ArrowDown, ArrowUpDown, ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
-import { exportToPDF, exportToExcel } from '@/lib/exportUtils';
+import { exportToPDF, exportToExcel, svgToDataUrl } from '@/lib/exportUtils';
 
 const AVATAR_COLORS = [
   '#2563eb', '#16a34a', '#9333ea', '#dc2626', '#ea580c',
@@ -94,71 +94,6 @@ function AvatarWithFallback({
     </div>
   );
 }
-
-/**
- * Mengonversi elemen SVG menjadi URL data PNG resolusi tinggi (2x)
- * dengan latar belakang putih agar tajam dan rapi saat disematkan ke PDF.
- */
-const svgToDataUrl = (svgId: string): Promise<string | null> => {
-  if (typeof window === 'undefined') return Promise.resolve(null);
-  const el = document.getElementById(svgId) as SVGSVGElement | null;
-  if (!el) return Promise.resolve(null);
-
-  const cloned = el.cloneNode(true) as SVGSVGElement;
-
-  cloned.querySelectorAll('line').forEach(line => {
-    const stroke = line.getAttribute('stroke');
-    if (!stroke || stroke === 'currentColor') {
-      line.setAttribute('stroke', '#e2e8f0');
-    }
-  });
-
-  cloned.querySelectorAll('text').forEach(text => {
-    const fill = text.getAttribute('fill');
-    if (!fill || fill === 'currentColor') {
-      text.setAttribute('fill', '#64748b');
-    }
-  });
-
-  const vb = el.viewBox?.baseVal;
-  const width = vb?.width || 800;
-  const height = vb?.height || 210;
-
-  const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-  bgRect.setAttribute('width', String(width));
-  bgRect.setAttribute('height', String(height));
-  bgRect.setAttribute('fill', '#ffffff');
-  cloned.insertBefore(bgRect, cloned.firstChild);
-
-  cloned.setAttribute('width', String(width));
-  cloned.setAttribute('height', String(height));
-
-  const serialized = new XMLSerializer().serializeToString(cloned);
-  const blob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-
-  return new Promise(resolve => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = width * 2;
-      canvas.height = height * 2;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      }
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/png'));
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
-    img.src = url;
-  });
-};
 
 function RekapPreviewContent() {
   const searchParams = useSearchParams();
@@ -457,22 +392,23 @@ function RekapPreviewContent() {
     return meta.tipe;
   }, [meta]);
 
-  // Label Badge Topbar (Ringkas agar topbar tidak tinggi/tebal)
+  // Label Badge Topbar (Ringkas agar topbar tetap rapi 1 baris)
   const tipeShortBadge = useMemo(() => {
     if (!meta?.tipe) return '';
     const t = meta.tipe.toLowerCase();
+    const k = String(meta.kategori || '').toLowerCase();
     if (t === 'guru_mapel') {
-      if (meta.kategori === 'madin') return '(Guru Madin)';
-      if (meta.kategori === 'quran') return "(Guru Qur'an)";
-      if (meta.kategori === 'kegiatan') return '(Guru Asrama)';
-      return '(Guru Mapel)';
+      if (k === 'madin') return 'Madin';
+      if (k === 'quran') return "Qur'an";
+      if (k === 'kegiatan' || k === 'asrama') return 'Asrama';
+      return 'Mapel';
     }
-    if (t === 'madin') return '(Madin)';
-    if (t === 'quran') return "(Qur'an)";
-    if (t === 'kegiatan') return '(Kegiatan)';
-    if (t === 'guru') return '(Guru)';
-    if (t === 'dewan_guru') return '(Dewan Guru)';
-    return `(${meta.tipe})`;
+    if (t === 'madin') return 'Madin';
+    if (t === 'quran') return "Qur'an";
+    if (t === 'kegiatan' || t === 'asrama' || t === 'pembina_asrama') return 'Asrama';
+    if (t === 'guru') return 'Guru';
+    if (t === 'dewan_guru') return 'Dewan Guru';
+    return meta.tipe;
   }, [meta]);
 
   // Daftar Mapel & Kelas Terkait untuk Guru Mapel
@@ -555,7 +491,7 @@ function RekapPreviewContent() {
 
     if (isGuruMapel) {
       title = 'REKAPITULASI PRESENSI SANTRI PER MATA PELAJARAN';
-      subtitle = `Guru Pengampu: ${murid.nama || '-'}\nNIP: ${murid.nis || '-'}\nTugas: ${murid.kelas_madin || '-'}\nTotal Santri Terbina: ${murid.kelas_quran || '-'}\nPeriode: ${periodeLabel}`;
+      subtitle = `Guru Pengampu: ${murid.nama || '-'}\nNIP: ${murid.nis || '-'}\nTugas: ${murid.kelas_madin || '-'}\nTotal Santri Terbina: ${murid.kelas_quran || '-'}`;
       columns = ['No', 'Kelas & Mapel', 'NIS', 'Nama Santri', 'H', 'I', 'S', 'A', 'Total', 'Kehadiran (%)'];
       rows = filteredData.map((r, idx) => [
         idx + 1,
@@ -1351,9 +1287,9 @@ function RekapPreviewContent() {
             (() => {
               const svgW = 800;
               const svgH = 210;
-              const padL = 40;
-              const padR = 20;
-              const padT = 20;
+              const padL = 52;
+              const padR = 28;
+              const padT = 22;
               const padB = 40;
               const plotW = svgW - padL - padR;
               const plotH = svgH - padT - padB;
@@ -1452,10 +1388,13 @@ function RekapPreviewContent() {
                             className="text-slate-100 dark:text-slate-800"
                           />
                           <text
-                            x={padL - 6}
-                            y={y + 3}
+                            x={padL - 8}
+                            y={y + 3.5}
                             textAnchor="end"
-                            className="text-[9px] font-bold fill-slate-400 dark:fill-slate-500"
+                            fontSize="11"
+                            fontWeight="700"
+                            fontFamily="Arial, Helvetica, sans-serif"
+                            className="fill-slate-400 dark:fill-slate-500"
                           >
                             {pct}%
                           </text>
@@ -1623,7 +1562,10 @@ function RekapPreviewContent() {
                               x={p.x}
                               y={padT + plotH + 18}
                               textAnchor="middle"
-                              className={`text-[9px] font-semibold transition-colors ${
+                              fontSize="10.5"
+                              fontWeight="600"
+                              fontFamily="Arial, Helvetica, sans-serif"
+                              className={`transition-colors ${
                                 isHovered
                                   ? 'fill-emerald-600 dark:fill-emerald-400 font-bold'
                                   : 'fill-slate-400 dark:fill-slate-500'

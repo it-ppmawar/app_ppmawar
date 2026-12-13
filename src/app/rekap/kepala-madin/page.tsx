@@ -8,7 +8,7 @@ import {
   Check, AlertTriangle, ShieldCheck, UserCheck, ChevronRight,
   Sun, Moon, X, TrendingUp, CalendarDays, FileText, XCircle
 } from 'lucide-react';
-import { exportToPDF } from '@/lib/exportUtils';
+import { exportToPDF, svgToDataUrl } from '@/lib/exportUtils';
 
 const AVATAR_COLORS = [
   '#2563eb', '#16a34a', '#9333ea', '#dc2626', '#ea580c',
@@ -41,71 +41,6 @@ const getFotoUrl = (fotoName: string | null) => {
   const cleanFotoName = fotoName.startsWith('/') ? fotoName.substring(1) : fotoName;
   if (cleanFotoName.includes('sekretariat/berkas')) return `https://mawar.smartpesantren.id/${cleanFotoName}`;
   return `${baseUrl}${cleanFotoName}`;
-};
-
-/**
- * Mengonversi elemen SVG menjadi URL data PNG resolusi tinggi (2x)
- * dengan latar belakang putih agar tajam dan rapi saat disematkan ke PDF.
- */
-const svgToDataUrl = (svgId: string): Promise<string | null> => {
-  if (typeof window === 'undefined') return Promise.resolve(null);
-  const el = document.getElementById(svgId) as SVGSVGElement | null;
-  if (!el) return Promise.resolve(null);
-
-  const cloned = el.cloneNode(true) as SVGSVGElement;
-
-  cloned.querySelectorAll('line').forEach(line => {
-    const stroke = line.getAttribute('stroke');
-    if (!stroke || stroke === 'currentColor') {
-      line.setAttribute('stroke', '#e2e8f0');
-    }
-  });
-
-  cloned.querySelectorAll('text').forEach(text => {
-    const fill = text.getAttribute('fill');
-    if (!fill || fill === 'currentColor') {
-      text.setAttribute('fill', '#64748b');
-    }
-  });
-
-  const vb = el.viewBox?.baseVal;
-  const width = vb?.width || 800;
-  const height = vb?.height || 210;
-
-  const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-  bgRect.setAttribute('width', String(width));
-  bgRect.setAttribute('height', String(height));
-  bgRect.setAttribute('fill', '#ffffff');
-  cloned.insertBefore(bgRect, cloned.firstChild);
-
-  cloned.setAttribute('width', String(width));
-  cloned.setAttribute('height', String(height));
-
-  const serialized = new XMLSerializer().serializeToString(cloned);
-  const blob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-
-  return new Promise(resolve => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = width * 2;
-      canvas.height = height * 2;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      }
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/png'));
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
-    img.src = url;
-  });
 };
 
 function RekapKepalaMadinContent() {
@@ -343,11 +278,11 @@ function RekapKepalaMadinContent() {
   }
 
   const { periode, summary, meta } = data;
-  const wilayahLabel = periode.wilayah === 'putra' 
-    ? 'Madin Putra' 
-    : periode.wilayah === 'putri' 
-      ? 'Madin Putri' 
-      : 'Madrasah Diniyah';
+  const wilayahLabel = periode.wilayah === 'putra'
+    ? 'Madin Putra'
+    : periode.wilayah === 'putri'
+      ? 'Madin Putri'
+      : 'Madin';
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors duration-200 pb-16 font-sans">
@@ -772,9 +707,9 @@ function RekapKepalaMadinContent() {
             (() => {
               const svgW = 800;
               const svgH = 210;
-              const padL = 40;
-              const padR = 20;
-              const padT = 20;
+              const padL = 52;
+              const padR = 28;
+              const padT = 22;
               const padB = 40;
               const plotW = svgW - padL - padR;
               const plotH = svgH - padT - padB;
@@ -873,10 +808,13 @@ function RekapKepalaMadinContent() {
                             className="text-slate-100 dark:text-slate-800"
                           />
                           <text
-                            x={padL - 6}
-                            y={y + 3}
+                            x={padL - 8}
+                            y={y + 3.5}
                             textAnchor="end"
-                            className="text-[9px] font-bold fill-slate-400 dark:fill-slate-500"
+                            fontSize="11"
+                            fontWeight="700"
+                            fontFamily="Arial, Helvetica, sans-serif"
+                            className="fill-slate-400 dark:fill-slate-500"
                           >
                             {pct}%
                           </text>
@@ -1044,7 +982,10 @@ function RekapKepalaMadinContent() {
                               x={p.x}
                               y={padT + plotH + 18}
                               textAnchor="middle"
-                              className={`text-[9px] font-semibold transition-colors ${
+                              fontSize="10.5"
+                              fontWeight="600"
+                              fontFamily="Arial, Helvetica, sans-serif"
+                              className={`transition-colors ${
                                 isHovered
                                   ? 'fill-emerald-600 dark:fill-emerald-400 font-bold'
                                   : 'fill-slate-400 dark:fill-slate-500'
