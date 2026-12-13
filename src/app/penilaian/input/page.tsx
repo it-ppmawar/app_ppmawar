@@ -2,10 +2,12 @@
 
 import { useState, useEffect, useRef, useMemo, Suspense, Fragment } from 'react';
 import { useSearchParams } from 'next/navigation';
-import * as XLSX from 'xlsx';
 import QuizBModal from '@/app/dashboard/penilaian/QuizBModal';
 import RaportTabSection, { RaportCatatanForm } from '@/components/penilaian/RaportTabSection';
+import PenilaianActionButtons from '@/components/penilaian/PenilaianActionButtons';
+import PdfPreviewModal from '@/components/penilaian/PdfPreviewModal';
 import { KelasCollapseToggleButton, KelasGroupHeaderContent } from '@/components/penilaian/KelasCollapseControls';
+import { exportPenilaianList } from '@/lib/penilaian/exportPenilaian';
 import {
   calcNilaiAkhir,
   calcPredikat,
@@ -19,7 +21,7 @@ import { getTahunAjaranOptions } from '@/lib/penilaian/semesterPeriode';
 import {
   Award, BookOpen, GraduationCap, ClipboardCheck, Search, Filter,
   Save, CheckCircle, AlertCircle, RefreshCw, User, Calendar,
-  Sparkles, Download, Edit3, ArrowUpDown, ArrowUp, ArrowDown,
+  Sparkles, Edit3, ArrowUpDown, ArrowUp, ArrowDown,
   ChevronRight, ChevronDown, X, Trash2, Check, Clock, Phone, ShieldCheck, Sun, Moon
 } from 'lucide-react';
 import Link from 'next/link';
@@ -131,8 +133,9 @@ function PenilaianInputContent() {
     setCollapsedKelasSections(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
-  // QuizB CBT Modal
+  // QuizB CBT Modal & Preview PDF Daftar Nilai
   const [showQuizBModal, setShowQuizBModal] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState<{ url: string; title: string } | null>(null);
 
   // Modal Detail & Edit Nilai Satuan (semua mapel santri)
   const [editingMurid, setEditingMurid] = useState<any>(null);
@@ -694,36 +697,27 @@ function PenilaianInputContent() {
     }
   };
 
-  // 8. Ekspor Leger / Nilai ke Excel
-  const handleExportExcel = () => {
-    if (muridList.length === 0) return;
+  // 8. Ekspor Leger / Nilai ke PDF (Preview / Unduh) & Excel
+  const handleExportNilai = (format: 'pdf' | 'excel', previewOnly = false) => {
     const kelasObj = kelasList.find(k => String(k.kelas_id) === String(selectedKelas));
-    const kelasNama = kelasObj?.nama_kelas || 'Kelas_Madin';
-    const rows = filteredAndSortedMurid.map((m, idx) => {
-      const s = scores[m.murid_id] || { harian: '', lisan: '', uts: '', uas: '', akhir: '', predikat: '', catatan: '' };
-      return {
-        No: idx + 1,
-        'Nama Santri': m.nama,
-        NIS: m.nis || '-',
-        Kelas: m.nama_kelas || kelasNama,
-        Kamar: m.nama_kamar || '-',
-        'Kehadiran (%)': m.kehadiran_persen ?? 100,
-        'Harian (30%/25%)': s.harian || 0,
-        'Ujian Lisan (25%)': !isEmptyScoreVal(s.lisan) ? s.lisan : '-',
-        'UTS (30%/25%)': s.uts || 0,
-        'UAS (40%/25%)': s.uas || 0,
-        'Nilai Akhir': s.akhir || 0,
-        Predikat: s.predikat || '-',
-        Catatan: s.catatan || '',
-      };
+    const kelasNama = kelasObj?.nama_kelas || (isSemuaKelasMode ? 'Semua Kelas' : 'Kelas Madin');
+    const preview = exportPenilaianList({
+      format,
+      previewOnly,
+      muridList: filteredAndSortedMurid,
+      scores,
+      kelasNama,
+      selectedMapel,
+      selectedKitab,
+      semester,
+      tahunAjaran,
+      isSemuaKelasMode,
+      isLegerMode,
+      guruNama: guruInfo?.nama || undefined,
     });
-
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Nilai Santri');
-    const safeMapel = (selectedMapel || 'Leger').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const safeKelas = kelasNama.replace(/[^a-zA-Z0-9_-]/g, '_');
-    XLSX.writeFile(wb, `Nilai_${safeKelas}_${safeMapel}_Sem${semester}.xlsx`);
+    if (preview) {
+      setPdfPreview(preview);
+    }
   };
 
   // 9. Filter & Sorting Santri
@@ -1589,46 +1583,19 @@ function PenilaianInputContent() {
               </p>
             </div>
 
-            {/* Rata tengah pada tampilan HP, 1 baris sejajar rapi pada layar tablet/PC */}
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-center lg:justify-end gap-2 w-full lg:w-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowQuizBModal(true)}
-                disabled={muridList.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white shadow-md transition-all active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                title="Tarik nilai hasil ujian CBT santri dari Portal Ujian ke buku nilai"
-              >
-                <span>📥 Tarik Nilai Ujian CBT</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportExcel}
-                disabled={muridList.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-slate-700 dark:text-gray-200 border border-slate-200 dark:border-gray-700 transition-all active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                title="Unduh daftar nilai ini dalam format Excel (.xlsx)"
-              >
-                <Download size={14} className="text-amber-600 dark:text-amber-400" />
-                <span>Ekspor Excel</span>
-              </button>
-
-              {isLegerMode ? (
-                <div className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 whitespace-nowrap shrink-0">
-                  <Sparkles size={13} />
-                  <span>Pilih mapel spesifik untuk input nilai</span>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleSaveScores}
-                  disabled={savingScores || muridList.length === 0}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-md shadow-amber-600/25 transition-all active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {savingScores ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}
-                  <span>Simpan Semua Nilai</span>
-                </button>
-              )}
-            </div>
+            {/* Rata tengah pada tampilan HP, 2 baris rapi (Export | Tarik CBT + Simpan) */}
+            <PenilaianActionButtons
+              disabledExport={loadingMurid || filteredAndSortedMurid.length === 0}
+              onPreviewPdf={() => handleExportNilai('pdf', true)}
+              onDownloadPdf={() => handleExportNilai('pdf', false)}
+              onDownloadExcel={() => handleExportNilai('excel', false)}
+              isLegerMode={isLegerMode}
+              onOpenQuizB={() => setShowQuizBModal(true)}
+              disabledQuizB={muridList.length === 0}
+              onSaveScores={handleSaveScores}
+              savingScores={savingScores}
+              disabledSave={muridList.length === 0}
+            />
           </div>
 
           {/* Search Bar */}
@@ -1931,6 +1898,15 @@ function PenilaianInputContent() {
         userRole="guru"
         quickToken={token}
         onApplyScores={handleApplyQuizBScores}
+      />
+
+      {/* Modal Preview PDF Daftar Nilai */}
+      <PdfPreviewModal
+        isOpen={Boolean(pdfPreview)}
+        pdfUrl={pdfPreview?.url || ''}
+        title={pdfPreview?.title}
+        onClose={() => setPdfPreview(null)}
+        onDownload={() => handleExportNilai('pdf', false)}
       />
 
       {/* Modal Zoom Foto */}

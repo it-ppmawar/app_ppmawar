@@ -9,6 +9,7 @@ export interface ExportOptions {
   columns: string[];
   rows: any[][];
   filename: string;
+  orientation?: 'portrait' | 'landscape';
   chartImg?: string;
   stats?: {
     hadir: number;
@@ -35,14 +36,16 @@ export function sanitizeTextForPDF(text: string): string {
 }
 
 export const exportToPDF = (options: ExportOptions & { previewOnly?: boolean }): string | void => {
-  const { title, subtitle, period, columns, rows, filename, previewOnly, chartImg, stats } = options;
+  const { title, subtitle, period, columns, rows, filename, orientation, previewOnly, chartImg, stats } = options;
 
-  const doc = new jsPDF();
+  const doc = new jsPDF({ orientation: orientation || 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
   
   // Header
   doc.setFontSize(15);
   doc.setFont('courier', 'bold');
-  doc.text(sanitizeTextForPDF(title), 105, 16, { align: 'center' });
+  doc.text(sanitizeTextForPDF(title), pageWidth / 2, 16, { align: 'center' });
   
   doc.setFontSize(9);
   doc.setFont('courier', 'normal');
@@ -103,7 +106,7 @@ export const exportToPDF = (options: ExportOptions & { previewOnly?: boolean }):
 
   // Sisipkan Gambar Grafik Tren jika disediakan
   if (chartImg) {
-    if (startY > 200) {
+    if (startY > pageHeight - 97) {
       doc.addPage();
       startY = 18;
     }
@@ -113,7 +116,7 @@ export const exportToPDF = (options: ExportOptions & { previewOnly?: boolean }):
     startY += 3;
 
     try {
-      doc.addImage(chartImg, 'PNG', 14, startY, 182, 58);
+      doc.addImage(chartImg, 'PNG', 14, startY, pageWidth - 28, 58);
       startY += 62;
     } catch (e) {
       console.warn('Gagal menyisipkan grafik ke dokumen PDF:', e);
@@ -121,7 +124,7 @@ export const exportToPDF = (options: ExportOptions & { previewOnly?: boolean }):
   }
 
   // Jika posisi Y sudah terlalu dekat ke batas bawah halaman, buat halaman baru untuk tabel rincian
-  if (startY > 230) {
+  if (startY > pageHeight - 67) {
     doc.addPage();
     startY = 18;
   }
@@ -149,12 +152,13 @@ export const exportToPDF = (options: ExportOptions & { previewOnly?: boolean }):
 
   // Footer Penomoran Halaman Dokumen
   const totalPages = (doc as any).internal.getNumberOfPages();
+  const footerY = pageHeight - 10;
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
     doc.setFontSize(7.5);
     doc.setFont('courier', 'normal');
-    doc.text(`Halaman ${i} dari ${totalPages}`, 196, 287, { align: 'right' });
-    doc.text("Sistem Informasi Akademik & Presensi PP Matholi'ul Anwar", 14, 287);
+    doc.text(`Halaman ${i} dari ${totalPages}`, pageWidth - 14, footerY, { align: 'right' });
+    doc.text("Sistem Informasi Akademik & Presensi PP Matholi'ul Anwar", 14, footerY);
   }
 
   if (previewOnly) {

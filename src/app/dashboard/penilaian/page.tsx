@@ -3,7 +3,10 @@
 import { useState, useEffect, useRef, useMemo, Fragment } from 'react';
 import QuizBModal from './QuizBModal';
 import RaportTabSection, { RaportCatatanForm } from '@/components/penilaian/RaportTabSection';
+import PenilaianActionButtons from '@/components/penilaian/PenilaianActionButtons';
+import PdfPreviewModal from '@/components/penilaian/PdfPreviewModal';
 import { KelasCollapseToggleButton, KelasGroupHeaderContent } from '@/components/penilaian/KelasCollapseControls';
+import { exportPenilaianList } from '@/lib/penilaian/exportPenilaian';
 import {
   calcNilaiAkhir,
   calcPredikat,
@@ -86,6 +89,7 @@ export default function PenilaianRaportPage() {
 
   // Role Pengguna & Mode Tamu
   const [userRole, setUserRole] = useState<string>('guru');
+  const [userDisplayName, setUserDisplayName] = useState<string>('');
   const isTamu = userRole === 'tamu';
   const isWaliOrSantri = userRole === 'wali_murid' || userRole === 'wali_alumni' || userRole === 'santri';
 
@@ -105,8 +109,9 @@ export default function PenilaianRaportPage() {
     setCollapsedKelasSections(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
-  // Modal Integrasi QuizB
+  // Modal Integrasi QuizB & Preview PDF Daftar Nilai
   const [showQuizBModal, setShowQuizBModal] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState<{ url: string; title: string } | null>(null);
 
   // Trigger Reload Data Nilai
   const [reloadTrigger, setReloadTrigger] = useState(0);
@@ -471,6 +476,7 @@ export default function PenilaianRaportPage() {
       .then(d => {
         if (d.success && d.user) {
           setUserRole(d.user.role);
+          setUserDisplayName(d.user.real_name || d.user.username || '');
           // Wali murid, santri & mode tamu langsung arahkan ke tab Raport
           const role = (d.user.role || '').toLowerCase();
           if (role === 'wali_murid' || role === 'wali_alumni' || role === 'santri' || role === 'tamu') {
@@ -873,6 +879,28 @@ export default function PenilaianRaportPage() {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleExportNilai = (format: 'pdf' | 'excel', previewOnly = false) => {
+    const kelasObj = kelasList.find(k => String(k.kelas_id) === String(selectedKelas));
+    const kelasNama = kelasObj?.nama_kelas || (isSemuaKelasMode ? 'Semua Kelas' : 'Kelas Madin');
+    const preview = exportPenilaianList({
+      format,
+      previewOnly,
+      muridList: filteredAndSortedMurid,
+      scores,
+      kelasNama,
+      selectedMapel,
+      selectedKitab,
+      semester,
+      tahunAjaran,
+      isSemuaKelasMode,
+      isLegerMode,
+      guruNama: userDisplayName || undefined,
+    });
+    if (preview) {
+      setPdfPreview(preview);
+    }
   };
 
   const kelasSections = useMemo(
@@ -1379,8 +1407,8 @@ export default function PenilaianRaportPage() {
 
           {/* Tabel Input Nilai Santri */}
           <div className="bg-white dark:bg-gray-800 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-center sm:text-left">
-              <div className="w-full sm:w-auto">
+            <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-gray-700 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-center lg:text-left">
+              <div className="w-full lg:w-auto min-w-0 flex-1">
                 <h3 className="font-extrabold text-gray-800 dark:text-gray-100 text-base sm:text-lg">
                   <span className="block mb-1.5">
                     {isLegerMode ? 'Daftar Santri — Semua Mata Pelajaran' : `Daftar Santri — ${selectedMapel || 'Mata Pelajaran'}`}
@@ -1392,7 +1420,7 @@ export default function PenilaianRaportPage() {
                   </span>
                   {/* Badge Semua Kelas & Leger Kolektif — 1 baris rata tengah di mobile, kiri di desktop */}
                   {(isSemuaKelasMode || isLegerMode) && (
-                    <span className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+                    <span className="flex flex-wrap items-center justify-center lg:justify-start gap-1.5">
                       {isSemuaKelasMode && (
                         <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300 border border-blue-300 dark:border-blue-800/60 inline-flex items-center gap-1">
                           ✨ Semua Kelas
@@ -1406,7 +1434,7 @@ export default function PenilaianRaportPage() {
                     </span>
                   )}
                 </h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 sm:mt-0.5 max-w-xl mx-auto sm:mx-0">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 lg:mt-0.5 max-w-xl mx-auto lg:mx-0">
                   {isLegerMode
                     ? 'Mode Leger Kolektif: Menampilkan rata-rata akumulasi nilai santri & presensi seluruh sesi dari semua mata pelajaran kelas ini.'
                     : 'Kalkulasi otomatis: Harian, Lisan, UTS, UAS (25% masing-masing jika Lisan diisi, atau 30% + 30% + 40% jika kosong). Nilai Akhir & Predikat fleksibel dapat diubah manual.'}
@@ -1414,51 +1442,27 @@ export default function PenilaianRaportPage() {
               </div>
 
               {isWaliOrSantri ? (
-                <div className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-amber-800 dark:text-amber-300 rounded-xl text-xs font-bold shadow-2xs">
+                <div className="w-full lg:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-amber-800 dark:text-amber-300 rounded-xl text-xs font-bold shadow-2xs">
                   <GraduationCap size={14} className="shrink-0" />
                   <span>Mode Santri / Wali — Akses Hanya Lihat</span>
                 </div>
-              ) : isLegerMode ? (
-                <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={() => setShowQuizBModal(true)}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 active:scale-95 text-white rounded-xl font-bold text-xs sm:text-sm shadow-sm transition-all"
-                    title="Tarik nilai hasil ujian CBT santri dari Portal Ujian ke buku nilai"
-                  >
-                    <span>📥 Tarik Nilai Ujian CBT</span>
-                  </button>
-
-                  <div className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-amber-800 dark:text-amber-300 rounded-xl text-xs font-bold shadow-2xs">
-                    <Sparkles size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>Pilih mapel tertentu untuk input / edit nilai</span>
-                  </div>
-                </div>
               ) : isTamu ? (
-                <div className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 rounded-xl text-xs font-bold shadow-2xs">
+                <div className="w-full lg:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 rounded-xl text-xs font-bold shadow-2xs">
                   <ShieldCheck size={14} className="shrink-0" />
                   <span>Mode Tamu — hanya lihat data</span>
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={() => setShowQuizBModal(true)}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 active:scale-95 text-white rounded-xl font-bold text-xs sm:text-sm shadow-sm transition-all"
-                    title="Tarik nilai hasil ujian CBT santri dari Portal Ujian ke buku nilai"
-                  >
-                    <span>📥 Tarik Nilai Ujian CBT</span>
-                  </button>
-
-                  <button
-                    onClick={handleSaveScores}
-                    disabled={savingScores || muridList.length === 0}
-                    className="flex items-center justify-center gap-2 px-5 py-2.5 bg-amber-600 hover:bg-amber-700 active:scale-95 disabled:opacity-50 text-white rounded-xl font-bold text-xs sm:text-sm shadow-sm transition-all shrink-0"
-                  >
-                    {savingScores ? <RefreshCw size={16} className="animate-spin" /> : <Save size={16} />}
-                    <span>{savingScores ? 'Menyimpan...' : 'Simpan Semua Nilai'}</span>
-                  </button>
-                </div>
+                <PenilaianActionButtons
+                  disabledExport={loadingMurid || filteredAndSortedMurid.length === 0}
+                  onPreviewPdf={() => handleExportNilai('pdf', true)}
+                  onDownloadPdf={() => handleExportNilai('pdf', false)}
+                  onDownloadExcel={() => handleExportNilai('excel', false)}
+                  isLegerMode={isLegerMode}
+                  onOpenQuizB={() => setShowQuizBModal(true)}
+                  onSaveScores={handleSaveScores}
+                  savingScores={savingScores}
+                  disabledSave={muridList.length === 0}
+                />
               )}
             </div>
 
@@ -1926,6 +1930,15 @@ export default function PenilaianRaportPage() {
         muridList={muridList}
         userRole={userRole}
         onApplyScores={handleApplyQuizBScores}
+      />
+
+      {/* Modal Preview PDF Daftar Nilai */}
+      <PdfPreviewModal
+        isOpen={Boolean(pdfPreview)}
+        pdfUrl={pdfPreview?.url || ''}
+        title={pdfPreview?.title}
+        onClose={() => setPdfPreview(null)}
+        onDownload={() => handleExportNilai('pdf', false)}
       />
 
       {/* MODAL EDIT & HAPUS NILAI SANTRI (HASIL PERCOBAAN / EVALUASI) */}
