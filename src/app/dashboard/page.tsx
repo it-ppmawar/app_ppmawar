@@ -33,7 +33,8 @@ export default function DashboardPage() {
   
   const [dateStr, setDateStr] = useState('');
   const [hijriDateStr, setHijriDateStr] = useState('');
-  const [autoHideDateSuffix, setAutoHideDateSuffix] = useState(false);
+  const [autoHideMasehiSuffix, setAutoHideMasehiSuffix] = useState(false);
+  const [autoHideHijriSuffix, setAutoHideHijriSuffix] = useState(false);
   const [manualHideDateSuffix, setManualHideDateSuffix] = useState<boolean | null>(null);
   const [dateFontScale, setDateFontScale] = useState(1);
   const dateContainerRef = useRef<HTMLDivElement>(null);
@@ -173,8 +174,9 @@ export default function DashboardPage() {
     if (available <= 0) return;
 
     // Pembatas `|` selalu tepat di tengah (grid 1fr | auto | 1fr),
-    // sehingga kedua sisi memakai lebar sisi terpanjang tanpa menggeser pembatas.
-    const getSymmetricMetrics = (
+    // namun penyembunyian akhiran "M" & "هـ" dievaluasi secara independen per sisi
+    // agar sisi yang masih menyisakan ruang tetap mempertahankan karakternya.
+    const getSideMetrics = (
       gridEl: HTMLElement,
       leftEl: HTMLElement,
       divEl: HTMLElement,
@@ -186,29 +188,30 @@ export default function DashboardPage() {
       const borderX = (parseFloat(style.borderLeftWidth || '0') || 0) + (parseFloat(style.borderRightWidth || '0') || 0);
       const divW = divEl.getBoundingClientRect().width;
       const chrome = padX + colGap * 2 + divW + borderX;
-      const maxSide = Math.max(leftEl.getBoundingClientRect().width, rightEl.getBoundingClientRect().width);
       return {
         chrome,
-        textSpan: maxSide * 2,
-        totalWidth: chrome + maxSide * 2,
+        leftWidth: leftEl.getBoundingClientRect().width,
+        rightWidth: rightEl.getBoundingClientRect().width,
       };
     };
 
-    const fullMetrics = getSymmetricMetrics(fullEl, fullLeftEl, fullDivEl, fullRightEl);
-    const coreMetrics = getSymmetricMetrics(coreEl, coreLeftEl, coreDivEl, coreRightEl);
+    const fullMetrics = getSideMetrics(fullEl, fullLeftEl, fullDivEl, fullRightEl);
+    const coreMetrics = getSideMetrics(coreEl, coreLeftEl, coreDivEl, coreRightEl);
 
-    if (fullMetrics.totalWidth > available) {
-      setAutoHideDateSuffix(true);
-      if (coreMetrics.totalWidth > available && coreMetrics.textSpan > 0) {
-        const availableTextSpan = Math.max(0, available - 2 - coreMetrics.chrome);
-        setDateFontScale(Math.max(0.68, Math.min(1, availableTextSpan / coreMetrics.textSpan)));
-      } else {
-        setDateFontScale(1);
-      }
-    } else {
-      setAutoHideDateSuffix(false);
-      setDateFontScale(1);
-    }
+    const halfAvailable = Math.max(0, (available - 2 - fullMetrics.chrome) / 2);
+    const minLeftWidth = fullMetrics.leftWidth > halfAvailable ? coreMetrics.leftWidth : fullMetrics.leftWidth;
+    const minRightWidth = fullMetrics.rightWidth > halfAvailable ? coreMetrics.rightWidth : fullMetrics.rightWidth;
+    const requiredMaxSide = Math.max(minLeftWidth, minRightWidth);
+
+    const halfCoreAvailable = Math.max(0, (available - 2 - coreMetrics.chrome) / 2);
+    const nextScale =
+      requiredMaxSide > halfCoreAvailable && requiredMaxSide > 0
+        ? Math.max(0.68, Math.min(1, halfCoreAvailable / requiredMaxSide))
+        : 1;
+
+    setDateFontScale(nextScale);
+    setAutoHideMasehiSuffix(fullMetrics.leftWidth * nextScale > halfAvailable);
+    setAutoHideHijriSuffix(fullMetrics.rightWidth * nextScale > halfAvailable);
   }, []);
 
   useEffect(() => {
@@ -257,7 +260,9 @@ export default function DashboardPage() {
     );
   };
 
-  const shouldHideDateSuffix = autoHideDateSuffix || manualHideDateSuffix === true;
+  const isAllSuffixAutoHidden = autoHideMasehiSuffix && autoHideHijriSuffix;
+  const shouldHideMasehiSuffix = autoHideMasehiSuffix || manualHideDateSuffix === true;
+  const shouldHideHijriSuffix = autoHideHijriSuffix || manualHideDateSuffix === true;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -387,16 +392,20 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={() => {
-              if (!autoHideDateSuffix) {
+              if (!isAllSuffixAutoHidden) {
                 setManualHideDateSuffix((prev) => !(prev === true));
               }
             }}
             title={
-              autoHideDateSuffix
+              isAllSuffixAutoHidden
                 ? 'Karakter M & هـ disembunyikan otomatis agar pas dengan ukuran layar'
-                : 'Ketuk untuk menyembunyikan atau menampilkan karakter M & هـ'
+                : autoHideMasehiSuffix
+                  ? 'Karakter M disembunyikan otomatis agar pas; ketuk untuk menyembunyikan atau menampilkan karakter هـ'
+                  : autoHideHijriSuffix
+                    ? 'Karakter هـ disembunyikan otomatis agar pas; ketuk untuk menyembunyikan atau menampilkan karakter M'
+                    : 'Ketuk untuk menyembunyikan atau menampilkan karakter M & هـ'
             }
-            className={`block bg-[#0f172a]/90 backdrop-blur-md rounded-full shadow-lg border border-gray-800/90 w-fit max-w-full overflow-hidden transition-all ${!autoHideDateSuffix ? 'cursor-pointer hover:border-emerald-700/60' : 'cursor-default'}`}
+            className={`block bg-[#0f172a]/90 backdrop-blur-md rounded-full shadow-lg border border-gray-800/90 w-fit max-w-full overflow-hidden transition-all ${!isAllSuffixAutoHidden ? 'cursor-pointer hover:border-emerald-700/60' : 'cursor-default'}`}
           >
             <span className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center px-3.5 sm:px-6 py-2 sm:py-2.5 gap-1.5 sm:gap-2.5 w-full">
               {/* Kiri: Tanggal Masehi (Rata Kiri) */}
@@ -409,8 +418,7 @@ export default function DashboardPage() {
                     letterSpacing: '0.04em'
                   }}
                 >
-                  {dateStr ? dateStr.toUpperCase() : 'MEMUAT...'}
-                  {!shouldHideDateSuffix && dateStr && <span> M</span>}
+                  {dateStr ? (!shouldHideMasehiSuffix ? `${dateStr.toUpperCase()} M` : dateStr.toUpperCase()) : 'MEMUAT...'}
                 </span>
               </span>
 
@@ -432,8 +440,7 @@ export default function DashboardPage() {
                     fontSize: `calc(clamp(10.5px, 3vw, 12.5px) * ${dateFontScale})`
                   }}
                 >
-                  {hijriDateStr || ''}
-                  {!shouldHideDateSuffix && hijriDateStr && <span> هـ</span>}
+                  {hijriDateStr ? (!shouldHideHijriSuffix ? `${hijriDateStr} هـ` : hijriDateStr) : ''}
                 </span>
               </span>
             </span>
