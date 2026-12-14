@@ -20,6 +20,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     setMounted(true);
+    setCurrentTime(new Date());
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     // Check if WebAuthn is supported
     if (typeof window !== 'undefined') {
@@ -331,7 +332,13 @@ export default function LoginPage() {
 
         <div className="mt-6 text-center">
           <p className="text-xs text-green-200 font-mono" style={{ fontFamily: '"Courier New", Courier, monospace' }}>
-            &copy; {new Date().getFullYear()} PP. Matholi'ul Anwar
+            &copy;{' '}
+            <span suppressHydrationWarning>
+              {mounted
+                ? currentTime.getFullYear()
+                : new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta', year: 'numeric' }).format(currentTime)}
+            </span>{' '}
+            PP. Matholi'ul Anwar
           </p>
         </div>
       </div>
