@@ -9,6 +9,7 @@ import {
   recordKamarAttendance,
   recordStudentAttendance,
 } from '@/lib/db/ensureAbsensiUniqueKeys';
+import { recordScanAbsenLog } from '@/lib/db/ensureLogScanAbsenDB';
 
 function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371e3;
@@ -34,7 +35,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { barcodeData, selectedSchedule, userLat, userLng } = await request.json();
+    const { barcodeData, selectedSchedule, userLat, userLng, metode } = await request.json();
+    const scanMethod: 'qr' | 'scanner' = metode === 'scanner' ? 'scanner' : 'qr';
+    const operatorName = String(auth.user?.nama || auth.user?.real_name || auth.user?.username || 'Operator');
+    const operatorId = Number(auth.user?.userId || auth.user?.id) || null;
 
     if (!barcodeData) {
       return NextResponse.json({ success: false, message: 'Barcode tidak boleh kosong.' }, { status: 400 });
@@ -59,7 +63,7 @@ export async function POST(request: NextRequest) {
     // 1. CARI PEMILIK KARTU DI TABEL MURID (SANTRI LAMA & BARU)
     // Menggunakan pencocokan fleksibel: barcode_id ATAU nis (dengan trim & digits fallback)
     let [muridRows] = await db.query<RowDataPacket[]>(
-      `SELECT m.murid_id, m.nama, m.nis, m.barcode_id, m.foto, m.kelas_madin_id, m.kelas_madin_2_id, m.kelas_quran_id, m.kamar_id, k.nama_kamar 
+      `SELECT m.murid_id, m.nama, m.nis, m.barcode_id, m.foto, m.kelas_madin_id, m.kelas_madin_2_id, m.kelas_quran_id, m.kamar_id, k.nama_kamar, k.nama_asrama 
        FROM murid m 
        LEFT JOIN kamar k ON m.kamar_id = k.kamar_id 
        WHERE TRIM(m.barcode_id) = ? OR TRIM(m.nis) = ? OR TRIM(m.barcode_id) = ? OR TRIM(m.nis) = ?`,
@@ -69,7 +73,7 @@ export async function POST(request: NextRequest) {
     // Fallback jika belum ketemu: cari dengan LIKE jika digit minimal 5 karakter
     if (muridRows.length === 0 && digitsOnly.length >= 5) {
       [muridRows] = await db.query<RowDataPacket[]>(
-        `SELECT m.murid_id, m.nama, m.nis, m.barcode_id, m.foto, m.kelas_madin_id, m.kelas_madin_2_id, m.kelas_quran_id, m.kamar_id, k.nama_kamar 
+        `SELECT m.murid_id, m.nama, m.nis, m.barcode_id, m.foto, m.kelas_madin_id, m.kelas_madin_2_id, m.kelas_quran_id, m.kamar_id, k.nama_kamar, k.nama_asrama 
          FROM murid m 
          LEFT JOIN kamar k ON m.kamar_id = k.kamar_id 
          WHERE m.nis LIKE ? OR m.barcode_id LIKE ?`,
@@ -88,6 +92,26 @@ export async function POST(request: NextRequest) {
     // Cek Mode Libur terlebih dahulu
     const isModeLibur = settingMap['mode_libur'] === '1' || settingMap['mode_libur'] === 'true';
     if (isModeLibur) {
+      const m = muridRows[0];
+      await recordScanAbsenLog(db, {
+        tanggal: today,
+        waktuScan: now,
+        tipeSubjek: m ? 'santri' : 'tidak_dikenal',
+        muridId: m?.murid_id || null,
+        kodeScan: rawCode,
+        nama: m?.nama || 'Scan saat Mode Libur',
+        nis: m?.nis || null,
+        kamar: m?.nama_kamar || null,
+        asrama: m?.nama_asrama || null,
+        foto: m?.foto || null,
+        metode: scanMethod,
+        targetKategori: selectedSchedule || 'otomatis',
+        jadwalRingkasan: 'Mode Libur aktif',
+        status: 'MODE_LIBUR',
+        pesan: 'Mode Libur sedang aktif.',
+        operator: operatorName,
+        operatorId,
+      });
       return NextResponse.json({
         success: false,
         status: 'MODE_LIBUR',
@@ -373,6 +397,26 @@ export async function POST(request: NextRequest) {
           lines.push(`⚠️ Tidak ditimpa (status tercatat): ${preservedIzinSakit.join(', ')}`);
         }
 
+        await recordScanAbsenLog(db, {
+          tanggal: today,
+          waktuScan: now,
+          tipeSubjek: 'santri',
+          muridId: murid.murid_id,
+          kodeScan: rawCode,
+          nama: murid.nama,
+          nis: murid.nis,
+          kamar: murid.nama_kamar || null,
+          asrama: murid.nama_asrama || null,
+          foto: murid.foto || null,
+          metode: scanMethod,
+          targetKategori: targetCategory,
+          jadwalRingkasan: kamarLabel ? `${kamarLabel}, ${newlyRecorded.join(', ')}` : newlyRecorded.join(', '),
+          status: 'BERHASIL',
+          pesan: lines.slice(1).join(' | '),
+          operator: operatorName,
+          operatorId,
+        });
+
         return NextResponse.json({
           success: true,
           status: 'BERHASIL',
@@ -391,6 +435,26 @@ export async function POST(request: NextRequest) {
           'Data tidak ditimpa otomatis agar status Izin/Sakit tetap aman. Ubah lewat Absen Manual jika perlu konfirmasi.',
         ];
         if (kamarLabel) lines.push(`(${kamarLabel} tercatat karena opsi otomatis kamar aktif.)`);
+
+        await recordScanAbsenLog(db, {
+          tanggal: today,
+          waktuScan: now,
+          tipeSubjek: 'santri',
+          muridId: murid.murid_id,
+          kodeScan: rawCode,
+          nama: murid.nama,
+          nis: murid.nis,
+          kamar: murid.nama_kamar || null,
+          asrama: murid.nama_asrama || null,
+          foto: murid.foto || null,
+          metode: scanMethod,
+          targetKategori: targetCategory,
+          jadwalRingkasan: preservedIzinSakit.join(', '),
+          status: 'IZIN_SAKIT',
+          pesan: 'Status Izin/Sakit dijaga tidak tertimpa.',
+          operator: operatorName,
+          operatorId,
+        });
 
         return NextResponse.json({
           success: false,
@@ -414,6 +478,26 @@ export async function POST(request: NextRequest) {
         }
         if (kamarLabel) lines.push(`(${kamarLabel} diperbarui.)`);
 
+        await recordScanAbsenLog(db, {
+          tanggal: today,
+          waktuScan: now,
+          tipeSubjek: 'santri',
+          muridId: murid.murid_id,
+          kodeScan: rawCode,
+          nama: murid.nama,
+          nis: murid.nis,
+          kamar: murid.nama_kamar || null,
+          asrama: murid.nama_asrama || null,
+          foto: murid.foto || null,
+          metode: scanMethod,
+          targetKategori: targetCategory,
+          jadwalRingkasan: alreadyHadir.join(', '),
+          status: 'SUDAH_ABSEN',
+          pesan: 'Sudah tercatat hadir sebelumnya.',
+          operator: operatorName,
+          operatorId,
+        });
+
         return NextResponse.json({
           success: false,
           status: 'SUDAH_ABSEN',
@@ -433,6 +517,25 @@ export async function POST(request: NextRequest) {
         if (inactiveNotes.length > 0) {
           lines.push(inactiveNotes.slice(0, 3).join('\n'));
         }
+        await recordScanAbsenLog(db, {
+          tanggal: today,
+          waktuScan: now,
+          tipeSubjek: 'santri',
+          muridId: murid.murid_id,
+          kodeScan: rawCode,
+          nama: murid.nama,
+          nis: murid.nis,
+          kamar: murid.nama_kamar || null,
+          asrama: murid.nama_asrama || null,
+          foto: murid.foto || null,
+          metode: scanMethod,
+          targetKategori: targetCategory,
+          jadwalRingkasan: kamarLabel,
+          status: 'BERHASIL',
+          pesan: inactiveNotes.slice(0, 2).join(' | ') || kamarLabel,
+          operator: operatorName,
+          operatorId,
+        });
         return NextResponse.json({
           success: true,
           status: 'BERHASIL',
@@ -452,6 +555,26 @@ export async function POST(request: NextRequest) {
       } else {
         noScheduleLines.push('Tidak ada jadwal yang terdaftar hari ini pada kategori yang dipilih.');
       }
+
+      await recordScanAbsenLog(db, {
+        tanggal: today,
+        waktuScan: now,
+        tipeSubjek: 'santri',
+        muridId: murid.murid_id,
+        kodeScan: rawCode,
+        nama: murid.nama,
+        nis: murid.nis,
+        kamar: murid.nama_kamar || null,
+        asrama: murid.nama_asrama || null,
+        foto: murid.foto || null,
+        metode: scanMethod,
+        targetKategori: targetCategory,
+        jadwalRingkasan: 'Tidak ada jadwal aktif',
+        status: 'TIDAK_ADA_JADWAL',
+        pesan: inactiveNotes.slice(0, 2).join(' | ') || 'Tidak ada jadwal aktif pada kategori yang dipilih.',
+        operator: operatorName,
+        operatorId,
+      });
 
       return NextResponse.json({
         success: false,
@@ -480,6 +603,21 @@ export async function POST(request: NextRequest) {
       if (guruAbsen.length > 0) {
         const gStatus = String(guruAbsen[0].status || '').trim().toLowerCase();
         if (gStatus === 'izin' || gStatus === 'sakit') {
+          await recordScanAbsenLog(db, {
+            tanggal: today,
+            waktuScan: now,
+            tipeSubjek: 'guru',
+            guruId: guru.guru_id,
+            kodeScan: rawCode,
+            nama: guru.nama,
+            metode: scanMethod,
+            targetKategori: selectedSchedule || 'otomatis',
+            jadwalRingkasan: `Guru/Pengurus (${guruAbsen[0].status})`,
+            status: 'IZIN_SAKIT',
+            pesan: `Status tercatat ${guruAbsen[0].status} hari ini.`,
+            operator: operatorName,
+            operatorId,
+          });
           return NextResponse.json({
             success: false,
             status: 'IZIN_SAKIT',
@@ -488,6 +626,21 @@ export async function POST(request: NextRequest) {
           });
         }
         if (gStatus !== 'alpha' && gStatus !== 'alpa' && gStatus !== '') {
+          await recordScanAbsenLog(db, {
+            tanggal: today,
+            waktuScan: now,
+            tipeSubjek: 'guru',
+            guruId: guru.guru_id,
+            kodeScan: rawCode,
+            nama: guru.nama,
+            metode: scanMethod,
+            targetKategori: selectedSchedule || 'otomatis',
+            jadwalRingkasan: 'Guru/Pengurus',
+            status: 'SUDAH_ABSEN',
+            pesan: 'Sudah tercatat hadir hari ini.',
+            operator: operatorName,
+            operatorId,
+          });
           return NextResponse.json({
             success: false,
             status: 'SUDAH_ABSEN',
@@ -508,6 +661,22 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      await recordScanAbsenLog(db, {
+        tanggal: today,
+        waktuScan: now,
+        tipeSubjek: 'guru',
+        guruId: guru.guru_id,
+        kodeScan: rawCode,
+        nama: guru.nama,
+        metode: scanMethod,
+        targetKategori: selectedSchedule || 'otomatis',
+        jadwalRingkasan: 'Absensi Guru/Pengurus',
+        status: 'BERHASIL',
+        pesan: `Kehadiran tercatat pada ${now}.`,
+        operator: operatorName,
+        operatorId,
+      });
+
       return NextResponse.json({
         success: true,
         status: 'BERHASIL',
@@ -516,8 +685,24 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    await recordScanAbsenLog(db, {
+      tanggal: today,
+      waktuScan: now,
+      tipeSubjek: 'tidak_dikenal',
+      kodeScan: rawCode,
+      nama: 'Kartu Tidak Dikenal',
+      metode: scanMethod,
+      targetKategori: selectedSchedule || 'otomatis',
+      jadwalRingkasan: rawCode.length > 24 ? `${rawCode.slice(0, 24)}...` : rawCode,
+      status: 'TIDAK_DITEMUKAN',
+      pesan: 'Kartu tidak terdaftar di sistem.',
+      operator: operatorName,
+      operatorId,
+    });
+
     return NextResponse.json({
       success: false,
+      status: 'TIDAK_DITEMUKAN',
       message: `Kartu tidak terdaftar di sistem (Data Scan: ${rawCode}). Silakan lakukan pairing terlebih dahulu.`,
     }, { status: 404 });
 

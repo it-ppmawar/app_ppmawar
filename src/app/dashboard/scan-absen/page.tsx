@@ -7,7 +7,8 @@ import {
   Camera, CheckCircle, XCircle, X, QrCode, Shield, Wifi, RefreshCw,
   ChevronDown, FlipHorizontal, SwitchCamera, Layers, Sparkles, Brain, ScanFace,
   Loader2, Users, Zap, Info, Link2, Search, UserPlus, CheckCircle2,
-  AlertTriangle, Settings, Upload, Image, HelpCircle, MapPin, ClipboardCheck, Utensils
+  AlertTriangle, Settings, Upload, Image, HelpCircle, MapPin, ClipboardCheck, Utensils,
+  Clock, User, Keyboard, Check, Volume2, VolumeX
 } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
 
@@ -31,6 +32,36 @@ interface MuridSearchResult {
   nis: string;
   kelas: string;
   foto: string | null;
+}
+
+interface RiwayatScanItem {
+  id: number;
+  tanggal: string;
+  waktu_scan: string;
+  tipe_subjek: 'santri' | 'guru' | 'tidak_dikenal';
+  murid_id?: number | null;
+  guru_id?: number | null;
+  kode_scan?: string | null;
+  nama: string;
+  nis?: string | null;
+  kamar?: string | null;
+  asrama?: string | null;
+  foto?: string | null;
+  metode: 'qr' | 'scanner' | 'face';
+  target_kategori?: string | null;
+  jadwal_ringkasan?: string | null;
+  status: 'BERHASIL' | 'SUDAH_ABSEN' | 'IZIN_SAKIT' | 'TIDAK_ADA_JADWAL' | 'MODE_LIBUR' | 'TIDAK_DITEMUKAN' | 'ERROR';
+  pesan?: string | null;
+  operator?: string | null;
+}
+
+interface RiwayatSummary {
+  totalScans: number;
+  totalBerhasil: number;
+  totalSudahAbsen: number;
+  totalDitolak: number;
+  totalQr: number;
+  totalFace: number;
 }
 
 // =====================================================
@@ -324,6 +355,35 @@ function ScanAbsenInner() {
   const [isGpsRequired, setIsGpsRequired] = useState<boolean>(false);
   const [pesantrenCoords, setPesantrenCoords] = useState<{ lat: number; lng: number } | null>(null);
 
+  // Scanner USB/Bluetooth & Riwayat Scan Live (sinkron lintas perangkat)
+  const [scannerInput, setScannerInput] = useState('');
+  const [scannerLoading, setScannerLoading] = useState(false);
+  const [scannerFocused, setScannerFocused] = useState(false);
+  const [allowVirtualKeyboard, setAllowVirtualKeyboard] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [scannerFeedback, setScannerFeedback] = useState<{
+    status: RiwayatScanItem['status'];
+    title: string;
+    message: string;
+    nama?: string;
+    nis?: string;
+    foto?: string | null;
+    unknownCode?: string;
+  } | null>(null);
+  const [riwayatList, setRiwayatList] = useState<RiwayatScanItem[]>([]);
+  const [riwayatSummary, setRiwayatSummary] = useState<RiwayatSummary>({
+    totalScans: 0,
+    totalBerhasil: 0,
+    totalSudahAbsen: 0,
+    totalDitolak: 0,
+    totalQr: 0,
+    totalFace: 0,
+  });
+  const [riwayatFilter, setRiwayatFilter] = useState<'all' | 'qr' | 'face'>('all');
+  const [riwayatLoading, setRiwayatLoading] = useState(false);
+
+  const scannerInputRef = useRef<HTMLInputElement | null>(null);
+  const scannerBusyRef = useRef<boolean>(false);
   const startScanBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -391,6 +451,77 @@ function ScanAbsenInner() {
       if (!isLocalhost && !isHttps) setIsHttpWarning(true);
     }
   }, []);
+
+  const playScanBeep = useCallback((type: 'success' | 'warning' | 'error') => {
+    if (!soundEnabled || typeof window === 'undefined') return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      if (type === 'success') {
+        osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+        osc.frequency.setValueAtTime(880, ctx.currentTime + 0.09);
+        gain.gain.setValueAtTime(0.14, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.28);
+        osc.start(ctx.currentTime);
+        osc.stop(ctx.currentTime + 0.28);
+      } else if (type === 'warning') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(329.63, ctx.currentTime);
+        gain.gain.setValueAtTime(0.18, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+        osc.start(ctx.currentTime);
+        osc.stop(ctx.currentTime + 0.35);
+      } else {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(220, ctx.currentTime);
+        gain.gain.setValueAtTime(0.14, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.32);
+        osc.start(ctx.currentTime);
+        osc.stop(ctx.currentTime + 0.32);
+      }
+    } catch {}
+  }, [soundEnabled]);
+
+  const fetchRiwayatScan = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setRiwayatLoading(true);
+    try {
+      const res = await fetch(`/api/scan-absen/riwayat?metode=${riwayatFilter}&limit=50`, {
+        cache: 'no-store',
+      });
+      const json = await res.json();
+      if (json.success) {
+        setRiwayatList(json.data || []);
+        if (json.summary) setRiwayatSummary(json.summary);
+        const latestSuccess = (json.data || []).find((item: RiwayatScanItem) => item.status === 'BERHASIL');
+        if (latestSuccess) {
+          setLastScan((prev) => prev || {
+            nama: latestSuccess.nama,
+            waktu: String(latestSuccess.waktu_scan || '').slice(0, 8),
+            foto: latestSuccess.foto || null,
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('Gagal memuat riwayat scan absen:', err);
+    } finally {
+      if (showSpinner) setRiwayatLoading(false);
+    }
+  }, [riwayatFilter]);
+
+  useEffect(() => {
+    fetchRiwayatScan(false);
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        fetchRiwayatScan(false);
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [fetchRiwayatScan]);
 
   // Fetch role dan jadwal akun yang sedang login untuk membatasi opsi target absensi
   useEffect(() => {
@@ -664,17 +795,23 @@ function ScanAbsenInner() {
 
       if (data.success) {
         const nama = data.nama || 'Santri/Guru';
+        playScanBeep('success');
         setLastScan({ nama, waktu: now, foto: data.foto || null });
         setPopup({ type: 'success', title: 'Absen Berhasil! ✅', text: data.message, foto: data.foto || null });
       } else if (data.status === 'SUDAH_ABSEN') {
+        playScanBeep('warning');
         setPopup({ type: 'info', title: 'Sudah Tercatat Hadir ℹ️', text: data.message, foto: data.foto || null });
       } else if (data.status === 'IZIN_SAKIT') {
+        playScanBeep('warning');
         setPopup({ type: 'warning', title: 'Status Tercatat Izin / Sakit', text: data.message, foto: data.foto || null });
       } else if (data.status === 'MODE_LIBUR') {
+        playScanBeep('warning');
         setPopup({ type: 'warning', title: 'Mode Libur Sedang Aktif', text: data.message });
       } else if (data.status === 'TIDAK_ADA_JADWAL') {
+        playScanBeep('warning');
         setPopup({ type: 'warning', title: 'Tidak Ada Jadwal Aktif', text: data.message, foto: data.foto || null });
       } else if (res.status === 404 || data.message?.includes('tidak terdaftar')) {
+        playScanBeep('error');
         // Kartu tidak dikenal → siapkan quick pairing
         setPopup({
           type: 'warning',
@@ -683,12 +820,14 @@ function ScanAbsenInner() {
           unknownCode: barcodeData
         });
       } else if (data.message?.includes('radius pesantren') || data.message?.includes('GPS')) {
+        playScanBeep('warning');
         setPopup({
           type: 'warning',
           title: 'Lokasi Di Luar Radius 📍',
           text: data.message
         });
       } else {
+        playScanBeep('error');
         // Kesalahan server atau status lainnya
         setPopup({
           type: 'error',
@@ -696,8 +835,117 @@ function ScanAbsenInner() {
           text: data.message || 'Terjadi kesalahan saat memproses absensi.'
         });
       }
+      fetchRiwayatScan(false);
     } catch {
+      playScanBeep('error');
       setPopup({ type: 'error', title: 'Koneksi Gagal', text: 'Koneksi ke server terputus.' });
+    }
+  };
+
+  const handleScannerSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = scannerInput.trim();
+    if (!cleanCode || scannerBusyRef.current) return;
+
+    scannerBusyRef.current = true;
+    setScannerLoading(true);
+    try {
+      const res = await fetch('/api/scan-absen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          barcodeData: cleanCode,
+          selectedSchedule,
+          userLat: gpsCoords?.lat,
+          userLng: gpsCoords?.lng,
+          metode: 'scanner',
+        })
+      });
+      const data = await res.json();
+      const now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+      if (data.success) {
+        const nama = data.nama || 'Santri/Guru';
+        playScanBeep('success');
+        setLastScan({ nama, waktu: now, foto: data.foto || null });
+        setScannerFeedback({
+          status: 'BERHASIL',
+          title: 'Absen Berhasil! ✅',
+          message: data.message,
+          nama,
+          nis: data.nis,
+          foto: data.foto || null,
+        });
+      } else if (data.status === 'SUDAH_ABSEN') {
+        playScanBeep('warning');
+        setScannerFeedback({
+          status: 'SUDAH_ABSEN',
+          title: 'Sudah Tercatat Hadir ℹ️',
+          message: data.message,
+          nama: data.nama,
+          nis: data.nis,
+          foto: data.foto || null,
+        });
+      } else if (data.status === 'IZIN_SAKIT') {
+        playScanBeep('warning');
+        setScannerFeedback({
+          status: 'IZIN_SAKIT',
+          title: 'Status Tercatat Izin / Sakit',
+          message: data.message,
+          nama: data.nama,
+          nis: data.nis,
+          foto: data.foto || null,
+        });
+      } else if (data.status === 'MODE_LIBUR') {
+        playScanBeep('warning');
+        setScannerFeedback({
+          status: 'MODE_LIBUR',
+          title: 'Mode Libur Sedang Aktif',
+          message: data.message,
+        });
+      } else if (data.status === 'TIDAK_ADA_JADWAL') {
+        playScanBeep('warning');
+        setScannerFeedback({
+          status: 'TIDAK_ADA_JADWAL',
+          title: 'Tidak Ada Jadwal Aktif',
+          message: data.message,
+          nama: data.nama,
+          nis: data.nis,
+          foto: data.foto || null,
+        });
+      } else if (res.status === 404 || data.status === 'TIDAK_DITEMUKAN' || data.message?.includes('tidak terdaftar')) {
+        playScanBeep('error');
+        setScannerFeedback({
+          status: 'TIDAK_DITEMUKAN',
+          title: 'Kartu Tidak Dikenal',
+          message: data.message || `Kode [${cleanCode}] belum terdaftar.`,
+          unknownCode: cleanCode,
+        });
+      } else {
+        playScanBeep('error');
+        setScannerFeedback({
+          status: 'ERROR',
+          title: data.message?.includes('radius pesantren') || data.message?.includes('GPS') ? 'Lokasi Di Luar Radius 📍' : 'Gagal Memproses Absensi',
+          message: data.message || 'Terjadi kesalahan saat memproses absensi.',
+        });
+      }
+      fetchRiwayatScan(false);
+    } catch {
+      playScanBeep('error');
+      setScannerFeedback({
+        status: 'ERROR',
+        title: 'Koneksi Gagal',
+        message: 'Koneksi ke server terputus.',
+      });
+    } finally {
+      setScannerInput('');
+      setScannerLoading(false);
+      scannerBusyRef.current = false;
+      setTimeout(() => {
+        if (!isScanning) {
+          scannerInputRef.current?.focus({ preventScroll: true });
+        }
+      }, 60);
     }
   };
 
@@ -876,22 +1124,31 @@ function ScanAbsenInner() {
       const now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       stopFaceScanner();
       if (data.success) {
+        playScanBeep('success');
         setLastScan({ nama: detectResult.nama, waktu: now, foto: data.foto || null });
         setPopup({ type: 'success', title: 'Absen Wajah Berhasil! ✅', text: data.message, foto: data.foto || null });
       } else if (data.status === 'SUDAH_ABSEN') {
+        playScanBeep('warning');
         setPopup({ type: 'info', title: 'Sudah Tercatat Hadir ℹ️', text: data.message, foto: data.foto || null });
       } else if (data.status === 'IZIN_SAKIT') {
+        playScanBeep('warning');
         setPopup({ type: 'warning', title: 'Status Tercatat Izin / Sakit', text: data.message, foto: data.foto || null });
       } else if (data.status === 'MODE_LIBUR') {
+        playScanBeep('warning');
         setPopup({ type: 'warning', title: 'Mode Libur Sedang Aktif', text: data.message });
       } else if (data.status === 'TIDAK_ADA_JADWAL') {
+        playScanBeep('warning');
         setPopup({ type: 'warning', title: 'Tidak Ada Jadwal Aktif', text: data.message, foto: data.foto || null });
       } else if (data.message?.includes('radius pesantren') || data.message?.includes('GPS')) {
+        playScanBeep('warning');
         setPopup({ type: 'warning', title: 'Lokasi Di Luar Radius 📍', text: data.message });
       } else {
+        playScanBeep('error');
         setPopup({ type: 'warning', title: 'Gagal Absen', text: data.message || 'Terjadi kesalahan.' });
       }
+      fetchRiwayatScan(false);
     } catch {
+      playScanBeep('error');
       setPopup({ type: 'error', title: 'Koneksi Gagal', text: 'Gagal menghubungi server.' });
     } finally {
       setConfirmPending(false);
@@ -1011,7 +1268,7 @@ function ScanAbsenInner() {
   const canAccessKuponMakan = (['admin', 'staff', 'pengurus_asrama', 'pengasuh', 'pengurus'].includes(userRole) || isPengasuhOrPengurus) && !isMurniGuru;
 
   return (
-    <div className="max-w-xl mx-auto space-y-5 pb-24 animate-[fadeIn_0.5s_ease-out]">
+    <div className="max-w-6xl mx-auto space-y-5 pb-24 animate-[fadeIn_0.5s_ease-out]">
 
       {/* Switcher Tab Terpadu: Mode Manual vs Mode Scan vs Kupon Makan */}
       {/* Kupon Makan disembunyikan untuk murni role guru saja, Mode Manual disembunyikan untuk role tamu */}
@@ -1142,6 +1399,10 @@ function ScanAbsenInner() {
         </div>
       )}
 
+      {/* ====== MAIN 2-COLUMN LAYOUT (SERAGAM DENGAN KUPON MAKAN) ====== */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="lg:col-span-7 space-y-5 min-w-0">
+
       {/* ====== HEADER ====== */}
       <div className="bg-gradient-to-br from-green-700 via-emerald-700 to-teal-800 rounded-3xl p-6 text-white shadow-lg relative overflow-hidden">
         <div className="absolute -top-8 -right-8 opacity-10">
@@ -1260,6 +1521,119 @@ function ScanAbsenInner() {
         {/* ── QR SCANNER ── */}
         {scanMode === 'qr' && (
           <>
+            {/* Kotak Input Scanner USB / Bluetooth + Ketik NIS */}
+            <div className="bg-gray-50 dark:bg-gray-900/80 p-3.5 sm:p-4 rounded-2xl border border-gray-200 dark:border-gray-700/80 space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-gray-700 dark:text-gray-200 flex items-center gap-1.5">
+                  <QrCode size={14} className="text-emerald-600 dark:text-emerald-400" />
+                  Scanner USB / Bluetooth &amp; Input NIS
+                </span>
+                <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                  scannerFocused
+                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                    : 'bg-gray-200/80 text-gray-600 dark:bg-gray-800 dark:text-gray-400'
+                }`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${scannerFocused ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'}`} />
+                  {scannerFocused ? 'Siap Scan' : 'Klik Kotak'}
+                </span>
+              </div>
+
+              <form onSubmit={handleScannerSubmit} className="space-y-2.5">
+                <div className="relative w-full">
+                  <input
+                    ref={scannerInputRef}
+                    type="text"
+                    inputMode={allowVirtualKeyboard ? 'text' : 'none'}
+                    value={scannerInput}
+                    onChange={(e) => setScannerInput(e.target.value)}
+                    onFocus={() => setScannerFocused(true)}
+                    onBlur={() => setScannerFocused(false)}
+                    placeholder="Tempel kartu ke scanner atau ketik NIS lalu Enter..."
+                    disabled={scannerLoading}
+                    className="w-full pl-10 pr-11 py-3 bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-xl font-mono text-xs sm:text-sm focus:border-emerald-500 dark:focus:border-emerald-400 focus:outline-none dark:text-white transition-all"
+                  />
+                  <Search className="absolute left-3.5 top-3.5 text-gray-400" size={17} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAllowVirtualKeyboard((prev) => !prev);
+                      setTimeout(() => scannerInputRef.current?.focus({ preventScroll: true }), 40);
+                    }}
+                    title={allowVirtualKeyboard ? 'Sembunyikan keyboard HP (mode scanner saja)' : 'Munculkan keyboard HP untuk ketik NIS manual'}
+                    aria-label="Toggle Keyboard Manual"
+                    className={`absolute right-2 top-2 p-1.5 rounded-lg transition cursor-pointer ${
+                      allowVirtualKeyboard
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300'
+                        : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
+                    }`}
+                  >
+                    <Keyboard size={16} />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-gray-500 dark:text-gray-400 leading-tight">
+                    {allowVirtualKeyboard
+                      ? 'Mode ketik manual aktif (keyboard layar HP muncul).'
+                      : 'Keyboard layar disembunyikan agar scanner USB/Bluetooth nyaman.'}
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={scannerLoading || !scannerInput.trim()}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all disabled:opacity-45 text-xs shrink-0 cursor-pointer"
+                  >
+                    {scannerLoading ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                    <span>Proses</span>
+                  </button>
+                </div>
+              </form>
+
+              {scannerFeedback && (
+                <div className={`p-3 rounded-xl border text-xs flex items-start gap-3 animate-[fadeIn_0.2s_ease-out] ${
+                  scannerFeedback.status === 'BERHASIL'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : scannerFeedback.status === 'SUDAH_ABSEN'
+                    ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200'
+                    : scannerFeedback.status === 'ERROR'
+                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                    : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                }`}>
+                  {scannerFeedback.foto && (
+                    <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 border border-white/60 shadow-sm">
+                      <img src={scannerFeedback.foto} alt={scannerFeedback.nama || 'Santri'} className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-extrabold text-xs sm:text-sm truncate">{scannerFeedback.title}</p>
+                      <button
+                        type="button"
+                        onClick={() => setScannerFeedback(null)}
+                        className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 shrink-0"
+                        aria-label="Tutup info"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <p className="whitespace-pre-line leading-relaxed opacity-95 break-words">{scannerFeedback.message}</p>
+                    {scannerFeedback.unknownCode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPairingMode('barcode');
+                          setPairingCode(scannerFeedback.unknownCode!);
+                          setShowPairing(true);
+                        }}
+                        className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] transition"
+                      >
+                        <UserPlus size={13} /> Daftarkan Kartu Ini ke Santri
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {!isScanning ? (
               <button
                 ref={startScanBtnRef}
@@ -1503,6 +1877,178 @@ function ScanAbsenInner() {
             )}
           </div>
         )}
+      </div>
+      </div>
+
+      {/* ====== KOLOM KANAN: RINGKASAN & RIWAYAT SCAN TERAKHIR ====== */}
+      <div className="lg:col-span-5 space-y-4 min-w-0 lg:sticky lg:top-20">
+        {/* Ringkasan Cepat Hari Ini */}
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="bg-white dark:bg-gray-800 p-3 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm text-center">
+            <span className="text-[11px] text-gray-400 font-medium block">Berhasil</span>
+            <span className="text-xl font-extrabold text-emerald-500 block mt-0.5 font-mono">{riwayatSummary.totalBerhasil}</span>
+          </div>
+          <div className="bg-white dark:bg-gray-800 p-3 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm text-center">
+            <span className="text-[11px] text-gray-400 font-medium block">Sudah Hadir</span>
+            <span className="text-xl font-extrabold text-blue-500 block mt-0.5 font-mono">{riwayatSummary.totalSudahAbsen}</span>
+          </div>
+          <div className="bg-white dark:bg-gray-800 p-3 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm text-center">
+            <span className="text-[11px] text-gray-400 font-medium block truncate">Luar / Ditolak</span>
+            <span className="text-xl font-extrabold text-amber-500 block mt-0.5 font-mono">{riwayatSummary.totalDitolak}</span>
+          </div>
+        </div>
+
+        {/* Kartu Riwayat Scan Hari Ini — Terakhir discan */}
+        <div className="bg-white dark:bg-gray-800 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden flex flex-col h-[460px] lg:h-[560px]">
+          <div className="p-4 border-b border-gray-100 dark:border-gray-700/80 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Clock size={16} className="text-emerald-500 flex-shrink-0" />
+                <h3 className="font-bold text-sm text-gray-900 dark:text-white truncate">
+                  Riwayat Scan Hari Ini ({riwayatSummary.totalScans})
+                </h3>
+              </div>
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <span className="hidden sm:inline text-[11px] text-gray-400 mr-1">Terakhir discan</span>
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((prev) => !prev)}
+                  title={soundEnabled ? 'Suara scan aktif' : 'Suara scan dimatikan'}
+                  className={`p-1.5 rounded-lg border transition cursor-pointer ${
+                    soundEnabled
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-gray-100 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-400'
+                  }`}
+                >
+                  {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fetchRiwayatScan(true)}
+                  disabled={riwayatLoading}
+                  title="Muat ulang riwayat scan"
+                  className="p-1.5 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-200 border border-gray-200 dark:border-gray-600 transition cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw size={15} className={riwayatLoading ? 'animate-spin' : ''} />
+                </button>
+              </div>
+            </div>
+
+            {/* Filter Metode */}
+            <div className="flex items-center gap-1.5">
+              {[
+                { key: 'all', label: `Semua (${riwayatSummary.totalScans})` },
+                { key: 'qr', label: `QR / Scanner (${riwayatSummary.totalQr})` },
+                { key: 'face', label: `Wajah AI (${riwayatSummary.totalFace})` },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setRiwayatFilter(tab.key as 'all' | 'qr' | 'face')}
+                  className={`flex-1 py-1.5 px-2 rounded-xl text-[11px] font-bold transition cursor-pointer truncate ${
+                    riwayatFilter === tab.key
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-gray-100 dark:bg-gray-900/70 text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700/60 p-2">
+            {riwayatList.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center p-8 text-center text-xs text-gray-400 space-y-2">
+                <Clock size={28} className="opacity-35" />
+                <p>Belum ada riwayat scan absensi hari ini.</p>
+                <p className="text-[11px] opacity-80">Scan QR kamera, Scanner USB/Bluetooth, maupun Wajah AI akan muncul otomatis di sini.</p>
+              </div>
+            ) : (
+              riwayatList.map((r) => {
+                const badgeCls =
+                  r.status === 'BERHASIL'
+                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
+                    : r.status === 'SUDAH_ABSEN'
+                    ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400'
+                    : r.status === 'TIDAK_DITEMUKAN'
+                    ? 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                    : r.status === 'ERROR'
+                    ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400'
+                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400';
+
+                const statusText =
+                  r.status === 'BERHASIL' ? 'BERHASIL'
+                  : r.status === 'SUDAH_ABSEN' ? 'SUDAH HADIR'
+                  : r.status === 'IZIN_SAKIT' ? 'IZIN/SAKIT'
+                  : r.status === 'TIDAK_ADA_JADWAL' ? 'LUAR JADWAL'
+                  : r.status === 'MODE_LIBUR' ? 'MODE LIBUR'
+                  : r.status === 'TIDAK_DITEMUKAN' ? 'TAK DIKENAL'
+                  : 'ERROR';
+
+                const methodLabel =
+                  r.metode === 'face' ? 'Wajah AI'
+                  : r.metode === 'scanner' ? 'Scanner'
+                  : 'QR Kamera';
+
+                const methodCls =
+                  r.metode === 'face'
+                    ? 'text-violet-600 dark:text-violet-400'
+                    : r.metode === 'scanner'
+                    ? 'text-sky-600 dark:text-sky-400'
+                    : 'text-emerald-600 dark:text-emerald-400';
+
+                return (
+                  <div key={r.id} className="p-2.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-900/50 flex items-center justify-between gap-2.5 text-xs transition-colors">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-lg overflow-hidden bg-gray-200 dark:bg-gray-700 flex-shrink-0">
+                        {r.foto ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img src={r.foto} alt={r.nama} className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-gray-400">
+                            <User size={16} />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="font-bold text-gray-900 dark:text-gray-100 truncate">
+                          {r.nama}
+                        </p>
+                        <div className="text-[11px] text-gray-400 truncate flex items-center gap-1.5">
+                          <span className={`font-bold ${methodCls}`}>{methodLabel}</span>
+                          <span>•</span>
+                          <span className="truncate">{r.kamar || (r.tipe_subjek === 'guru' ? 'Guru/Pengurus' : r.nis || '-')}</span>
+                        </div>
+                        {r.jadwal_ringkasan && (
+                          <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
+                            {r.jadwal_ringkasan}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1 flex-shrink-0 text-right">
+                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase whitespace-nowrap ${badgeCls}`}>
+                        {statusText}
+                      </span>
+                      <span className="font-mono text-[10px] text-gray-400">
+                        {String(r.waktu_scan || '').slice(0, 8)} WIB
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="px-4 py-2.5 border-t border-gray-100 dark:border-gray-700/80 bg-gray-50/70 dark:bg-gray-900/40 text-[10px] text-gray-400 flex items-center justify-between">
+            <span>Sinkron otomatis lintas perangkat (15 detik)</span>
+            <span className="font-mono">WIB</span>
+          </div>
+        </div>
+      </div>
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ import {
   recordKamarAttendance,
   recordStudentAttendance,
 } from '@/lib/db/ensureAbsensiUniqueKeys';
+import { recordScanAbsenLog } from '@/lib/db/ensureLogScanAbsenDB';
 
 function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371e3;
@@ -42,6 +43,8 @@ export async function POST(request: NextRequest) {
     }
 
     const { murid_id, selectedSchedule, userLat, userLng } = await request.json();
+    const operatorName = String(auth.user?.nama || auth.user?.real_name || auth.user?.username || 'Operator');
+    const operatorId = Number(auth.user?.userId || auth.user?.id) || null;
 
     if (!murid_id || isNaN(Number(murid_id))) {
       return NextResponse.json({ success: false, message: 'murid_id tidak valid.' }, { status: 400 });
@@ -69,6 +72,20 @@ export async function POST(request: NextRequest) {
     // Cek Mode Libur terlebih dahulu
     const isModeLibur = settingMap['mode_libur'] === '1' || settingMap['mode_libur'] === 'true';
     if (isModeLibur) {
+      await recordScanAbsenLog(db, {
+        tanggal: today,
+        waktuScan: now,
+        tipeSubjek: 'santri',
+        muridId: Number(murid_id) || null,
+        nama: 'Scan Wajah saat Mode Libur',
+        metode: 'face',
+        targetKategori: selectedSchedule || 'otomatis',
+        jadwalRingkasan: 'Mode Libur aktif',
+        status: 'MODE_LIBUR',
+        pesan: 'Mode Libur sedang aktif.',
+        operator: operatorName,
+        operatorId,
+      });
       return NextResponse.json({
         success: false,
         status: 'MODE_LIBUR',
@@ -113,7 +130,7 @@ export async function POST(request: NextRequest) {
 
     // ── Ambil data santri dari DB ──────────────────────────────────
     const [muridRows] = await db.query<RowDataPacket[]>(
-      `SELECT m.murid_id, m.nama, m.nis, m.foto, m.kelas_madin_id, m.kelas_madin_2_id, m.kelas_quran_id, m.kamar_id, k.nama_kamar
+      `SELECT m.murid_id, m.nama, m.nis, m.foto, m.kelas_madin_id, m.kelas_madin_2_id, m.kelas_quran_id, m.kamar_id, k.nama_kamar, k.nama_asrama
        FROM murid m
        LEFT JOIN kamar k ON m.kamar_id = k.kamar_id
        WHERE m.murid_id = ?`,
@@ -357,6 +374,25 @@ export async function POST(request: NextRequest) {
         lines.push(`⚠️ Tidak ditimpa (status tercatat): ${preservedIzinSakit.join(', ')}`);
       }
 
+      await recordScanAbsenLog(db, {
+        tanggal: today,
+        waktuScan: now,
+        tipeSubjek: 'santri',
+        muridId: murid.murid_id,
+        nama: murid.nama,
+        nis: murid.nis,
+        kamar: murid.nama_kamar || null,
+        asrama: murid.nama_asrama || null,
+        foto: murid.foto || null,
+        metode: 'face',
+        targetKategori: targetCategory,
+        jadwalRingkasan: kamarLabel ? `${kamarLabel}, ${newlyRecorded.join(', ')}` : newlyRecorded.join(', '),
+        status: 'BERHASIL',
+        pesan: lines.slice(1).join(' | '),
+        operator: operatorName,
+        operatorId,
+      });
+
       return NextResponse.json({
         success: true,
         status: 'BERHASIL',
@@ -374,6 +410,25 @@ export async function POST(request: NextRequest) {
         'Data tidak ditimpa otomatis agar status Izin/Sakit tetap aman. Ubah lewat Absen Manual jika perlu konfirmasi.',
       ];
       if (kamarLabel) lines.push(`(${kamarLabel} tercatat karena opsi otomatis kamar aktif.)`);
+
+      await recordScanAbsenLog(db, {
+        tanggal: today,
+        waktuScan: now,
+        tipeSubjek: 'santri',
+        muridId: murid.murid_id,
+        nama: murid.nama,
+        nis: murid.nis,
+        kamar: murid.nama_kamar || null,
+        asrama: murid.nama_asrama || null,
+        foto: murid.foto || null,
+        metode: 'face',
+        targetKategori: targetCategory,
+        jadwalRingkasan: preservedIzinSakit.join(', '),
+        status: 'IZIN_SAKIT',
+        pesan: 'Status Izin/Sakit dijaga tidak tertimpa.',
+        operator: operatorName,
+        operatorId,
+      });
 
       return NextResponse.json({
         success: false,
@@ -396,6 +451,25 @@ export async function POST(request: NextRequest) {
       }
       if (kamarLabel) lines.push(`(${kamarLabel} diperbarui.)`);
 
+      await recordScanAbsenLog(db, {
+        tanggal: today,
+        waktuScan: now,
+        tipeSubjek: 'santri',
+        muridId: murid.murid_id,
+        nama: murid.nama,
+        nis: murid.nis,
+        kamar: murid.nama_kamar || null,
+        asrama: murid.nama_asrama || null,
+        foto: murid.foto || null,
+        metode: 'face',
+        targetKategori: targetCategory,
+        jadwalRingkasan: alreadyHadir.join(', '),
+        status: 'SUDAH_ABSEN',
+        pesan: 'Sudah tercatat hadir sebelumnya.',
+        operator: operatorName,
+        operatorId,
+      });
+
       return NextResponse.json({
         success: false,
         status: 'SUDAH_ABSEN',
@@ -414,6 +488,24 @@ export async function POST(request: NextRequest) {
       if (inactiveNotes.length > 0) {
         lines.push(inactiveNotes.slice(0, 3).join('\n'));
       }
+      await recordScanAbsenLog(db, {
+        tanggal: today,
+        waktuScan: now,
+        tipeSubjek: 'santri',
+        muridId: murid.murid_id,
+        nama: murid.nama,
+        nis: murid.nis,
+        kamar: murid.nama_kamar || null,
+        asrama: murid.nama_asrama || null,
+        foto: murid.foto || null,
+        metode: 'face',
+        targetKategori: targetCategory,
+        jadwalRingkasan: kamarLabel,
+        status: 'BERHASIL',
+        pesan: inactiveNotes.slice(0, 2).join(' | ') || kamarLabel,
+        operator: operatorName,
+        operatorId,
+      });
       return NextResponse.json({
         success: true,
         status: 'BERHASIL',
@@ -432,6 +524,25 @@ export async function POST(request: NextRequest) {
     } else {
       noScheduleLines.push('Tidak ada jadwal yang terdaftar hari ini pada kategori yang dipilih.');
     }
+
+    await recordScanAbsenLog(db, {
+      tanggal: today,
+      waktuScan: now,
+      tipeSubjek: 'santri',
+      muridId: murid.murid_id,
+      nama: murid.nama,
+      nis: murid.nis,
+      kamar: murid.nama_kamar || null,
+      asrama: murid.nama_asrama || null,
+      foto: murid.foto || null,
+      metode: 'face',
+      targetKategori: targetCategory,
+      jadwalRingkasan: 'Tidak ada jadwal aktif',
+      status: 'TIDAK_ADA_JADWAL',
+      pesan: inactiveNotes.slice(0, 2).join(' | ') || 'Tidak ada jadwal aktif pada kategori yang dipilih.',
+      operator: operatorName,
+      operatorId,
+    });
 
     return NextResponse.json({
       success: false,
