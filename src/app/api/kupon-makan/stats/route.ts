@@ -160,7 +160,7 @@ export async function GET(request: NextRequest) {
 
     const nowWib = new Date();
     const today = dateParam || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(nowWib);
-    const { activeKode, activeNama, sessions } = await detectActiveSesiWIB();
+    const { activeKode, activeNama, isWithinWindow, sessions } = await detectActiveSesiWIB();
 
     const [riwayatCond, riwayatParams] = buildRiwayatAsramaCond();
 
@@ -301,6 +301,7 @@ export async function GET(request: NextRequest) {
       tanggal: today,
       activeSesi: activeKode,
       activeNama,
+      isWithinWindow,
       sessions,
       porsiPerSesi,
       stats: {

@@ -21,7 +21,7 @@ interface SantriInfo {
 }
 
 interface ScanResult {
-  status: 'BERHASIL' | 'DISPENSASI' | 'TUNGGAKAN' | 'SUDAH_AMBIL' | 'TIDAK_DITEMUKAN' | 'ERROR';
+  status: 'BERHASIL' | 'DISPENSASI' | 'TUNGGAKAN' | 'SUDAH_AMBIL' | 'DI_LUAR_JAM' | 'TIDAK_DITEMUKAN' | 'ERROR';
   message: string;
   santri?: SantriInfo;
   sesi?: string;
@@ -75,7 +75,10 @@ const formatScanAlertMessage = (msg: string): string => {
 
 export default function KuponMakanPage() {
   const [sessions, setSessions] = useState<SesiMakan[]>([]);
-  const [activeSesi, setActiveSesi] = useState<string>('siang');
+  const [activeSesi, setActiveSesi] = useState<string>('');
+  const [isManualSesi, setIsManualSesi] = useState<boolean>(false);
+  const [isWithinMealWindow, setIsWithinMealWindow] = useState<boolean>(true);
+  const [detectedSesiKode, setDetectedSesiKode] = useState<string>('');
   const [presetAktif, setPresetAktif] = useState<string>('reguler_2x');
   const [porsiPerSesi, setPorsiPerSesi] = useState<Record<string, number>>({});
   
@@ -153,6 +156,10 @@ export default function KuponMakanPage() {
   const isCameraActiveRef = useRef(false);
   const isScanningRef = useRef(false);
   const lastCameraScanRef = useRef<{ code: string; time: number }>({ code: '', time: 0 });
+  const isManualSesiRef = useRef<boolean>(false);
+  useEffect(() => {
+    isManualSesiRef.current = isManualSesi;
+  }, [isManualSesi]);
   const handleScanRef = useRef<(code: string, forceDispensasi?: boolean, catatan?: string) => Promise<void>>(async () => {});
   const scrollTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const scrollTargetAfterScanRef = useRef<'result' | 'scanner'>('result');
@@ -273,11 +280,22 @@ export default function KuponMakanPage() {
           setSessions(json.sessions);
           setEditableSessions(JSON.parse(JSON.stringify(json.sessions)));
         }
-        if (json.activeSesi) {
+        if (typeof json.isWithinWindow === 'boolean') {
+          setIsWithinMealWindow(json.isWithinWindow);
+        }
+        const liveKode = json.activeSesi || '';
+        setDetectedSesiKode(liveKode);
+        if (!isManualSesiRef.current) {
+          setActiveSesi(liveKode);
+        } else if (json.sessions) {
           setActiveSesi(prev => {
-            // Jika user belum memilih secara manual atau sesi sebelumnya tidak aktif, ikuti database
-            const isPrevActive = json.sessions?.some((s: SesiMakan) => s.kode_sesi === prev && s.is_aktif === 1);
-            return isPrevActive ? prev : json.activeSesi;
+            const isPrevStillValid = json.sessions.some((s: SesiMakan) => s.kode_sesi === prev && s.is_aktif === 1);
+            if (!isPrevStillValid) {
+              setIsManualSesi(false);
+              isManualSesiRef.current = false;
+              return liveKode;
+            }
+            return prev;
           });
         }
         if (json.settings?.preset_aktif) {
@@ -349,7 +367,8 @@ export default function KuponMakanPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           barcodeData: cleanCode,
-          sesi: activeSesi,
+          sesi: isManualSesiRef.current || forceDispensasi ? activeSesi : '',
+          isManualSesi: isManualSesiRef.current,
           forceDispensasi,
           catatanDispensasi: catatan
         })
@@ -402,6 +421,13 @@ export default function KuponMakanPage() {
           totalTunggakan: json.data.totalTunggakan,
           tunggakan: json.data.tunggakan,
           crossAsramaWarning: json.crossAsramaWarning
+        });
+      } else if (json.status === 'DI_LUAR_JAM') {
+        playSound('warning');
+        scrollTargetAfterScanRef.current = 'result';
+        setLastResult({
+          status: 'DI_LUAR_JAM',
+          message: json.message || 'Di luar jam sesi makan aktif.'
         });
       } else {
         playSound('error');
@@ -954,10 +980,30 @@ export default function KuponMakanPage() {
               <span>Sesi Makan Aktif:</span>
             </div>
 
-            {currentSesiObj && (
-              <div className="flex justify-center">
+            {currentSesiObj ? (
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
                 <span className="text-xs font-mono font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-full border border-slate-200/60 dark:border-slate-700">
                   {currentSesiObj.jam_mulai.substring(0, 5)} - {currentSesiObj.jam_selesai.substring(0, 5)} WIB
+                </span>
+                {isManualSesi && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsManualSesi(false);
+                      isManualSesiRef.current = false;
+                      setActiveSesi(detectedSesiKode);
+                    }}
+                    className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300/70 dark:border-amber-800 hover:bg-amber-200 dark:hover:bg-amber-900/60 transition cursor-pointer"
+                    title="Kembalikan ke deteksi sesi otomatis sesuai jam WIB"
+                  >
+                    Manual · Kembali ke Otomatis
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex justify-center">
+                <span className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 px-3 py-1 rounded-full border border-amber-200 dark:border-amber-800">
+                  Di Luar Jam Makan (pilih sesi manual jika perlu)
                 </span>
               </div>
             )}
@@ -972,7 +1018,12 @@ export default function KuponMakanPage() {
               return (
                 <button
                   key={ses.id}
-                  onClick={() => setActiveSesi(ses.kode_sesi)}
+                  onClick={() => {
+                    const useManual = !(isWithinMealWindow && ses.kode_sesi === detectedSesiKode);
+                    setIsManualSesi(useManual);
+                    isManualSesiRef.current = useManual;
+                    setActiveSesi(ses.kode_sesi);
+                  }}
                   className={`w-full sm:flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
                     isSelected
                       ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
@@ -1157,6 +1208,20 @@ export default function KuponMakanPage() {
                       <span className="self-start sm:self-center text-xs font-bold bg-white/20 px-3 py-1 rounded-full whitespace-nowrap flex-shrink-0">
                         BELUM LUNAS
                       </span>
+                    </div>
+                  )}
+
+                  {lastResult.status === 'DI_LUAR_JAM' && (
+                    <div className="p-4 rounded-xl bg-amber-600 text-white space-y-1.5 min-w-0 overflow-hidden shadow-lg shadow-amber-600/20">
+                      <div className="flex items-center gap-2.5 sm:gap-3">
+                        <Clock size={28} className="flex-shrink-0 sm:w-8 sm:h-8" />
+                        <div className="text-base sm:text-lg font-extrabold uppercase tracking-wide leading-tight">
+                          DI LUAR JAM SESI MAKAN
+                        </div>
+                      </div>
+                      <div className="text-xs opacity-90 leading-relaxed break-words [overflow-wrap:anywhere]">
+                        {formatScanAlertMessage(lastResult.message)}
+                      </div>
                     </div>
                   )}
 

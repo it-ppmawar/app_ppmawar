@@ -3,6 +3,11 @@ import { NextRequest } from 'next/server';
 import { requireAttendanceOperator } from '@/lib/auth/attendanceAuth';
 import db from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
+import {
+  ensureAbsensiUniqueKeys,
+  recordKamarAttendance,
+  recordStudentAttendance,
+} from '@/lib/db/ensureAbsensiUniqueKeys';
 
 function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371e3;
@@ -53,13 +58,25 @@ export async function POST(request: NextRequest) {
     };
     const hariDB = hariMap[hariIni] || hariIni;
 
-    // ── Ambil pengaturan sistem (waktu tenggang, mulai, dan lokasi GPS) ──
+    // ── Ambil pengaturan sistem (waktu tenggang, mulai, lokasi GPS, mode libur, dan opsi absensi kamar) ──
     const [settingRows] = await db.query<RowDataPacket[]>(
       `SELECT nama_pengaturan, nilai FROM pengaturan_absensi_otomatis
-       WHERE nama_pengaturan IN ('waktu_tenggang_absensi', 'waktu_mulai_absensi', 'lat_pesantren', 'lng_pesantren', 'radius_absen', 'gps_scan_absen_wajib')`
+       WHERE nama_pengaturan IN ('waktu_tenggang_absensi', 'waktu_mulai_absensi', 'lat_pesantren', 'lng_pesantren', 'radius_absen', 'gps_scan_absen_wajib', 'mode_libur', 'scan_absen_kamar_otomatis')`
     );
     const settingMap: Record<string, string> = {};
     for (const row of settingRows) settingMap[row.nama_pengaturan] = row.nilai;
+
+    // Cek Mode Libur terlebih dahulu
+    const isModeLibur = settingMap['mode_libur'] === '1' || settingMap['mode_libur'] === 'true';
+    if (isModeLibur) {
+      return NextResponse.json({
+        success: false,
+        status: 'MODE_LIBUR',
+        message: 'Mode Libur sedang aktif. Pencatatan absensi melalui Face AI ditangguhkan sementara.',
+      }, { status: 403 });
+    }
+
+    const isScanKamarEnabled = settingMap['scan_absen_kamar_otomatis'] === '1' || settingMap['scan_absen_kamar_otomatis'] === 'true';
 
     // Validasi Smart GPS jika diwajibkan
     const isGpsRequired = settingMap['gps_scan_absen_wajib'] === '1' ||
@@ -96,7 +113,7 @@ export async function POST(request: NextRequest) {
 
     // ── Ambil data santri dari DB ──────────────────────────────────
     const [muridRows] = await db.query<RowDataPacket[]>(
-      `SELECT m.murid_id, m.nama, m.nis, m.foto, m.kelas_madin_id, m.kelas_quran_id, m.kamar_id, k.nama_kamar
+      `SELECT m.murid_id, m.nama, m.nis, m.foto, m.kelas_madin_id, m.kelas_madin_2_id, m.kelas_quran_id, m.kamar_id, k.nama_kamar
        FROM murid m
        LEFT JOIN kamar k ON m.kamar_id = k.kamar_id
        WHERE m.murid_id = ?`,
@@ -111,39 +128,56 @@ export async function POST(request: NextRequest) {
     }
 
     const murid = muridRows[0];
-    const recordedMessages: string[] = [];
+    const uniqueKeys = await ensureAbsensiUniqueKeys(db);
+    const newlyRecorded: string[] = [];
+    const alreadyHadir: string[] = [];
+    const preservedIzinSakit: string[] = [];
+    const inactiveNotes: string[] = [];
+    let kamarOutcome: 'masuk' | 'update_keluar' | null = null;
+
     const waktuTenggangJam = !isNaN(parseFloat(settingMap['waktu_tenggang_absensi']))
       ? parseFloat(settingMap['waktu_tenggang_absensi']) : 2;
     const waktuMulaiMenit = !isNaN(parseFloat(settingMap['waktu_mulai_absensi']))
       ? parseFloat(settingMap['waktu_mulai_absensi']) : 30;
 
     const parseTimeToSec = (tStr: string) => {
-      const [h, m, s] = String(tStr).split(':').map(Number);
+      const normalized = String(tStr || '').replace('.', ':');
+      const [h, m, s] = normalized.split(':').map(Number);
       return (h || 0) * 3600 + (m || 0) * 60 + (s || 0);
+    };
+    const fmtSecsHHMM = (secs: number) => {
+      const safe = ((Math.floor(secs) % 86400) + 86400) % 86400;
+      const hh = String(Math.floor(safe / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((safe % 3600) / 60)).padStart(2, '0');
+      return `${hh}:${mm}`;
     };
     const nowSecs = parseTimeToSec(now);
     const tenggangSecs = waktuTenggangJam * 3600;
 
     const targetCategory = selectedSchedule || 'otomatis';
 
-    // ── A. Absensi Kamar (Harian) ──────────────────────────────────
-    if (murid.kamar_id) {
-      const [existingKamar] = await db.query<RowDataPacket[]>(
-        'SELECT absensi_kamar_id FROM absensi_kamar WHERE murid_id = ? AND kamar_id = ? AND tanggal = ?',
-        [murid.murid_id, murid.kamar_id, today]
-      );
-      if (existingKamar.length === 0) {
-        await db.query(
-          'INSERT INTO absensi_kamar (kamar_id, murid_id, tanggal, waktu_masuk, status) VALUES (?, ?, ?, ?, ?)',
-          [murid.kamar_id, murid.murid_id, today, now, 'Masuk']
-        );
+    const pushAttendanceOutcome = (
+      label: string,
+      res: Awaited<ReturnType<typeof recordStudentAttendance>>
+    ) => {
+      if (res.outcome === 'recorded') {
+        newlyRecorded.push(label);
+      } else if (res.outcome === 'already_hadir') {
+        alreadyHadir.push(label);
       } else {
-        await db.query(
-          'UPDATE absensi_kamar SET waktu_keluar = ?, status = ? WHERE murid_id = ? AND kamar_id = ? AND tanggal = ?',
-          [now, 'Masuk', murid.murid_id, murid.kamar_id, today]
-        );
+        preservedIzinSakit.push(`${label} (${res.existingStatus})`);
       }
-      recordedMessages.push('Absensi kamar');
+    };
+
+    // ── A. Absensi Kamar (Opsional — hanya tercatat jika toggle pengaturan aktif) ──
+    if (isScanKamarEnabled && murid.kamar_id) {
+      kamarOutcome = await recordKamarAttendance(db, {
+        kamarId: murid.kamar_id,
+        muridId: murid.murid_id,
+        tanggal: today,
+        waktu: now,
+        hasUniqueKey: uniqueKeys.absensi_kamar,
+      });
     }
 
     // ── B. Kegiatan Asrama & Pesantren ─────────────────────────────
@@ -152,95 +186,103 @@ export async function POST(request: NextRequest) {
         'SELECT kegiatan_id, nama_kegiatan, jam_mulai, jam_selesai FROM jadwal_kegiatan WHERE hari = ? AND (kamar_id = ? OR kamar_id IS NULL)',
         [hariDB, murid.kamar_id]
       );
-      for (const k of allKegiatan) {
-        const mulaiSecs = parseTimeToSec(k.jam_mulai);
-        const selesaiSecs = parseTimeToSec(k.jam_selesai);
-        const earlySecs = mulaiSecs - waktuMulaiMenit * 60;
-        const lateSecs = selesaiSecs + tenggangSecs;
-
-        if (nowSecs >= earlySecs && nowSecs <= lateSecs) {
-          // 1. Inisialisasi teman sekamar/kegiatan yang belum scan sebagai Alpha (Scoped Auto-Alpa)
-          await db.query(
-            `INSERT IGNORE INTO absensi_kegiatan (kegiatan_id, murid_id, tanggal, status, keterangan)
-             SELECT ?, m2.murid_id, ?, 'Alpha', 'Belum Scan'
-             FROM murid m2
-             WHERE (m2.kamar_id = ? OR ? IS NULL)
-               AND m2.murid_id != ?
-               AND NOT EXISTS (
-                 SELECT 1 FROM absensi_kegiatan a2 
-                 WHERE a2.kegiatan_id = ? AND a2.murid_id = m2.murid_id AND a2.tanggal = ?
-               )`,
-            [k.kegiatan_id, today, murid.kamar_id, murid.kamar_id, murid.murid_id, k.kegiatan_id, today]
-          );
-
-          // 2. Tandai santri yang melakukan scan sebagai Hadir
-          const [ext] = await db.query<RowDataPacket[]>(
-            'SELECT absensi_kegiatan_id FROM absensi_kegiatan WHERE murid_id = ? AND kegiatan_id = ? AND tanggal = ?',
-            [murid.murid_id, k.kegiatan_id, today]
-          );
-          if (ext.length === 0) {
-            await db.query(
-              'INSERT INTO absensi_kegiatan (kegiatan_id, murid_id, tanggal, status, keterangan) VALUES (?, ?, ?, ?, ?)',
-              [k.kegiatan_id, murid.murid_id, today, 'Hadir', 'Face AI']
-            );
-          } else {
-            await db.query(
-              'UPDATE absensi_kegiatan SET status = ?, keterangan = ? WHERE murid_id = ? AND kegiatan_id = ? AND tanggal = ?',
-              ['Hadir', 'Face AI', murid.murid_id, k.kegiatan_id, today]
-            );
-          }
-          recordedMessages.push(`Kegiatan "${k.nama_kegiatan}"`);
-        }
-      }
-    }
-
-    // ── C. Madrasah Diniyah (Madin) ────────────────────────────────
-    if (targetCategory === 'madin' || targetCategory === 'otomatis' || targetCategory === '') {
-      if (murid.kelas_madin_id) {
-        const [allMadin] = await db.query<RowDataPacket[]>(
-          'SELECT j.jadwal_id, j.mata_pelajaran, j.jam_mulai, j.jam_selesai FROM jadwal_madin j WHERE j.kelas_madin_id = ? AND j.hari = ?',
-          [murid.kelas_madin_id, hariDB]
-        );
-        for (const m of allMadin) {
-          const mulaiSecs = parseTimeToSec(m.jam_mulai);
-          const selesaiSecs = parseTimeToSec(m.jam_selesai);
+      if (allKegiatan.length > 0) {
+        for (const k of allKegiatan) {
+          const mulaiSecs = parseTimeToSec(k.jam_mulai);
+          const selesaiSecs = parseTimeToSec(k.jam_selesai);
           const earlySecs = mulaiSecs - waktuMulaiMenit * 60;
           const lateSecs = selesaiSecs + tenggangSecs;
 
           if (nowSecs >= earlySecs && nowSecs <= lateSecs) {
-            // 1. Inisialisasi santri sekelas Madin yang belum scan sebagai Alpha (Scoped Auto-Alpa)
+            // 1. Inisialisasi teman sekamar/kegiatan yang belum scan sebagai Alpha (Scoped Auto-Alpa)
             await db.query(
-              `INSERT IGNORE INTO absensi (jadwal_madin_id, murid_id, tanggal, status, keterangan)
+              `INSERT IGNORE INTO absensi_kegiatan (kegiatan_id, murid_id, tanggal, status, keterangan)
                SELECT ?, m2.murid_id, ?, 'Alpha', 'Belum Scan'
                FROM murid m2
-               WHERE (m2.kelas_madin_id = ? OR m2.kelas_madin_2_id = ?)
+               WHERE (m2.kamar_id = ? OR ? IS NULL)
                  AND m2.murid_id != ?
                  AND NOT EXISTS (
-                   SELECT 1 FROM absensi a2 
-                   WHERE a2.jadwal_madin_id = ? AND a2.murid_id = m2.murid_id AND a2.tanggal = ?
+                   SELECT 1 FROM absensi_kegiatan a2 
+                   WHERE a2.kegiatan_id = ? AND a2.murid_id = m2.murid_id AND a2.tanggal = ?
                  )`,
-              [m.jadwal_id, today, murid.kelas_madin_id, murid.kelas_madin_id, murid.murid_id, m.jadwal_id, today]
+              [k.kegiatan_id, today, murid.kamar_id, murid.kamar_id, murid.murid_id, k.kegiatan_id, today]
             );
 
-            // 2. Tandai santri yang melakukan scan sebagai Hadir
-            const [ext] = await db.query<RowDataPacket[]>(
-              'SELECT absensi_id FROM absensi WHERE murid_id = ? AND jadwal_madin_id = ? AND tanggal = ?',
-              [murid.murid_id, m.jadwal_id, today]
-            );
-            if (ext.length === 0) {
-              await db.query(
-                'INSERT INTO absensi (jadwal_madin_id, murid_id, tanggal, status, keterangan) VALUES (?, ?, ?, ?, ?)',
-                [m.jadwal_id, murid.murid_id, today, 'Hadir', 'Face AI']
-              );
-            } else {
-              await db.query(
-                'UPDATE absensi SET status = ?, keterangan = ? WHERE murid_id = ? AND jadwal_madin_id = ? AND tanggal = ?',
-                ['Hadir', 'Face AI', murid.murid_id, m.jadwal_id, today]
-              );
-            }
-            recordedMessages.push(`Madin (${m.mata_pelajaran})`);
+            // 2. Tandai santri yang melakukan scan sebagai Hadir (tanpa duplikat & tanpa menimpa Hadir/Izin/Sakit)
+            const outcome = await recordStudentAttendance(db, {
+              table: 'absensi_kegiatan',
+              schedId: k.kegiatan_id,
+              muridId: murid.murid_id,
+              tanggal: today,
+              keterangan: 'Face AI',
+              hasUniqueKey: uniqueKeys.absensi_kegiatan,
+            });
+            pushAttendanceOutcome(`Kegiatan "${k.nama_kegiatan}"`, outcome);
+          } else if (nowSecs > lateSecs) {
+            inactiveNotes.push(`⛔ Kegiatan "${k.nama_kegiatan}": waktu absen telah lewat (batas ${fmtSecsHHMM(lateSecs)} WIB)`);
+          } else if (nowSecs < earlySecs) {
+            inactiveNotes.push(`⏱️ Kegiatan "${k.nama_kegiatan}": belum dibuka (buka ${fmtSecsHHMM(earlySecs)} WIB)`);
           }
         }
+      } else if (targetCategory === 'kegiatan') {
+        inactiveNotes.push('Tidak ada jadwal kegiatan terdaftar hari ini.');
+      }
+    }
+
+    // ── C. Madrasah Diniyah (Madin) — mendukung kelas_madin_id & kelas_madin_2_id ──
+    if (targetCategory === 'madin' || targetCategory === 'otomatis' || targetCategory === '') {
+      const madinKelasIds = [murid.kelas_madin_id, murid.kelas_madin_2_id].filter(Boolean);
+      if (madinKelasIds.length > 0) {
+        const placeholders = madinKelasIds.map(() => '?').join(',');
+        const [allMadin] = await db.query<RowDataPacket[]>(
+          `SELECT j.jadwal_id, j.mata_pelajaran, j.jam_mulai, j.jam_selesai, j.kelas_madin_id
+           FROM jadwal_madin j
+           WHERE j.kelas_madin_id IN (${placeholders}) AND j.hari = ?`,
+          [...madinKelasIds, hariDB]
+        );
+        if (allMadin.length > 0) {
+          for (const m of allMadin) {
+            const mulaiSecs = parseTimeToSec(m.jam_mulai);
+            const selesaiSecs = parseTimeToSec(m.jam_selesai);
+            const earlySecs = mulaiSecs - waktuMulaiMenit * 60;
+            const lateSecs = selesaiSecs + tenggangSecs;
+
+            if (nowSecs >= earlySecs && nowSecs <= lateSecs) {
+              // 1. Inisialisasi santri sekelas Madin yang belum scan sebagai Alpha (Scoped Auto-Alpa)
+              await db.query(
+                `INSERT IGNORE INTO absensi (jadwal_madin_id, murid_id, tanggal, status, keterangan)
+                 SELECT ?, m2.murid_id, ?, 'Alpha', 'Belum Scan'
+                 FROM murid m2
+                 WHERE (m2.kelas_madin_id = ? OR m2.kelas_madin_2_id = ?)
+                   AND m2.murid_id != ?
+                   AND NOT EXISTS (
+                     SELECT 1 FROM absensi a2 
+                     WHERE a2.jadwal_madin_id = ? AND a2.murid_id = m2.murid_id AND a2.tanggal = ?
+                   )`,
+                [m.jadwal_id, today, m.kelas_madin_id, m.kelas_madin_id, murid.murid_id, m.jadwal_id, today]
+              );
+
+              // 2. Tandai santri yang melakukan scan sebagai Hadir (tanpa duplikat & tanpa menimpa Hadir/Izin/Sakit)
+              const outcome = await recordStudentAttendance(db, {
+                table: 'absensi',
+                schedId: m.jadwal_id,
+                muridId: murid.murid_id,
+                tanggal: today,
+                keterangan: 'Face AI',
+                hasUniqueKey: uniqueKeys.absensi,
+              });
+              pushAttendanceOutcome(`Madin (${m.mata_pelajaran})`, outcome);
+            } else if (nowSecs > lateSecs) {
+              inactiveNotes.push(`⛔ Madin "${m.mata_pelajaran}": waktu absen telah lewat (batas ${fmtSecsHHMM(lateSecs)} WIB)`);
+            } else if (nowSecs < earlySecs) {
+              inactiveNotes.push(`⏱️ Madin "${m.mata_pelajaran}": belum dibuka (buka ${fmtSecsHHMM(earlySecs)} WIB)`);
+            }
+          }
+        } else if (targetCategory === 'madin') {
+          inactiveNotes.push('Tidak ada pelajaran Madin terdaftar hari ini.');
+        }
+      } else if (targetCategory === 'madin') {
+        inactiveNotes.push('Santri belum terdaftar di kelas Madin.');
       }
     }
 
@@ -251,56 +293,150 @@ export async function POST(request: NextRequest) {
           'SELECT j.id as jadwal_id, j.mata_pelajaran, j.jam_mulai, j.jam_selesai FROM jadwal_quran j WHERE j.kelas_quran_id = ? AND j.hari = ?',
           [murid.kelas_quran_id, hariDB]
         );
-        for (const q of allQuran) {
-          const mulaiSecs = parseTimeToSec(q.jam_mulai);
-          const selesaiSecs = parseTimeToSec(q.jam_selesai);
-          const earlySecs = mulaiSecs - waktuMulaiMenit * 60;
-          const lateSecs = selesaiSecs + tenggangSecs;
+        if (allQuran.length > 0) {
+          for (const q of allQuran) {
+            const mulaiSecs = parseTimeToSec(q.jam_mulai);
+            const selesaiSecs = parseTimeToSec(q.jam_selesai);
+            const earlySecs = mulaiSecs - waktuMulaiMenit * 60;
+            const lateSecs = selesaiSecs + tenggangSecs;
 
-          if (nowSecs >= earlySecs && nowSecs <= lateSecs) {
-            // 1. Inisialisasi santri sekelas Quran yang belum scan sebagai Alpha (Scoped Auto-Alpa)
-            await db.query(
-              `INSERT IGNORE INTO absensi_quran (jadwal_quran_id, murid_id, tanggal, status, keterangan)
-               SELECT ?, m2.murid_id, ?, 'Alpha', 'Belum Scan'
-               FROM murid m2
-               WHERE m2.kelas_quran_id = ?
-                 AND m2.murid_id != ?
-                 AND NOT EXISTS (
-                   SELECT 1 FROM absensi_quran a2 
-                   WHERE a2.jadwal_quran_id = ? AND a2.murid_id = m2.murid_id AND a2.tanggal = ?
-                 )`,
-              [q.jadwal_id, today, murid.kelas_quran_id, murid.murid_id, q.jadwal_id, today]
-            );
+            if (nowSecs >= earlySecs && nowSecs <= lateSecs) {
+              // 1. Inisialisasi santri sekelas Quran yang belum scan sebagai Alpha (Scoped Auto-Alpa)
+              await db.query(
+                `INSERT IGNORE INTO absensi_quran (jadwal_quran_id, murid_id, tanggal, status, keterangan)
+                 SELECT ?, m2.murid_id, ?, 'Alpha', 'Belum Scan'
+                 FROM murid m2
+                 WHERE m2.kelas_quran_id = ?
+                   AND m2.murid_id != ?
+                   AND NOT EXISTS (
+                     SELECT 1 FROM absensi_quran a2 
+                     WHERE a2.jadwal_quran_id = ? AND a2.murid_id = m2.murid_id AND a2.tanggal = ?
+                   )`,
+                [q.jadwal_id, today, murid.kelas_quran_id, murid.murid_id, q.jadwal_id, today]
+              );
 
-            // 2. Tandai santri yang melakukan scan sebagai Hadir
-            const [ext] = await db.query<RowDataPacket[]>(
-              'SELECT absensi_quran_id FROM absensi_quran WHERE murid_id = ? AND jadwal_quran_id = ? AND tanggal = ?',
-              [murid.murid_id, q.jadwal_id, today]
-            );
-            if (ext.length === 0) {
-              await db.query(
-                'INSERT INTO absensi_quran (jadwal_quran_id, murid_id, tanggal, status, keterangan) VALUES (?, ?, ?, ?, ?)',
-                [q.jadwal_id, murid.murid_id, today, 'Hadir', 'Face AI']
-              );
-            } else {
-              await db.query(
-                'UPDATE absensi_quran SET status = ?, keterangan = ? WHERE murid_id = ? AND jadwal_quran_id = ? AND tanggal = ?',
-                ['Hadir', 'Face AI', murid.murid_id, q.jadwal_id, today]
-              );
+              // 2. Tandai santri yang melakukan scan sebagai Hadir (tanpa duplikat & tanpa menimpa Hadir/Izin/Sakit)
+              const outcome = await recordStudentAttendance(db, {
+                table: 'absensi_quran',
+                schedId: q.jadwal_id,
+                muridId: murid.murid_id,
+                tanggal: today,
+                keterangan: 'Face AI',
+                hasUniqueKey: uniqueKeys.absensi_quran,
+              });
+              pushAttendanceOutcome(`MQ (${q.mata_pelajaran})`, outcome);
+            } else if (nowSecs > lateSecs) {
+              inactiveNotes.push(`⛔ MQ "${q.mata_pelajaran}": waktu absen telah lewat (batas ${fmtSecsHHMM(lateSecs)} WIB)`);
+            } else if (nowSecs < earlySecs) {
+              inactiveNotes.push(`⏱️ MQ "${q.mata_pelajaran}": belum dibuka (buka ${fmtSecsHHMM(earlySecs)} WIB)`);
             }
-            recordedMessages.push(`MQ (${q.mata_pelajaran})`);
           }
+        } else if (targetCategory === 'quran') {
+          inactiveNotes.push('Tidak ada pelajaran MQ terdaftar hari ini.');
         }
+      } else if (targetCategory === 'quran') {
+        inactiveNotes.push('Santri belum terdaftar di kelas MQ.');
       }
     }
 
-    const msgDetail = recordedMessages.length > 0
-      ? recordedMessages.join(', ')
-      : 'Absensi harian tercatat';
+    const kamarLabel = kamarOutcome === 'masuk'
+      ? 'Absensi kamar (Masuk)'
+      : kamarOutcome === 'update_keluar'
+      ? 'Absensi kamar (perbarui waktu keluar)'
+      : null;
+
+    if (newlyRecorded.length > 0) {
+      const lines: string[] = [`✅ ${murid.nama} (${murid.nis})`];
+      if (kamarLabel) lines.push(`${kamarLabel} & ${newlyRecorded.join(', ')} berhasil dicatat via Face AI pada ${now}!`);
+      else lines.push(`${newlyRecorded.join(', ')} berhasil dicatat via Face AI pada ${now}!`);
+
+      if (alreadyHadir.length > 0) {
+        lines.push(`ℹ️ Sudah tercatat hadir sebelumnya: ${alreadyHadir.join(', ')}`);
+      }
+      if (preservedIzinSakit.length > 0) {
+        lines.push(`⚠️ Tidak ditimpa (status tercatat): ${preservedIzinSakit.join(', ')}`);
+      }
+
+      return NextResponse.json({
+        success: true,
+        status: 'BERHASIL',
+        message: lines.join('\n'),
+        nama: murid.nama,
+        nis: murid.nis,
+        foto: murid.foto || null,
+      });
+    }
+
+    if (preservedIzinSakit.length > 0 && alreadyHadir.length === 0) {
+      const lines: string[] = [
+        `⚠️ ${murid.nama} (${murid.nis})`,
+        `Status tercatat: ${preservedIzinSakit.join(', ')}.`,
+        'Data tidak ditimpa otomatis agar status Izin/Sakit tetap aman. Ubah lewat Absen Manual jika perlu konfirmasi.',
+      ];
+      if (kamarLabel) lines.push(`(${kamarLabel} tercatat karena opsi otomatis kamar aktif.)`);
+
+      return NextResponse.json({
+        success: false,
+        status: 'IZIN_SAKIT',
+        message: lines.join('\n'),
+        nama: murid.nama,
+        nis: murid.nis,
+        foto: murid.foto || null,
+      });
+    }
+
+    if (alreadyHadir.length > 0) {
+      const lines: string[] = [
+        `ℹ️ ${murid.nama} (${murid.nis})`,
+        `Sudah tercatat hadir pada:\n• ${alreadyHadir.join('\n• ')}`,
+        'Data tidak dicatat ganda.',
+      ];
+      if (preservedIzinSakit.length > 0) {
+        lines.push(`⚠️ Status tetap dijaga: ${preservedIzinSakit.join(', ')}`);
+      }
+      if (kamarLabel) lines.push(`(${kamarLabel} diperbarui.)`);
+
+      return NextResponse.json({
+        success: false,
+        status: 'SUDAH_ABSEN',
+        message: lines.join('\n'),
+        nama: murid.nama,
+        nis: murid.nis,
+        foto: murid.foto || null,
+      });
+    }
+
+    if (kamarLabel) {
+      const lines: string[] = [
+        `✅ ${murid.nama} (${murid.nis})`,
+        `${kamarLabel} berhasil dicatat via Face AI pada ${now}.`,
+      ];
+      if (inactiveNotes.length > 0) {
+        lines.push(inactiveNotes.slice(0, 3).join('\n'));
+      }
+      return NextResponse.json({
+        success: true,
+        status: 'BERHASIL',
+        message: lines.join('\n'),
+        nama: murid.nama,
+        nis: murid.nis,
+        foto: murid.foto || null,
+      });
+    }
+
+    const noScheduleLines: string[] = [
+      `Tidak ada jadwal aktif saat ini untuk ${murid.nama} (${murid.nis}).`,
+    ];
+    if (inactiveNotes.length > 0) {
+      noScheduleLines.push(inactiveNotes.slice(0, 4).join('\n'));
+    } else {
+      noScheduleLines.push('Tidak ada jadwal yang terdaftar hari ini pada kategori yang dipilih.');
+    }
 
     return NextResponse.json({
-      success: true,
-      message: `✅ ${murid.nama} (${murid.nis})\n${msgDetail} berhasil dicatat via Face AI pada ${now}!`,
+      success: false,
+      status: 'TIDAK_ADA_JADWAL',
+      message: noScheduleLines.join('\n'),
       nama: murid.nama,
       nis: murid.nis,
       foto: murid.foto || null,

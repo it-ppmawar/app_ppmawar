@@ -4,6 +4,11 @@ import { requireAttendanceOperator } from '@/lib/auth/attendanceAuth';
 import db from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import { formatWaktuAbsensiGuru } from '@/lib/db/absensiGuruTime';
+import {
+  ensureAbsensiUniqueKeys,
+  recordKamarAttendance,
+  recordStudentAttendance,
+} from '@/lib/db/ensureAbsensiUniqueKeys';
 
 function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371e3;
@@ -72,13 +77,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Ambil pengaturan sistem (waktu tenggang, mulai, dan lokasi GPS)
+    // Ambil pengaturan sistem (waktu tenggang, mulai, lokasi GPS, mode libur, dan opsi absensi kamar)
     const [settingRows] = await db.query<RowDataPacket[]>(
       `SELECT nama_pengaturan, nilai FROM pengaturan_absensi_otomatis
-       WHERE nama_pengaturan IN ('waktu_tenggang_absensi', 'waktu_mulai_absensi', 'lat_pesantren', 'lng_pesantren', 'radius_absen', 'gps_scan_absen_wajib')`
+       WHERE nama_pengaturan IN ('waktu_tenggang_absensi', 'waktu_mulai_absensi', 'lat_pesantren', 'lng_pesantren', 'radius_absen', 'gps_scan_absen_wajib', 'mode_libur', 'scan_absen_kamar_otomatis')`
     );
     const settingMap: Record<string, string> = {};
     for (const row of settingRows) settingMap[row.nama_pengaturan] = row.nilai;
+
+    // Cek Mode Libur terlebih dahulu
+    const isModeLibur = settingMap['mode_libur'] === '1' || settingMap['mode_libur'] === 'true';
+    if (isModeLibur) {
+      return NextResponse.json({
+        success: false,
+        status: 'MODE_LIBUR',
+        message: 'Mode Libur sedang aktif. Pencatatan absensi melalui scan ditangguhkan sementara.',
+      }, { status: 403 });
+    }
+
+    const isScanKamarEnabled = settingMap['scan_absen_kamar_otomatis'] === '1' || settingMap['scan_absen_kamar_otomatis'] === 'true';
 
     // Validasi Smart GPS jika diwajibkan
     const isGpsRequired = settingMap['gps_scan_absen_wajib'] === '1' ||
@@ -124,12 +141,23 @@ export async function POST(request: NextRequest) {
       const [h, m, s] = normalized.split(':').map(Number);
       return (h || 0) * 3600 + (m || 0) * 60 + (s || 0);
     };
+    const fmtSecsHHMM = (secs: number) => {
+      const safe = ((Math.floor(secs) % 86400) + 86400) % 86400;
+      const hh = String(Math.floor(safe / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((safe % 3600) / 60)).padStart(2, '0');
+      return `${hh}:${mm}`;
+    };
     const nowSecs = parseTimeToSec(now);
     const tenggangSecs = waktuTenggangJam * 3600;
 
     if (muridRows.length > 0) {
       const murid = muridRows[0];
-      const recordedMessages: string[] = [];
+      const uniqueKeys = await ensureAbsensiUniqueKeys(db);
+      const newlyRecorded: string[] = [];
+      const alreadyHadir: string[] = [];
+      const preservedIzinSakit: string[] = [];
+      const inactiveNotes: string[] = [];
+      let kamarOutcome: 'masuk' | 'update_keluar' | null = null;
 
       // SELF-HEALING / AUTO-PAIRING INSTAN:
       // Jika barcode_id masih NULL/kosong, langsung update barcode_id = nis santri saat ini juga!
@@ -137,29 +165,32 @@ export async function POST(request: NextRequest) {
         await db.query('UPDATE murid SET barcode_id = ? WHERE murid_id = ?', [murid.nis, murid.murid_id]);
       }
 
-      // A. Absensi Kamar (Harian)
-      if (murid.kamar_id) {
-        const [existingKamar] = await db.query<RowDataPacket[]>(
-          'SELECT absensi_kamar_id FROM absensi_kamar WHERE murid_id = ? AND kamar_id = ? AND tanggal = ?',
-          [murid.murid_id, murid.kamar_id, today]
-        );
-
-        if (existingKamar.length === 0) {
-          await db.query(
-            'INSERT INTO absensi_kamar (kamar_id, murid_id, tanggal, waktu_masuk, status) VALUES (?, ?, ?, ?, ?)',
-            [murid.kamar_id, murid.murid_id, today, now, 'Masuk']
-          );
-        } else {
-          await db.query(
-            'UPDATE absensi_kamar SET waktu_keluar = ?, status = ? WHERE murid_id = ? AND kamar_id = ? AND tanggal = ?',
-            [now, 'Masuk', murid.murid_id, murid.kamar_id, today]
-          );
-        }
-        recordedMessages.push(`Absensi kamar`);
+      // A. Absensi Kamar (Opsional — hanya tercatat jika toggle pengaturan aktif)
+      if (isScanKamarEnabled && murid.kamar_id) {
+        kamarOutcome = await recordKamarAttendance(db, {
+          kamarId: murid.kamar_id,
+          muridId: murid.murid_id,
+          tanggal: today,
+          waktu: now,
+          hasUniqueKey: uniqueKeys.absensi_kamar,
+        });
       }
 
       // B. KATEGORI JADWAL SESUAI 4 PILIHAN DROPDOWN
       const targetCategory = selectedSchedule || 'otomatis';
+
+      const pushAttendanceOutcome = (
+        label: string,
+        res: Awaited<ReturnType<typeof recordStudentAttendance>>
+      ) => {
+        if (res.outcome === 'recorded') {
+          newlyRecorded.push(label);
+        } else if (res.outcome === 'already_hadir') {
+          alreadyHadir.push(label);
+        } else {
+          preservedIzinSakit.push(`${label} (${res.existingStatus})`);
+        }
+      };
 
       // --- 1. KEGIATAN ASRAMA & PESANTREN ---
       if (targetCategory === 'kegiatan' || targetCategory === 'otomatis' || targetCategory === '') {
@@ -190,32 +221,24 @@ export async function POST(request: NextRequest) {
                 [k.kegiatan_id, today, murid.kamar_id, murid.kamar_id, murid.murid_id, k.kegiatan_id, today]
               );
 
-              // 2. Tandai santri yang melakukan scan sebagai Hadir
-              const [ext] = await db.query<RowDataPacket[]>(
-                'SELECT absensi_kegiatan_id FROM absensi_kegiatan WHERE murid_id = ? AND kegiatan_id = ? AND tanggal = ?',
-                [murid.murid_id, k.kegiatan_id, today]
-              );
-              if (ext.length === 0) {
-                await db.query(
-                  'INSERT INTO absensi_kegiatan (kegiatan_id, murid_id, tanggal, status, keterangan) VALUES (?, ?, ?, ?, ?)',
-                  [k.kegiatan_id, murid.murid_id, today, 'Hadir', 'Scan Kartu']
-                );
-              } else {
-                await db.query(
-                  'UPDATE absensi_kegiatan SET status = ?, keterangan = ? WHERE murid_id = ? AND kegiatan_id = ? AND tanggal = ?',
-                  ['Hadir', 'Scan Kartu', murid.murid_id, k.kegiatan_id, today]
-                );
-              }
-              recordedMessages.push(`kegiatan "${k.nama_kegiatan}"`);
+              // 2. Tandai santri yang melakukan scan sebagai Hadir (tanpa duplikat & tanpa menimpa Hadir/Izin/Sakit)
+              const outcome = await recordStudentAttendance(db, {
+                table: 'absensi_kegiatan',
+                schedId: k.kegiatan_id,
+                muridId: murid.murid_id,
+                tanggal: today,
+                keterangan: 'Scan Kartu',
+                hasUniqueKey: uniqueKeys.absensi_kegiatan,
+              });
+              pushAttendanceOutcome(`Kegiatan "${k.nama_kegiatan}"`, outcome);
             } else if (nowSecs > lateSecs) {
-              const maxTimeStr = new Date(lateSecs * 1000).toISOString().substring(11, 16);
-              recordedMessages.push(`⛔ (waktu absen kegiatan "${k.nama_kegiatan}" telah lewat/habis, batas toleransi ${maxTimeStr})`);
+              inactiveNotes.push(`⛔ Kegiatan "${k.nama_kegiatan}": waktu absen telah lewat (batas ${fmtSecsHHMM(lateSecs)} WIB)`);
             } else if (nowSecs < earlySecs) {
-              recordedMessages.push(`⏱️ (waktu absen kegiatan "${k.nama_kegiatan}" belum dibuka)`);
+              inactiveNotes.push(`⏱️ Kegiatan "${k.nama_kegiatan}": belum dibuka (buka ${fmtSecsHHMM(earlySecs)} WIB)`);
             }
           }
         } else if (targetCategory === 'kegiatan') {
-          recordedMessages.push(`(tidak ada jadwal kegiatan terdaftar hari ini)`);
+          inactiveNotes.push('Tidak ada jadwal kegiatan terdaftar hari ini.');
         }
       }
 
@@ -253,34 +276,27 @@ export async function POST(request: NextRequest) {
                   [m.jadwal_id, today, m.kelas_madin_id, m.kelas_madin_id, murid.murid_id, m.jadwal_id, today]
                 );
 
-                // 2. Tandai santri yang melakukan scan sebagai Hadir
-                const [ext] = await db.query<RowDataPacket[]>(
-                  'SELECT absensi_id FROM absensi WHERE murid_id = ? AND jadwal_madin_id = ? AND tanggal = ?',
-                  [murid.murid_id, m.jadwal_id, today]
-                );
-                if (ext.length === 0) {
-                  await db.query(
-                    'INSERT INTO absensi (jadwal_madin_id, murid_id, tanggal, status, keterangan) VALUES (?, ?, ?, ?, ?)',
-                    [m.jadwal_id, murid.murid_id, today, 'Hadir', 'Scan Kartu']
-                  );
-                } else {
-                  await db.query(
-                    'UPDATE absensi SET status = ?, keterangan = ? WHERE murid_id = ? AND jadwal_madin_id = ? AND tanggal = ?',
-                    ['Hadir', 'Scan Kartu', murid.murid_id, m.jadwal_id, today]
-                  );
-                }
-                recordedMessages.push(`Madin (${m.mata_pelajaran})`);
+                // 2. Tandai santri yang melakukan scan sebagai Hadir (tanpa duplikat & tanpa menimpa Hadir/Izin/Sakit)
+                const outcome = await recordStudentAttendance(db, {
+                  table: 'absensi',
+                  schedId: m.jadwal_id,
+                  muridId: murid.murid_id,
+                  tanggal: today,
+                  keterangan: 'Scan Kartu',
+                  hasUniqueKey: uniqueKeys.absensi,
+                });
+                pushAttendanceOutcome(`Madin (${m.mata_pelajaran})`, outcome);
               } else if (nowSecs > lateSecs) {
-                recordedMessages.push(`⛔ (Madin "${m.mata_pelajaran}": waktu absen telah lewat)`);
+                inactiveNotes.push(`⛔ Madin "${m.mata_pelajaran}": waktu absen telah lewat (batas ${fmtSecsHHMM(lateSecs)} WIB)`);
               } else if (nowSecs < earlySecs) {
-                recordedMessages.push(`⏱️ (Madin "${m.mata_pelajaran}": belum waktunya)`);
+                inactiveNotes.push(`⏱️ Madin "${m.mata_pelajaran}": belum dibuka (buka ${fmtSecsHHMM(earlySecs)} WIB)`);
               }
             }
           } else if (targetCategory === 'madin') {
-            recordedMessages.push(`(tidak ada pelajaran Madin terdaftar hari ini)`);
+            inactiveNotes.push('Tidak ada pelajaran Madin terdaftar hari ini.');
           }
         } else if (targetCategory === 'madin') {
-          recordedMessages.push(`(belum terdaftar di kelas Madin)`);
+          inactiveNotes.push('Santri belum terdaftar di kelas Madin.');
         }
       }
 
@@ -314,42 +330,133 @@ export async function POST(request: NextRequest) {
                   [q.jadwal_id, today, murid.kelas_quran_id, murid.murid_id, q.jadwal_id, today]
                 );
 
-                // 2. Tandai santri yang melakukan scan sebagai Hadir
-                const [ext] = await db.query<RowDataPacket[]>(
-                  'SELECT absensi_quran_id FROM absensi_quran WHERE murid_id = ? AND jadwal_quran_id = ? AND tanggal = ?',
-                  [murid.murid_id, q.jadwal_id, today]
-                );
-                if (ext.length === 0) {
-                  await db.query(
-                    'INSERT INTO absensi_quran (jadwal_quran_id, murid_id, tanggal, status, keterangan) VALUES (?, ?, ?, ?, ?)',
-                    [q.jadwal_id, murid.murid_id, today, 'Hadir', 'Scan Kartu']
-                  );
-                } else {
-                  await db.query(
-                    'UPDATE absensi_quran SET status = ?, keterangan = ? WHERE murid_id = ? AND jadwal_quran_id = ? AND tanggal = ?',
-                    ['Hadir', 'Scan Kartu', murid.murid_id, q.jadwal_id, today]
-                  );
-                }
-                recordedMessages.push(`MQ (${q.mata_pelajaran})`);
+                // 2. Tandai santri yang melakukan scan sebagai Hadir (tanpa duplikat & tanpa menimpa Hadir/Izin/Sakit)
+                const outcome = await recordStudentAttendance(db, {
+                  table: 'absensi_quran',
+                  schedId: q.jadwal_id,
+                  muridId: murid.murid_id,
+                  tanggal: today,
+                  keterangan: 'Scan Kartu',
+                  hasUniqueKey: uniqueKeys.absensi_quran,
+                });
+                pushAttendanceOutcome(`MQ (${q.mata_pelajaran})`, outcome);
               } else if (nowSecs > lateSecs) {
-                recordedMessages.push(`⛔ (MQ "${q.mata_pelajaran}": waktu absen telah lewat)`);
+                inactiveNotes.push(`⛔ MQ "${q.mata_pelajaran}": waktu absen telah lewat (batas ${fmtSecsHHMM(lateSecs)} WIB)`);
               } else if (nowSecs < earlySecs) {
-                recordedMessages.push(`⏱️ (MQ "${q.mata_pelajaran}": belum waktunya)`);
+                inactiveNotes.push(`⏱️ MQ "${q.mata_pelajaran}": belum dibuka (buka ${fmtSecsHHMM(earlySecs)} WIB)`);
               }
             }
           } else if (targetCategory === 'quran') {
-            recordedMessages.push(`(tidak ada pelajaran MQ terdaftar hari ini)`);
+            inactiveNotes.push('Tidak ada pelajaran MQ terdaftar hari ini.');
           }
         } else if (targetCategory === 'quran') {
-          recordedMessages.push(`(belum terdaftar di kelas MQ)`);
+          inactiveNotes.push('Santri belum terdaftar di kelas MQ.');
         }
       }
 
-      const msgDetail = recordedMessages.length > 0 ? recordedMessages.join(' ') : 'Absensi harian';
+      const kamarLabel = kamarOutcome === 'masuk'
+        ? 'Absensi kamar (Masuk)'
+        : kamarOutcome === 'update_keluar'
+        ? 'Absensi kamar (perbarui waktu keluar)'
+        : null;
+
+      // 1. Minimal satu jadwal aktif baru tercatat Hadir
+      if (newlyRecorded.length > 0) {
+        const lines: string[] = [`✅ ${murid.nama} (${murid.nis})`];
+        if (kamarLabel) lines.push(`${kamarLabel} & ${newlyRecorded.join(', ')} berhasil dicatat!`);
+        else lines.push(`${newlyRecorded.join(', ')} berhasil dicatat!`);
+
+        if (alreadyHadir.length > 0) {
+          lines.push(`ℹ️ Sudah tercatat hadir sebelumnya: ${alreadyHadir.join(', ')}`);
+        }
+        if (preservedIzinSakit.length > 0) {
+          lines.push(`⚠️ Tidak ditimpa (status tercatat): ${preservedIzinSakit.join(', ')}`);
+        }
+
+        return NextResponse.json({
+          success: true,
+          status: 'BERHASIL',
+          message: lines.join('\n'),
+          nama: murid.nama,
+          nis: murid.nis,
+          foto: murid.foto || null,
+        });
+      }
+
+      // 2. Tidak ada jadwal baru tercatat, tapi ada jadwal aktif berstatus Izin/Sakit (dijaga tidak tertimpa)
+      if (preservedIzinSakit.length > 0 && alreadyHadir.length === 0) {
+        const lines: string[] = [
+          `⚠️ ${murid.nama} (${murid.nis})`,
+          `Status tercatat: ${preservedIzinSakit.join(', ')}.`,
+          'Data tidak ditimpa otomatis agar status Izin/Sakit tetap aman. Ubah lewat Absen Manual jika perlu konfirmasi.',
+        ];
+        if (kamarLabel) lines.push(`(${kamarLabel} tercatat karena opsi otomatis kamar aktif.)`);
+
+        return NextResponse.json({
+          success: false,
+          status: 'IZIN_SAKIT',
+          message: lines.join('\n'),
+          nama: murid.nama,
+          nis: murid.nis,
+          foto: murid.foto || null,
+        });
+      }
+
+      // 3. Semua jadwal aktif yang cocok sudah tercatat Hadir sebelumnya (scan ganda ramah)
+      if (alreadyHadir.length > 0) {
+        const lines: string[] = [
+          `ℹ️ ${murid.nama} (${murid.nis})`,
+          `Sudah tercatat hadir pada:\n• ${alreadyHadir.join('\n• ')}`,
+          'Data tidak dicatat ganda.',
+        ];
+        if (preservedIzinSakit.length > 0) {
+          lines.push(`⚠️ Status tetap dijaga: ${preservedIzinSakit.join(', ')}`);
+        }
+        if (kamarLabel) lines.push(`(${kamarLabel} diperbarui.)`);
+
+        return NextResponse.json({
+          success: false,
+          status: 'SUDAH_ABSEN',
+          message: lines.join('\n'),
+          nama: murid.nama,
+          nis: murid.nis,
+          foto: murid.foto || null,
+        });
+      }
+
+      // 4. Tidak ada jadwal aktif, tetapi opsi absensi kamar otomatis diaktifkan
+      if (kamarLabel) {
+        const lines: string[] = [
+          `✅ ${murid.nama} (${murid.nis})`,
+          `${kamarLabel} berhasil dicatat.`,
+        ];
+        if (inactiveNotes.length > 0) {
+          lines.push(inactiveNotes.slice(0, 3).join('\n'));
+        }
+        return NextResponse.json({
+          success: true,
+          status: 'BERHASIL',
+          message: lines.join('\n'),
+          nama: murid.nama,
+          nis: murid.nis,
+          foto: murid.foto || null,
+        });
+      }
+
+      // 5. Murni tidak ada jadwal aktif saat ini (dan opsi absensi kamar nonaktif)
+      const noScheduleLines: string[] = [
+        `Tidak ada jadwal aktif saat ini untuk ${murid.nama} (${murid.nis}).`,
+      ];
+      if (inactiveNotes.length > 0) {
+        noScheduleLines.push(inactiveNotes.slice(0, 4).join('\n'));
+      } else {
+        noScheduleLines.push('Tidak ada jadwal yang terdaftar hari ini pada kategori yang dipilih.');
+      }
 
       return NextResponse.json({
-        success: true,
-        message: `✅ ${murid.nama} (${murid.nis})\n${msgDetail} berhasil dicatat!`,
+        success: false,
+        status: 'TIDAK_ADA_JADWAL',
+        message: noScheduleLines.join('\n'),
         nama: murid.nama,
         nis: murid.nis,
         foto: murid.foto || null,
@@ -367,10 +474,33 @@ export async function POST(request: NextRequest) {
       const guru = guruRows[0];
 
       const [guruAbsen] = await db.query<RowDataPacket[]>(
-        'SELECT absensi_id FROM absensi_guru WHERE guru_id = ? AND tanggal = ?',
+        'SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? LIMIT 1',
         [guru.guru_id, today]
       );
-      if (guruAbsen.length === 0) {
+      if (guruAbsen.length > 0) {
+        const gStatus = String(guruAbsen[0].status || '').trim().toLowerCase();
+        if (gStatus === 'izin' || gStatus === 'sakit') {
+          return NextResponse.json({
+            success: false,
+            status: 'IZIN_SAKIT',
+            message: `⚠️ ${guru.nama} (Guru/Pengurus)\nStatus tercatat ${guruAbsen[0].status} hari ini. Data tidak ditimpa otomatis.`,
+            nama: guru.nama,
+          });
+        }
+        if (gStatus !== 'alpha' && gStatus !== 'alpa' && gStatus !== '') {
+          return NextResponse.json({
+            success: false,
+            status: 'SUDAH_ABSEN',
+            message: `ℹ️ ${guru.nama} (Guru/Pengurus)\nSudah tercatat hadir hari ini.`,
+            nama: guru.nama,
+          });
+        }
+        const waktuAbsensiVal = await formatWaktuAbsensiGuru(db, today, now);
+        await db.query(
+          'UPDATE absensi_guru SET status = "Hadir", keterangan = "Scan Kartu Mandiri", is_otomatis = 1, waktu_absensi = ? WHERE absensi_id = ?',
+          [waktuAbsensiVal, guruAbsen[0].absensi_id]
+        );
+      } else {
         const waktuAbsensiVal = await formatWaktuAbsensiGuru(db, today, now);
         await db.query(
           'INSERT INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi) VALUES (?, ?, "Hadir", "Scan Kartu Mandiri", 1, ?)',
@@ -380,7 +510,9 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({
         success: true,
+        status: 'BERHASIL',
         message: `✅ ${guru.nama} (Guru/Pengurus)\nKehadiran berhasil dicatat pada ${now}!`,
+        nama: guru.nama,
       });
     }
 

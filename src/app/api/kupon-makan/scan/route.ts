@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
     await ensureKuponMakanDB();
 
     const body = await request.json();
-    const { barcodeData, sesi: requestedSesi, forceDispensasi, catatanDispensasi } = body;
+    const { barcodeData, sesi: requestedSesi, isManualSesi, forceDispensasi, catatanDispensasi } = body;
 
     if (!barcodeData || String(barcodeData).trim() === '') {
       return NextResponse.json(
@@ -102,11 +102,41 @@ export async function POST(request: NextRequest) {
       hour12: false
     }).format(nowWib).replace(/\./g, ':');
 
-    // Deteksi sesi aktif dari database jika tidak dipilih manual
+    // Deteksi sesi aktif WIB tanpa fallback otomatis di luar jam makan
     const detectedSesi = await detectActiveSesiWIB();
-    const activeSesi = requestedSesi && String(requestedSesi).trim() !== ''
+    const reqSesiClean = requestedSesi && String(requestedSesi).trim() !== ''
       ? String(requestedSesi).trim()
-      : detectedSesi.activeKode;
+      : '';
+    const isValidRequestedSesi = Boolean(
+      reqSesiClean && detectedSesi.sessions.some((s: any) => s.kode_sesi === reqSesiClean)
+    );
+
+    let activeSesi = '';
+    if (isManualSesi || forceDispensasi) {
+      if (isValidRequestedSesi) {
+        activeSesi = reqSesiClean;
+      } else if (detectedSesi.isWithinWindow && detectedSesi.matchedKode) {
+        activeSesi = detectedSesi.matchedKode;
+      }
+    } else if (detectedSesi.isWithinWindow && detectedSesi.matchedKode) {
+      activeSesi = detectedSesi.matchedKode;
+    }
+
+    if (!activeSesi) {
+      const jadwalAktifText = detectedSesi.sessions
+        .filter((s: any) => s.is_aktif === 1)
+        .map((s: any) => `${s.nama_sesi} (${String(s.jam_mulai).slice(0, 5)}–${String(s.jam_selesai).slice(0, 5)} WIB)`)
+        .join(', ');
+      return NextResponse.json({
+        success: false,
+        status: 'DI_LUAR_JAM',
+        message: `Di luar jam sesi makan aktif. Pilih sesi secara manual atau gunakan jalur dispensasi jika diperlukan.${jadwalAktifText ? ` Jadwal aktif: ${jadwalAktifText}.` : ''}`,
+        data: {
+          waktu: waktuScan,
+          sessions: detectedSesi.sessions.filter((s: any) => s.is_aktif === 1)
+        }
+      });
+    }
 
     // 1. CARI DATA SANTRI (Berdasarkan barcode_id atau NIS)
     let [muridRows] = await pool.query<RowDataPacket[]>(
@@ -176,74 +206,156 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 2. CEK APAKAH SUDAH MENGAMBIL MAKAN DI SESI INI HARI INI
-    const [existingScans] = await pool.query<RowDataPacket[]>(
-      `SELECT id, waktu_scan, status, catatan 
-       FROM riwayat_makan 
-       WHERE murid_id = ? AND tanggal = ? AND sesi = ? AND status IN ('berhasil', 'dispensasi')
-       ORDER BY id DESC LIMIT 1`,
-      [santri.murid_id, tanggalHariIni, activeSesi]
-    );
+    // 2. CEK & CATAT DENGAN ADVISORY LOCK agar aman dari race condition scan bersamaan
+    const lockName = `km_${santri.murid_id}_${tanggalHariIni}_${activeSesi.slice(0, 20)}`;
+    const lockConn = await pool.getConnection();
+    let lockAcquired = false;
+    try {
+      const [lockRows] = await lockConn.query<RowDataPacket[]>('SELECT GET_LOCK(?, 5) AS locked', [lockName]);
+      lockAcquired = Number(lockRows?.[0]?.locked || 0) === 1;
+      if (!lockAcquired) {
+        return NextResponse.json({
+          success: false,
+          status: 'ERROR',
+          message: 'Scan untuk santri ini sedang diproses. Silakan coba sesaat lagi.',
+        }, { status: 429 });
+      }
 
-    if (existingScans.length > 0) {
-      const prior = existingScans[0];
-      return NextResponse.json({
-        success: false,
-        status: 'SUDAH_AMBIL',
-        message: `Santri sudah mengambil jatah makan sesi ${activeSesi.toUpperCase()} hari ini pada pukul ${prior.waktu_scan} WIB.`,
-        crossAsramaWarning,
-        data: {
-          santri: {
-            murid_id: santri.murid_id,
-            nama: santri.nama,
-            nis: santri.nis,
-            asrama: santriAsrama,
-            kamar: santriKamar,
-            foto: santri.foto
-          },
-          sesi: activeSesi,
-          waktu_sebelumnya: prior.waktu_scan,
-          status_sebelumnya: prior.status
-        }
-      });
-    }
+      // Cek apakah sudah mengambil makan di sesi ini hari ini
+      const [existingScans] = await lockConn.query<RowDataPacket[]>(
+        `SELECT id, waktu_scan, status, catatan 
+         FROM riwayat_makan 
+         WHERE murid_id = ? AND tanggal = ? AND sesi = ? AND status IN ('berhasil', 'dispensasi')
+         ORDER BY id DESC LIMIT 1`,
+        [santri.murid_id, tanggalHariIni, activeSesi]
+      );
 
-    // 3. CEK DATA TAGIHAN / PEMBAYARAN (Ketentuan: Tagihan Belum Lunas)
-    // Tagihan 'Syahriyah Pesantren (Bulan Berjalan)' TIDAK memblokir makan santri (dispensasi bulan berjalan)
-    const [tunggakanRows] = await pool.query<RowDataPacket[]>(
-      `SELECT id, nama_tagihan, nominal, status, periode, kategori 
-       FROM billing 
-       WHERE (nis = ? OR LOWER(TRIM(nama_santri)) = LOWER(TRIM(?))) 
-         AND status = 'Belum' AND nominal > 0
-         AND nama_tagihan NOT LIKE '%Bulan Berjalan%'
-       ORDER BY id ASC`,
-      [santri.nis, santri.nama]
-    );
+      if (existingScans.length > 0) {
+        const prior = existingScans[0];
+        return NextResponse.json({
+          success: false,
+          status: 'SUDAH_AMBIL',
+          message: `Santri sudah mengambil jatah makan sesi ${activeSesi.toUpperCase()} hari ini pada pukul ${prior.waktu_scan} WIB.`,
+          crossAsramaWarning,
+          data: {
+            santri: {
+              murid_id: santri.murid_id,
+              nama: santri.nama,
+              nis: santri.nis,
+              asrama: santriAsrama,
+              kamar: santriKamar,
+              foto: santri.foto
+            },
+            sesi: activeSesi,
+            waktu_sebelumnya: prior.waktu_scan,
+            status_sebelumnya: prior.status
+          }
+        });
+      }
 
-    const hasTunggakan = tunggakanRows.length > 0;
-    const totalTunggakan = tunggakanRows.reduce((acc, curr) => acc + Number(curr.nominal || 0), 0);
+      // 3. CEK DATA TAGIHAN / PEMBAYARAN (Ketentuan: Tagihan Belum Lunas)
+      // Tagihan 'Syahriyah Pesantren (Bulan Berjalan)' TIDAK memblokir makan santri (dispensasi bulan berjalan)
+      const [tunggakanRows] = await lockConn.query<RowDataPacket[]>(
+        `SELECT id, nama_tagihan, nominal, status, periode, kategori 
+         FROM billing 
+         WHERE (nis = ? OR LOWER(TRIM(nama_santri)) = LOWER(TRIM(?))) 
+           AND status = 'Belum' AND nominal > 0
+           AND nama_tagihan NOT LIKE '%Bulan Berjalan%'
+         ORDER BY id ASC`,
+        [santri.nis, santri.nama]
+      );
 
-    // Ambil setting mode_uji_coba
-    const [settingRows] = await pool.query<RowDataPacket[]>(
-      `SELECT nilai FROM pengaturan_kupon_makan WHERE nama_pengaturan = 'mode_uji_coba' LIMIT 1`
-    );
-    const isModeUjiCoba = settingRows.length > 0 ? settingRows[0].nilai === '1' : true;
+      const hasTunggakan = tunggakanRows.length > 0;
+      const totalTunggakan = tunggakanRows.reduce((acc, curr) => acc + Number(curr.nominal || 0), 0);
 
-    // 4. KONDISI: DIPAKSA DISPENSASI OLEH OPERATOR
-    if (forceDispensasi) {
-      const catatanBase = catatanDispensasi || (hasTunggakan ? `Dispensasi darurat (Ada tanggungan Rp ${totalTunggakan.toLocaleString('id-ID')})` : 'Dispensasi manual operator');
-      const catatanFinal = crossAsramaWarning ? `${catatanBase} | ${crossAsramaCatatan}` : catatanBase;
+      // Ambil setting mode_uji_coba
+      const [settingRows] = await lockConn.query<RowDataPacket[]>(
+        `SELECT nilai FROM pengaturan_kupon_makan WHERE nama_pengaturan = 'mode_uji_coba' LIMIT 1`
+      );
+      const isModeUjiCoba = settingRows.length > 0 ? settingRows[0].nilai === '1' : true;
 
-      const [insertRes] = await pool.query<ResultSetHeader>(
+      // 4. KONDISI: DIPAKSA DISPENSASI OLEH OPERATOR
+      if (forceDispensasi) {
+        const catatanBase = catatanDispensasi || (hasTunggakan ? `Dispensasi darurat (Ada tanggungan Rp ${totalTunggakan.toLocaleString('id-ID')})` : 'Dispensasi manual operator');
+        const catatanFinal = crossAsramaWarning ? `${catatanBase} | ${crossAsramaCatatan}` : catatanBase;
+
+        const [insertRes] = await lockConn.query<ResultSetHeader>(
+          `INSERT INTO riwayat_makan (murid_id, nis, nama, asrama, kamar, tanggal, sesi, waktu_scan, status, operator, catatan)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'dispensasi', ?, ?)`,
+          [santri.murid_id, santri.nis, santri.nama, santriAsrama, santriKamar, tanggalHariIni, activeSesi, waktuScan, operatorName, catatanFinal]
+        );
+
+        return NextResponse.json({
+          success: true,
+          status: 'DISPENSASI',
+          message: 'Kupon makan diberikan melalui jalur DISPENSASI.',
+          crossAsramaWarning,
+          riwayatId: insertRes.insertId,
+          data: {
+            santri: {
+              murid_id: santri.murid_id,
+              nama: santri.nama,
+              nis: santri.nis,
+              asrama: santriAsrama,
+              kamar: santriKamar,
+              foto: santri.foto
+            },
+            sesi: activeSesi,
+            waktu: waktuScan,
+            tunggakan: tunggakanRows,
+            totalTunggakan,
+            catatan: catatanFinal
+          }
+        });
+      }
+
+      // 5. KONDISI: MEMILIKI TUNGGAKAN DAN TIDAK DISPENSASI
+      if (hasTunggakan) {
+        const ringkasanTunggakan = tunggakanRows.map(t => `${t.nama_tagihan} (${t.periode}): Rp ${Number(t.nominal).toLocaleString('id-ID')}`).join(', ');
+        const catatanTunggakan = crossAsramaWarning ? `${isModeUjiCoba ? 'Dalam Masa Uji Coba Lapangan' : ''} | ${crossAsramaCatatan}` : (isModeUjiCoba ? 'Dalam Masa Uji Coba Lapangan' : null);
+
+        // Catat riwayat percobaan gagal agar terekap di evaluasi lapangan
+        await lockConn.query(
+          `INSERT INTO riwayat_makan (murid_id, nis, nama, asrama, kamar, tanggal, sesi, waktu_scan, status, alasan, operator, catatan)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ditolak', ?, ?, ?)`,
+          [santri.murid_id, santri.nis, santri.nama, santriAsrama, santriKamar, tanggalHariIni, activeSesi, waktuScan, 'Tunggakan: ' + ringkasanTunggakan, operatorName, catatanTunggakan]
+        );
+
+        return NextResponse.json({
+          success: false,
+          status: 'TUNGGAKAN',
+          isModeUjiCoba,
+          crossAsramaWarning,
+          message: `MOHON MAAF: Masih terdapat tanggungan pembayaran sebelum bulan berjalan. Silakan konfirmasi ke bagian administrasi.`,
+          data: {
+            santri: {
+              murid_id: santri.murid_id,
+              nama: santri.nama,
+              nis: santri.nis,
+              asrama: santriAsrama,
+              kamar: santriKamar,
+              foto: santri.foto
+            },
+            sesi: activeSesi,
+            waktu: waktuScan,
+            tunggakan: tunggakanRows,
+            totalTunggakan
+          }
+        });
+      }
+
+      // 6. KONDISI: LUNAS & BERHASIL (KUPON SAH)
+      const catatanBerhasil = crossAsramaWarning ? crossAsramaCatatan : null;
+      const [insertRes] = await lockConn.query<ResultSetHeader>(
         `INSERT INTO riwayat_makan (murid_id, nis, nama, asrama, kamar, tanggal, sesi, waktu_scan, status, operator, catatan)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'dispensasi', ?, ?)`,
-        [santri.murid_id, santri.nis, santri.nama, santriAsrama, santriKamar, tanggalHariIni, activeSesi, waktuScan, operatorName, catatanFinal]
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'berhasil', ?, ?)`,
+        [santri.murid_id, santri.nis, santri.nama, santriAsrama, santriKamar, tanggalHariIni, activeSesi, waktuScan, operatorName, catatanBerhasil]
       );
 
       return NextResponse.json({
         success: true,
-        status: 'DISPENSASI',
-        message: 'Kupon makan diberikan melalui jalur DISPENSASI.',
+        status: 'BERHASIL',
+        message: 'Kupon makan SAH. Silakan ambil jatah makan.',
         crossAsramaWarning,
         riwayatId: insertRes.insertId,
         data: {
@@ -256,76 +368,17 @@ export async function POST(request: NextRequest) {
             foto: santri.foto
           },
           sesi: activeSesi,
-          waktu: waktuScan,
-          tunggakan: tunggakanRows,
-          totalTunggakan,
-          catatan: catatanFinal
+          waktu: waktuScan
         }
       });
-    }
-
-    // 5. KONDISI: MEMILIKI TUNGGAKAN DAN TIDAK DISPENSASI
-    if (hasTunggakan) {
-      const ringkasanTunggakan = tunggakanRows.map(t => `${t.nama_tagihan} (${t.periode}): Rp ${Number(t.nominal).toLocaleString('id-ID')}`).join(', ');
-      const catatanTunggakan = crossAsramaWarning ? `${isModeUjiCoba ? 'Dalam Masa Uji Coba Lapangan' : ''} | ${crossAsramaCatatan}` : (isModeUjiCoba ? 'Dalam Masa Uji Coba Lapangan' : null);
-
-      // Catat riwayat percobaan gagal agar terekap di evaluasi lapangan
-      await pool.query(
-        `INSERT INTO riwayat_makan (murid_id, nis, nama, asrama, kamar, tanggal, sesi, waktu_scan, status, alasan, operator, catatan)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ditolak', ?, ?, ?)`,
-        [santri.murid_id, santri.nis, santri.nama, santriAsrama, santriKamar, tanggalHariIni, activeSesi, waktuScan, 'Tunggakan: ' + ringkasanTunggakan, operatorName, catatanTunggakan]
-      );
-
-      return NextResponse.json({
-        success: false,
-        status: 'TUNGGAKAN',
-        isModeUjiCoba,
-        crossAsramaWarning,
-        message: `MOHON MAAF: Masih terdapat tanggungan pembayaran sebelum bulan berjalan. Silakan konfirmasi ke bagian administrasi.`,
-        data: {
-          santri: {
-            murid_id: santri.murid_id,
-            nama: santri.nama,
-            nis: santri.nis,
-            asrama: santriAsrama,
-            kamar: santriKamar,
-            foto: santri.foto
-          },
-          sesi: activeSesi,
-          waktu: waktuScan,
-          tunggakan: tunggakanRows,
-          totalTunggakan
-        }
-      });
-    }
-
-    // 6. KONDISI: LUNAS & BERHASIL (KUPON SAH)
-    const catatanBerhasil = crossAsramaWarning ? crossAsramaCatatan : null;
-    const [insertRes] = await pool.query<ResultSetHeader>(
-      `INSERT INTO riwayat_makan (murid_id, nis, nama, asrama, kamar, tanggal, sesi, waktu_scan, status, operator, catatan)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'berhasil', ?, ?)`,
-      [santri.murid_id, santri.nis, santri.nama, santriAsrama, santriKamar, tanggalHariIni, activeSesi, waktuScan, operatorName, catatanBerhasil]
-    );
-
-    return NextResponse.json({
-      success: true,
-      status: 'BERHASIL',
-      message: 'Kupon makan SAH. Silakan ambil jatah makan.',
-      crossAsramaWarning,
-      riwayatId: insertRes.insertId,
-      data: {
-        santri: {
-          murid_id: santri.murid_id,
-          nama: santri.nama,
-          nis: santri.nis,
-          asrama: santriAsrama,
-          kamar: santriKamar,
-          foto: santri.foto
-        },
-        sesi: activeSesi,
-        waktu: waktuScan
+    } finally {
+      if (lockAcquired) {
+        try {
+          await lockConn.query('SELECT RELEASE_LOCK(?)', [lockName]);
+        } catch (_) {}
       }
-    });
+      lockConn.release();
+    }
 
   } catch (error: any) {
     console.error('Error in POST /api/kupon-makan/scan:', error);

@@ -57,7 +57,7 @@ export async function GET() {
       return NextResponse.json({ success: false, message: auth.error }, { status: auth.status });
     }
 
-    const { activeKode, activeNama, sessions } = await detectActiveSesiWIB();
+    const { activeKode, activeNama, isWithinWindow, sessions } = await detectActiveSesiWIB();
 
     const [presetRows] = await pool.query<RowDataPacket[]>(
       `SELECT nilai FROM pengaturan_kupon_makan WHERE nama_pengaturan = 'preset_aktif' LIMIT 1`
@@ -67,6 +67,8 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       activeSesi: activeKode,
+      activeNama,
+      isWithinWindow,
       presetAktif,
       sessions
     });

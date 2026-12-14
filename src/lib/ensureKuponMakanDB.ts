@@ -106,11 +106,19 @@ export async function ensureKuponMakanDB() {
 
 function timeToMinutes(timeStr: string): number {
   if (!timeStr) return 0;
-  const [h, m] = timeStr.split(':').map(Number);
+  const normalized = String(timeStr).trim().replace(/\./g, ':');
+  const [h, m] = normalized.split(':').map(Number);
   return (h || 0) * 60 + (m || 0);
 }
 
-export async function detectActiveSesiWIB(): Promise<{ activeKode: string; activeNama: string; sessions: any[] }> {
+export async function detectActiveSesiWIB(): Promise<{
+  activeKode: string;
+  activeNama: string;
+  isWithinWindow: boolean;
+  matchedKode: string | null;
+  matchedNama: string | null;
+  sessions: any[];
+}> {
   await ensureKuponMakanDB();
 
   const [rows] = await pool.query<any[]>(
@@ -118,7 +126,7 @@ export async function detectActiveSesiWIB(): Promise<{ activeKode: string; activ
   );
 
   const now = new Date();
-  const timeStr = new Intl.DateTimeFormat('id-ID', {
+  const timeStr = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Jakarta',
     hour: '2-digit',
     minute: '2-digit',
@@ -128,7 +136,7 @@ export async function detectActiveSesiWIB(): Promise<{ activeKode: string; activ
 
   const activeRows = rows.filter(r => r.is_aktif === 1);
 
-  let matched = activeRows.find(r => {
+  const matched = activeRows.find(r => {
     const startMin = timeToMinutes(r.jam_mulai);
     const endMin = timeToMinutes(r.jam_selesai);
     if (startMin <= endMin) {
@@ -138,13 +146,16 @@ export async function detectActiveSesiWIB(): Promise<{ activeKode: string; activ
     }
   });
 
-  if (!matched && activeRows.length > 0) {
-    const upcoming = activeRows.find(r => timeToMinutes(r.jam_mulai) > currentMin);
-    matched = upcoming || activeRows[0];
-  }
+  const isWithinWindow = Boolean(matched);
+  const matchedKode = matched ? matched.kode_sesi : null;
+  const matchedNama = matched ? matched.nama_sesi : null;
 
-  const activeKode = matched ? matched.kode_sesi : (activeRows[0]?.kode_sesi || 'siang');
-  const activeNama = matched ? matched.nama_sesi : (activeRows[0]?.nama_sesi || 'Makan Siang');
-
-  return { activeKode, activeNama, sessions: rows };
+  return {
+    activeKode: matchedKode || '',
+    activeNama: matchedNama || 'Di Luar Jam Makan',
+    isWithinWindow,
+    matchedKode,
+    matchedNama,
+    sessions: rows
+  };
 }

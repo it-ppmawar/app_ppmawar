@@ -96,6 +96,7 @@ export default function SettingsPage() {
     lng_pesantren: '',
     radius_absen: 50,
     gps_scan_absen_wajib: true,
+    scan_absen_kamar_otomatis: false,
     rutinitas_sinkronisasi: 'manual',
     terakhir_sinkronisasi: '',
     nomor_cs: '+628133129223',
@@ -258,6 +259,7 @@ export default function SettingsPage() {
           lng_pesantren: json.data.lng_pesantren || '',
           radius_absen: parseInt(json.data.radius_absen) || 50,
           gps_scan_absen_wajib: json.data.gps_scan_absen_wajib !== '0',
+          scan_absen_kamar_otomatis: json.data.scan_absen_kamar_otomatis === '1',
           rutinitas_sinkronisasi: json.data.rutinitas_sinkronisasi || 'manual',
           terakhir_sinkronisasi: json.data.terakhir_sinkronisasi || '',
           nomor_cs: json.data.nomor_cs || '+628133129223',
@@ -1242,6 +1244,26 @@ export default function SettingsPage() {
                   checked={settings.gps_scan_absen_wajib} 
                   onChange={(e) => setSettings({ ...settings, gps_scan_absen_wajib: e.target.checked })} 
                   className="sr-only peer" 
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-emerald-600"></div>
+              </label>
+            </div>
+          </div>
+
+          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <label className="block text-sm font-bold text-gray-700 dark:text-gray-300">Catat Absensi Kamar Otomatis Saat Scan (QR &amp; Face AI)</label>
+              <p className="text-xs text-gray-500 mt-1 max-w-md">
+                Jika nonaktif (disarankan), scan hanya mencatat pada jadwal yang sedang aktif saja dan menolak scan di luar jadwal. Aktifkan bila ingin setiap scan santri otomatis ikut tercatat di absensi kamar harian.
+              </p>
+            </div>
+            <div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.scan_absen_kamar_otomatis}
+                  onChange={(e) => setSettings({ ...settings, scan_absen_kamar_otomatis: e.target.checked })}
+                  className="sr-only peer"
                 />
                 <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-emerald-600"></div>
               </label>

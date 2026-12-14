@@ -108,6 +108,7 @@ export async function PUT(request: Request) {
       lng_pesantren, 
       radius_absen, 
       gps_scan_absen_wajib,
+      scan_absen_kamar_otomatis,
       rutinitas_sinkronisasi, 
       nomor_cs, 
       mode_libur,
@@ -338,6 +339,10 @@ export async function PUT(request: Request) {
         'INSERT INTO pengaturan_absensi_otomatis (nama_pengaturan, nilai) VALUES (?, ?) ON DUPLICATE KEY UPDATE nilai = ?', 
         ['gps_scan_absen_wajib', gps_scan_absen_wajib ? '1' : '0', gps_scan_absen_wajib ? '1' : '0']
       );
+    }
+
+    if (scan_absen_kamar_otomatis !== undefined) {
+      await upsertSetting('scan_absen_kamar_otomatis', scan_absen_kamar_otomatis ? '1' : '0');
     }
 
     if (rutinitas_sinkronisasi !== undefined) {

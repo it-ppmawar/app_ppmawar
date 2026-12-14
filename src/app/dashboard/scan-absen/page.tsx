@@ -286,7 +286,7 @@ function ScanAbsenInner() {
   const [isScanning, setIsScanning] = useState(false);
   const [isHttpWarning, setIsHttpWarning] = useState(false);
   const [popup, setPopup] = useState<{
-    type: 'success' | 'error' | 'warning';
+    type: 'success' | 'error' | 'warning' | 'info';
     title: string;
     text: string;
     foto?: string | null;
@@ -666,6 +666,14 @@ function ScanAbsenInner() {
         const nama = data.nama || 'Santri/Guru';
         setLastScan({ nama, waktu: now, foto: data.foto || null });
         setPopup({ type: 'success', title: 'Absen Berhasil! ✅', text: data.message, foto: data.foto || null });
+      } else if (data.status === 'SUDAH_ABSEN') {
+        setPopup({ type: 'info', title: 'Sudah Tercatat Hadir ℹ️', text: data.message, foto: data.foto || null });
+      } else if (data.status === 'IZIN_SAKIT') {
+        setPopup({ type: 'warning', title: 'Status Tercatat Izin / Sakit', text: data.message, foto: data.foto || null });
+      } else if (data.status === 'MODE_LIBUR') {
+        setPopup({ type: 'warning', title: 'Mode Libur Sedang Aktif', text: data.message });
+      } else if (data.status === 'TIDAK_ADA_JADWAL') {
+        setPopup({ type: 'warning', title: 'Tidak Ada Jadwal Aktif', text: data.message, foto: data.foto || null });
       } else if (res.status === 404 || data.message?.includes('tidak terdaftar')) {
         // Kartu tidak dikenal → siapkan quick pairing
         setPopup({
@@ -870,6 +878,14 @@ function ScanAbsenInner() {
       if (data.success) {
         setLastScan({ nama: detectResult.nama, waktu: now, foto: data.foto || null });
         setPopup({ type: 'success', title: 'Absen Wajah Berhasil! ✅', text: data.message, foto: data.foto || null });
+      } else if (data.status === 'SUDAH_ABSEN') {
+        setPopup({ type: 'info', title: 'Sudah Tercatat Hadir ℹ️', text: data.message, foto: data.foto || null });
+      } else if (data.status === 'IZIN_SAKIT') {
+        setPopup({ type: 'warning', title: 'Status Tercatat Izin / Sakit', text: data.message, foto: data.foto || null });
+      } else if (data.status === 'MODE_LIBUR') {
+        setPopup({ type: 'warning', title: 'Mode Libur Sedang Aktif', text: data.message });
+      } else if (data.status === 'TIDAK_ADA_JADWAL') {
+        setPopup({ type: 'warning', title: 'Tidak Ada Jadwal Aktif', text: data.message, foto: data.foto || null });
       } else if (data.message?.includes('radius pesantren') || data.message?.includes('GPS')) {
         setPopup({ type: 'warning', title: 'Lokasi Di Luar Radius 📍', text: data.message });
       } else {
@@ -1054,8 +1070,12 @@ function ScanAbsenInner() {
       {popup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]">
           <div className="bg-white dark:bg-gray-800 rounded-3xl shadow-2xl w-full max-w-sm p-6 text-center">
-            {popup.type === 'success' && popup.foto ? (
-              <div className="mx-auto w-24 h-24 rounded-full overflow-hidden mb-4 ring-4 ring-green-400 ring-offset-2 dark:ring-offset-gray-800 shadow-lg">
+            {popup.foto && (popup.type === 'success' || popup.type === 'info' || popup.type === 'warning') ? (
+              <div className={`mx-auto w-24 h-24 rounded-full overflow-hidden mb-4 ring-4 ring-offset-2 dark:ring-offset-gray-800 shadow-lg ${
+                popup.type === 'success' ? 'ring-green-400'
+                : popup.type === 'info' ? 'ring-blue-400'
+                : 'ring-yellow-400'
+              }`}>
                 <img src={popup.foto} alt="Foto" className="w-full h-full object-cover"
                   onError={(e) => { e.currentTarget.parentElement!.innerHTML = '<div class="w-full h-full bg-green-100 flex items-center justify-center text-green-600"><svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>'; }}
                 />
@@ -1063,10 +1083,11 @@ function ScanAbsenInner() {
             ) : (
               <div className={`mx-auto w-20 h-20 rounded-full flex items-center justify-center mb-4 ${
                 popup.type === 'success' ? 'bg-green-100 text-green-600'
+                : popup.type === 'info' ? 'bg-blue-100 text-blue-600'
                 : popup.type === 'warning' ? 'bg-yellow-100 text-yellow-600'
                 : 'bg-red-100 text-red-600'
               }`}>
-                {popup.type === 'success' ? <CheckCircle size={40} /> : popup.type === 'warning' ? <AlertTriangle size={40} /> : <XCircle size={40} />}
+                {popup.type === 'success' ? <CheckCircle size={40} /> : popup.type === 'info' ? <Info size={40} /> : popup.type === 'warning' ? <AlertTriangle size={40} /> : <XCircle size={40} />}
               </div>
             )}
 
@@ -1110,6 +1131,7 @@ function ScanAbsenInner() {
               onClick={dismissAndRescan}
               className={`w-full py-3 rounded-2xl font-bold text-white transition active:scale-95 flex items-center justify-center gap-2 ${
                 popup.type === 'success' ? 'bg-green-600 hover:bg-green-700'
+                : popup.type === 'info' ? 'bg-blue-600 hover:bg-blue-700'
                 : popup.type === 'warning' ? 'bg-yellow-600 hover:bg-yellow-700'
                 : 'bg-red-600 hover:bg-red-700'
               }`}
