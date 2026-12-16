@@ -1909,20 +1909,20 @@ export default function SettingsPage() {
                 </div>
 
                 {/* Toolbar Daftar Slot */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                  <div className="flex flex-col items-start gap-1.5">
                     <span className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                       Daftar Jadwal Jam Tenang
                     </span>
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
+                    <span className="inline-flex items-center text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 whitespace-nowrap">
                       {activeSlotsCount} aktif / {jamCfg.slots.length} total
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="w-full md:w-auto flex flex-wrap items-center justify-center md:justify-end gap-2">
                     <button
                       type="button"
                       onClick={handleLoadJamPresets}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-900/30 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700 transition-colors cursor-pointer"
+                      className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-900/30 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700 transition-colors cursor-pointer"
                     >
                       <RotateCcw size={13} />
                       Muat Preset Sholat &amp; Malam
@@ -1930,7 +1930,7 @@ export default function SettingsPage() {
                     <button
                       type="button"
                       onClick={handleAddJamTerlarangSlot}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition-colors cursor-pointer"
+                      className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition-colors cursor-pointer"
                     >
                       <Plus size={14} />
                       Tambah Jadwal
@@ -1956,7 +1956,7 @@ export default function SettingsPage() {
                       return (
                         <div
                           key={slot.id}
-                          className={`p-4 rounded-2xl border transition-all space-y-3 ${
+                          className={`p-3.5 sm:p-4 rounded-2xl border transition-all space-y-3 ${
                             slot.aktif
                               ? isInvalidInline
                                 ? 'bg-red-50/50 dark:bg-red-950/20 border-red-300 dark:border-red-700'
@@ -1964,75 +1964,57 @@ export default function SettingsPage() {
                               : 'bg-gray-100/60 dark:bg-gray-900/30 border-gray-200/70 dark:border-gray-700/60 opacity-65'
                           }`}
                         >
-                          {/* Baris 1: Toggle aktif slot, label kegiatan, hapus */}
-                          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                            <div className="flex items-center gap-2 flex-1 min-w-0">
-                              <input
-                                type="checkbox"
-                                checked={slot.aktif}
-                                onChange={(e) => handleUpdateJamSlot(slot.id, { aktif: e.target.checked })}
-                                title={slot.aktif ? 'Nonaktifkan jadwal ini sementara' : 'Aktifkan jadwal ini'}
-                                className="h-4 w-4 rounded border-gray-300 text-rose-600 focus:ring-rose-500 cursor-pointer shrink-0"
-                              />
-                              <input
-                                type="text"
-                                value={slot.label}
-                                onChange={(e) => handleUpdateJamSlot(slot.id, { label: e.target.value })}
-                                placeholder={`Keterangan jadwal #${idx + 1} (misal: Sholat Maghrib Berjamaah)`}
-                                className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-rose-400 focus:outline-none"
-                              />
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0 justify-end">
-                              {isOvernight && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300">
-                                  Lintas Malam
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveJamSlot(slot.id)}
-                                title="Hapus jadwal ini"
-                                className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors cursor-pointer"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
+                          {/* Baris 1: Toggle aktif slot & label kegiatan */}
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={slot.aktif}
+                              onChange={(e) => handleUpdateJamSlot(slot.id, { aktif: e.target.checked })}
+                              title={slot.aktif ? 'Nonaktifkan jadwal ini sementara' : 'Aktifkan jadwal ini'}
+                              className="h-4 w-4 rounded border-gray-300 text-rose-600 focus:ring-rose-500 cursor-pointer shrink-0"
+                            />
+                            <input
+                              type="text"
+                              value={slot.label}
+                              onChange={(e) => handleUpdateJamSlot(slot.id, { label: e.target.value })}
+                              placeholder={`Keterangan jadwal #${idx + 1} (misal: Sholat Maghrib Berjamaah)`}
+                              className="flex-1 min-w-0 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-rose-400 focus:outline-none"
+                            />
                           </div>
 
-                          {/* Baris 2: Jam Mulai - Selesai + Hari Berlaku */}
+                          {/* Baris 2: Jam Mulai - Selesai (responsif anti-meluber) + Hari Berlaku (rata tengah) */}
                           <div className="flex flex-col lg:flex-row lg:items-center gap-3 pt-1">
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div>
-                                <label className="block text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase mb-0.5">
+                            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1.5 sm:gap-2 w-full lg:w-auto lg:flex lg:items-center lg:shrink-0">
+                              <div className="min-w-0 overflow-hidden">
+                                <label className="block text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase mb-0.5 truncate">
                                   Mulai (WIB)
                                 </label>
                                 <input
                                   type="time"
                                   value={slot.mulai}
                                   onChange={(e) => handleUpdateJamSlot(slot.id, { mulai: e.target.value })}
-                                  className="bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-800 dark:text-gray-100 tabular-nums"
+                                  className="w-full min-w-0 max-w-full overflow-hidden box-border lg:w-auto bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-1.5 sm:px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-800 dark:text-gray-100 tabular-nums"
                                 />
                               </div>
-                              <span className="text-gray-400 font-bold mt-4">—</span>
-                              <div>
-                                <label className="block text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase mb-0.5">
+                              <span className="text-gray-400 font-bold pb-1.5 lg:pb-0 lg:mt-4 shrink-0">—</span>
+                              <div className="min-w-0 overflow-hidden">
+                                <label className="block text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase mb-0.5 truncate">
                                   Selesai (WIB)
                                 </label>
                                 <input
                                   type="time"
                                   value={slot.selesai}
                                   onChange={(e) => handleUpdateJamSlot(slot.id, { selesai: e.target.value })}
-                                  className="bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-800 dark:text-gray-100 tabular-nums"
+                                  className="w-full min-w-0 max-w-full overflow-hidden box-border lg:w-auto bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-1.5 sm:px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-800 dark:text-gray-100 tabular-nums"
                                 />
                               </div>
                             </div>
 
                             <div className="flex-1 min-w-0">
-                              <span className="block text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">
+                              <span className="block text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 text-center">
                                 Hari Berlaku
                               </span>
-                              <div className="flex flex-wrap gap-1.5">
+                              <div className="flex flex-wrap items-center justify-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => handleClearJamSlotDays(slot.id)}
@@ -2065,12 +2047,31 @@ export default function SettingsPage() {
                             </div>
                           </div>
 
-                          {isInvalidInline && (
-                            <p className="text-[11px] font-semibold text-red-600 dark:text-red-400 flex items-center gap-1">
-                              <AlertTriangle size={12} />
-                              Lengkapi keterangan dan pastikan jam mulai tidak sama dengan jam selesai.
-                            </p>
-                          )}
+                          {/* Baris Bawah: Info Lintas Malam / validasi di kiri, tombol hapus di sudut kanan bawah */}
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-200/60 dark:border-gray-700/50">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                              {isOvernight && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300">
+                                  Lintas Malam
+                                </span>
+                              )}
+                              {isInvalidInline && (
+                                <p className="text-[11px] font-semibold text-red-600 dark:text-red-400 flex items-center gap-1">
+                                  <AlertTriangle size={12} className="shrink-0" />
+                                  <span>Lengkapi keterangan dan pastikan jam mulai tidak sama dengan jam selesai.</span>
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveJamSlot(slot.id)}
+                              title="Hapus jadwal ini"
+                              aria-label={`Hapus jadwal ${slot.label || `#${idx + 1}`}`}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors cursor-pointer shrink-0 ml-auto"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
