@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PpMawar TOA</string>
+    <string name="default_server_url">https://app.ppmawar.or.id</string>
+
+    <string name="notif_channel_standby_name">Siaga Latar Belakang TOA</string>
+    <string name="notif_channel_standby_desc">Notifikasi aktif agar penerima TOA tetap menyala 24 jam di latar belakang.</string>
+    <string name="notif_channel_alert_name">Panggilan Santri Masuk</string>
+    <string name="notif_channel_alert_desc">Pemberitahuan singkat saat ada panggilan santri yang sedang disiarkan.</string>
+
+    <string name="action_stop">Hentikan</string>
+    <string name="action_test">Tes Suara</string>
+    <string name="action_skip">Lewati</string>
+</resources>

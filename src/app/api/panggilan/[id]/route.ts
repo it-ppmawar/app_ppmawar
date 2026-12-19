@@ -1,14 +1,13 @@
 import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
-import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
+import { getRequestToken } from '@/lib/auth/requestToken';
 
 // PATCH — Update status panggilan
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const cookieStore = await cookies();
-    const token = cookieStore.get('token')?.value;
+    const token = await getRequestToken(request);
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const payload = verifyToken(token) as any;
@@ -40,8 +39,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const cookieStore = await cookies();
-    const token = cookieStore.get('token')?.value;
+    const token = await getRequestToken(request);
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const payload = verifyToken(token) as any;

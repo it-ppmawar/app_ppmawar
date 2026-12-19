@@ -1,0 +1,371 @@
+package id.or.ppmawar.toa.audio
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.PlaybackParams
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import id.or.ppmawar.toa.data.PanggilanItem
+import id.or.ppmawar.toa.data.ToaApiClient
+import id.or.ppmawar.toa.data.ToaPrefs
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+class ToaAudioPlayer(private val context: Context) {
+
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val arabicRegex = Regex("[\\u0600-\\u06FF]")
+
+    @Volatile
+    private var mediaPlayer: MediaPlayer? = null
+    @Volatile
+    private var tts: TextToSpeech? = null
+    @Volatile
+    private var ttsReady = false
+    @Volatile
+    private var activeLatch: CountDownLatch? = null
+    private val skipFlag = AtomicBoolean(false)
+
+    private var focusRequest: AudioFocusRequest? = null
+
+    fun playPanggilan(item: PanggilanItem, prefs: ToaPrefs) {
+        skipFlag.set(false)
+        val text = item.teksPanggilan.trim()
+        if (text.isBlank()) return
+
+        val volume = prefs.volume.coerceIn(0f, 1f)
+        if (volume <= 0f) return
+
+        val rate = prefs.speechRate.coerceIn(0.6f, 1.3f)
+        val repeat = item.pengulangan.coerceIn(1, 5)
+        val useAlarmStream = prefs.useAlarmStream
+        val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
+
+        val lang = when {
+            arabicRegex.containsMatchIn(text) -> "ar"
+            item.bahasa in listOf("ar", "en", "jv", "id") -> item.bahasa
+            else -> "id"
+        }
+        val effectiveVoice = when (prefs.voiceOverride) {
+            "pria", "wanita" -> prefs.voiceOverride
+            else -> if (item.jenisSuara == "wanita") "wanita" else "pria"
+        }
+
+        val previousStreamVol = if (prefs.autoBoostVolume) {
+            try {
+                val cur = audioManager.getStreamVolume(streamType)
+                val max = audioManager.getStreamMaxVolume(streamType)
+                if (cur < max) {
+                    audioManager.setStreamVolume(streamType, max, 0)
+                }
+                cur
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+
+        requestFocus(useAlarmStream)
+        try {
+            if (prefs.ringChime && !skipFlag.get()) {
+                ChimePlayer.playAttentionChime(volume, useAlarmStream)
+            }
+
+            for (i in 0 until repeat) {
+                if (skipFlag.get()) break
+                val playedViaProxy = playViaServerProxy(
+                    serverUrl = prefs.serverUrl,
+                    text = text,
+                    lang = lang,
+                    jenisSuara = effectiveVoice,
+                    volume = volume,
+                    rate = rate,
+                    useAlarmStream = useAlarmStream
+                )
+                if (!playedViaProxy && !skipFlag.get()) {
+                    playViaAndroidTts(
+                        text = text,
+                        lang = lang,
+                        jenisSuara = effectiveVoice,
+                        volume = volume,
+                        rate = rate,
+                        useAlarmStream = useAlarmStream
+                    )
+                }
+                if (i < repeat - 1 && !skipFlag.get()) {
+                    sleepInterruptible(800L)
+                }
+            }
+        } finally {
+            abandonFocus()
+            if (previousStreamVol != null) {
+                try {
+                    audioManager.setStreamVolume(streamType, previousStreamVol, 0)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    fun skipCurrent() {
+        skipFlag.set(true)
+        try {
+            mediaPlayer?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
+        activeLatch?.countDown()
+    }
+
+    fun release() {
+        skipCurrent()
+        try {
+            mediaPlayer?.release()
+        } catch (_: Exception) {
+        }
+        mediaPlayer = null
+        try {
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
+        tts = null
+        ttsReady = false
+    }
+
+    private fun playViaServerProxy(
+        serverUrl: String,
+        text: String,
+        lang: String,
+        jenisSuara: String,
+        volume: Float,
+        rate: Float,
+        useAlarmStream: Boolean
+    ): Boolean {
+        val tempFile = File(appContext.cacheDir, "toa_tts_${System.currentTimeMillis()}.mp3")
+        return try {
+            val ok = ToaApiClient.downloadTtsAudio(serverUrl, text, lang, tempFile)
+            if (!ok || skipFlag.get()) return false
+
+            val latch = CountDownLatch(1)
+            activeLatch = latch
+            var playedOk = false
+
+            val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+            val attrs = AudioAttributes.Builder()
+                .setUsage(usage)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+
+            val mp = MediaPlayer()
+            mediaPlayer = mp
+            mp.setAudioAttributes(attrs)
+            mp.setDataSource(tempFile.absolutePath)
+            mp.setVolume(volume, volume)
+            mp.setOnCompletionListener {
+                playedOk = true
+                latch.countDown()
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                playedOk = false
+                latch.countDown()
+                true
+            }
+            mp.prepare()
+
+            try {
+                val targetPitch = if (jenisSuara == "wanita") 1.12f else 0.90f
+                val params = PlaybackParams()
+                    .setSpeed(rate.coerceIn(0.5f, 1.5f))
+                    .setPitch(targetPitch)
+                mp.playbackParams = params
+            } catch (_: Exception) {
+                try {
+                    val params = PlaybackParams().setSpeed(rate.coerceIn(0.5f, 1.5f))
+                    mp.playbackParams = params
+                } catch (_: Exception) {
+                }
+            }
+
+            if (!skipFlag.get()) {
+                if (!mp.isPlaying) mp.start()
+                latch.await(90, TimeUnit.SECONDS)
+            }
+            playedOk || skipFlag.get()
+        } catch (_: Exception) {
+            false
+        } finally {
+            activeLatch = null
+            val mp = mediaPlayer
+            mediaPlayer = null
+            try {
+                mp?.reset()
+                mp?.release()
+            } catch (_: Exception) {
+            }
+            try {
+                if (tempFile.exists()) tempFile.delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun playViaAndroidTts(
+        text: String,
+        lang: String,
+        jenisSuara: String,
+        volume: Float,
+        rate: Float,
+        useAlarmStream: Boolean
+    ) {
+        if (!ensureTtsInitialized()) return
+        val engine = tts ?: return
+
+        val locale = when (lang) {
+            "ar" -> Locale("ar", "SA")
+            "en" -> Locale.US
+            "jv" -> Locale("jv", "ID")
+            else -> Locale("id", "ID")
+        }
+        try {
+            val langResult = engine.setLanguage(locale)
+            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.setLanguage(Locale("id", "ID"))
+            }
+        } catch (_: Exception) {
+        }
+
+        val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+        try {
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(usage)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+        } catch (_: Exception) {
+        }
+
+        engine.setSpeechRate(rate.coerceIn(0.5f, 1.5f))
+        engine.setPitch(if (jenisSuara == "wanita") 1.15f else 0.85f)
+
+        val latch = CountDownLatch(1)
+        activeLatch = latch
+        val utteranceId = "toa_${System.currentTimeMillis()}"
+
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) {
+                if (id == utteranceId) latch.countDown()
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) {
+                if (id == utteranceId) latch.countDown()
+            }
+            override fun onError(id: String?, errorCode: Int) {
+                if (id == utteranceId) latch.countDown()
+            }
+        })
+
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume)
+        }
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        try {
+            latch.await(30, TimeUnit.SECONDS)
+        } catch (_: Exception) {
+        } finally {
+            activeLatch = null
+        }
+    }
+
+    private fun ensureTtsInitialized(): Boolean {
+        if (ttsReady && tts != null) return true
+        val initLatch = CountDownLatch(1)
+        mainHandler.post {
+            try {
+                tts = TextToSpeech(appContext) { status ->
+                    ttsReady = (status == TextToSpeech.SUCCESS)
+                    initLatch.countDown()
+                }
+            } catch (_: Exception) {
+                ttsReady = false
+                initLatch.countDown()
+            }
+        }
+        return try {
+            initLatch.await(5, TimeUnit.SECONDS) && ttsReady
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun requestFocus(useAlarmStream: Boolean) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(usage)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                focusRequest = req
+                audioManager.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    null,
+                    streamType,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun abandonFocus() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                focusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(null)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun sleepInterruptible(ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        while (!skipFlag.get() && System.currentTimeMillis() < end) {
+            try {
+                Thread.sleep(50L)
+            } catch (_: InterruptedException) {
+                break
+            }
+        }
+    }
+}

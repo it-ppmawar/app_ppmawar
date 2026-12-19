@@ -1,0 +1,256 @@
+package id.or.ppmawar.toa.data
+
+import android.net.Uri
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+
+class ApiHttpException(val code: Int, message: String) : Exception(message)
+
+object ToaApiClient {
+
+    private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+    val apiClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    val sseClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    fun login(serverUrl: String, username: String, password: String): Result<LoginResult> {
+        return runCatching {
+            val url = "${ToaPrefs.normalizeUrl(serverUrl)}/api/panggilan/toa/login"
+            val payload = JSONObject().apply {
+                put("username", username.trim())
+                put("password", password.trim())
+            }
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+
+            apiClient.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val json = parseJsonObject(raw)
+                if (!res.isSuccessful || !json.optBoolean("success", false)) {
+                    val err = json.optString("error", "Login gagal (HTTP ${res.code})")
+                    throw ApiHttpException(res.code, err)
+                }
+
+                val token = json.optString("token", "")
+                if (token.isBlank()) throw ApiHttpException(500, "Token tidak diterima dari server")
+
+                val user = parseUser(json.getJSONObject("user"))
+                val asramaList = parseStringArray(json.optJSONArray("asramaList"))
+                LoginResult(token = token, user = user, asramaList = asramaList)
+            }
+        }
+    }
+
+    fun refreshProfile(serverUrl: String, token: String): Result<Pair<ToaUser, List<String>>> {
+        return runCatching {
+            val url = "${ToaPrefs.normalizeUrl(serverUrl)}/api/panggilan/toa/login"
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+
+            apiClient.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val json = parseJsonObject(raw)
+                if (!res.isSuccessful || !json.optBoolean("success", false)) {
+                    val err = json.optString("error", "Gagal memuat profil (HTTP ${res.code})")
+                    throw ApiHttpException(res.code, err)
+                }
+                val user = parseUser(json.getJSONObject("user"))
+                val asramaList = parseStringArray(json.optJSONArray("asramaList"))
+                Pair(user, asramaList)
+            }
+        }
+    }
+
+    fun sendHeartbeat(serverUrl: String, deviceId: String, asrama: String): Result<Int> {
+        return runCatching {
+            val url = "${ToaPrefs.normalizeUrl(serverUrl)}/api/panggilan/devices"
+            val payload = JSONObject().apply {
+                put("device_id", deviceId)
+                put("nama_asrama", asrama.ifBlank { JSONObject.NULL })
+            }
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "PpMawarTOA-Android/1.0")
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+
+            apiClient.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    throw ApiHttpException(res.code, "Heartbeat HTTP ${res.code}")
+                }
+                val json = parseJsonObject(raw)
+                json.optInt("pending_queue", 0)
+            }
+        }
+    }
+
+    fun markCallStatus(serverUrl: String, token: String, callId: Int, status: String): Result<Unit> {
+        return runCatching {
+            val url = "${ToaPrefs.normalizeUrl(serverUrl)}/api/panggilan/$callId"
+            val payload = JSONObject().apply {
+                put("status", status)
+            }
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .patch(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+
+            apiClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    throw ApiHttpException(res.code, "PATCH panggilan HTTP ${res.code}")
+                }
+            }
+        }
+    }
+
+    fun fetchTodayCalls(
+        serverUrl: String,
+        token: String,
+        asrama: String,
+        limit: Int = 30
+    ): Result<List<PanggilanItem>> {
+        return runCatching {
+            val uriBuilder = Uri.parse("${ToaPrefs.normalizeUrl(serverUrl)}/api/panggilan")
+                .buildUpon()
+                .appendQueryParameter("limit", limit.toString())
+            if (asrama.isNotBlank()) {
+                uriBuilder.appendQueryParameter("asrama", asrama)
+            }
+            val req = Request.Builder()
+                .url(uriBuilder.build().toString())
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+
+            apiClient.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val json = parseJsonObject(raw)
+                if (!res.isSuccessful || !json.optBoolean("success", false)) {
+                    val err = json.optString("error", "Gagal memuat riwayat (HTTP ${res.code})")
+                    throw ApiHttpException(res.code, err)
+                }
+                val arr = json.optJSONArray("data") ?: JSONArray()
+                val items = ArrayList<PanggilanItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    items.add(parsePanggilan(obj))
+                }
+                items
+            }
+        }
+    }
+
+    fun downloadTtsAudio(
+        serverUrl: String,
+        text: String,
+        lang: String,
+        targetFile: File
+    ): Boolean {
+        return try {
+            val url = Uri.parse("${ToaPrefs.normalizeUrl(serverUrl)}/api/tts")
+                .buildUpon()
+                .appendQueryParameter("text", text)
+                .appendQueryParameter("lang", lang)
+                .build()
+                .toString()
+
+            val req = Request.Builder()
+                .url(url)
+                .get()
+                .build()
+
+            apiClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return false
+                val body = res.body ?: return false
+                FileOutputStream(targetFile).use { out ->
+                    body.byteStream().copyTo(out)
+                }
+                targetFile.exists() && targetFile.length() > 512
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun buildSseUrl(serverUrl: String, asrama: String, deviceId: String): String {
+        val builder = Uri.parse("${ToaPrefs.normalizeUrl(serverUrl)}/api/panggilan/stream")
+            .buildUpon()
+            .appendQueryParameter("device_id", deviceId)
+        if (asrama.isNotBlank()) {
+            builder.appendQueryParameter("asrama", asrama)
+        }
+        return builder.build().toString()
+    }
+
+    fun parsePanggilan(obj: JSONObject): PanggilanItem {
+        return PanggilanItem(
+            id = obj.optInt("id", -1),
+            santriNama = obj.optString("santri_nama", "Panggilan"),
+            santriNamaPanggilan = obj.optString("santri_nama_panggilan", ""),
+            namaKamar = if (obj.isNull("nama_kamar")) "" else obj.optString("nama_kamar", ""),
+            namaAsrama = if (obj.isNull("nama_asrama")) "" else obj.optString("nama_asrama", ""),
+            teksPanggilan = obj.optString("teks_panggilan", ""),
+            tujuan = if (obj.isNull("tujuan")) "" else obj.optString("tujuan", ""),
+            pengulangan = obj.optInt("pengulangan", 1).coerceIn(1, 5),
+            bahasa = obj.optString("bahasa", "id").ifBlank { "id" },
+            jenisSuara = obj.optString("jenis_suara", "pria").ifBlank { "pria" },
+            status = obj.optString("status", "pending"),
+            jamPanggilan = obj.optString("jam_panggilan", ""),
+            namaPemanggil = if (obj.isNull("nama_pemanggil")) "" else obj.optString("nama_pemanggil", "")
+        )
+    }
+
+    private fun parseUser(obj: JSONObject): ToaUser {
+        return ToaUser(
+            id = obj.optInt("id", 0),
+            username = obj.optString("username", ""),
+            nama = obj.optString("nama", ""),
+            role = obj.optString("role", ""),
+            asrama = if (obj.isNull("asrama")) "" else obj.optString("asrama", ""),
+            lockedAsrama = if (obj.isNull("lockedAsrama")) "" else obj.optString("lockedAsrama", "")
+        )
+    }
+
+    private fun parseStringArray(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { arr.optString(it, "") }.filter { it.isNotBlank() }
+    }
+
+    private fun parseJsonObject(raw: String): JSONObject {
+        return try {
+            if (raw.isBlank()) JSONObject() else JSONObject(raw)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+    }
+}

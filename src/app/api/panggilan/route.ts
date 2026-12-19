@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
+import { getRequestToken } from '@/lib/auth/requestToken';
 import { RowDataPacket } from 'mysql2';
 import {
   checkJamTerlarang,
@@ -34,8 +35,7 @@ function isAllowed(role: string): boolean {
 // GET — Daftar panggilan (dengan filter asrama, status, tanggal)
 export async function GET(request: Request) {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get('token')?.value;
+    const token = await getRequestToken(request);
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const payload = verifyToken(token) as any;

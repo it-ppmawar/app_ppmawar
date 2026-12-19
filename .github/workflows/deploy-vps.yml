@@ -8,6 +8,8 @@ on:
     paths-ignore:
       - '**.md'
       - '.gitignore'
+      - 'android-toa/**'
+      - '.github/workflows/build-toa-apk.yml'
 
 concurrency:
   group: deploy-vps
