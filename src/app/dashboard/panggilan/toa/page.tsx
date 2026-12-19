@@ -8,7 +8,7 @@ import {
   Volume2, Wifi, WifiOff, CheckCircle2, Megaphone, Settings,
   VolumeX, Play, Mic2, Layers, RefreshCw, AlertCircle, Radio,
   ChevronUp, ChevronDown, X, Sparkles, ArrowLeft, Zap, Home,
-  Bell, BellRing, Lock, Unlock, Smartphone,
+  Bell, BellRing, Lock, Unlock, Smartphone, Headphones,
 } from 'lucide-react';
 import {
   checkPushNotificationStatus,
@@ -39,6 +39,43 @@ interface Panggilan {
 const LS_VOICE_KEY = 'toa_voice_preset';
 const LS_WAKE_LOCK_KEY = 'toa_keep_awake';
 const LS_CHIME_KEY = 'toa_ring_chime';
+const LS_BG_KEEP_ALIVE_KEY = 'toa_bg_keep_alive';
+
+// ─── Silent Keep-Alive WAV Generator (Agar MediaSession & Bluetooth Aktif di Background) ───
+function createSilentKeepAliveWavUrl(): string {
+  const sampleRate = 8000;
+  const numSamples = sampleRate * 2; // 2 detik loop
+  const dataSize = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true);  // PCM format
+  view.setUint16(22, 1, true);  // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);  // Block align
+  view.setUint16(34, 16, true); // Bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  // Dither ±1 (-90 dBFS) agar tidak dianggap sunyi mutlak oleh Chromium/Bluetooth namun tak terdengar telinga
+  for (let i = 0; i < numSamples; i++) {
+    view.setInt16(44 + i * 2, i % 2 === 0 ? 1 : -1, true);
+  }
+
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
 
 // ─── AudioContext Singleton ──────────────────────────────────────────────────
 function getAudioContext(): AudioContext | null {
@@ -54,6 +91,39 @@ function getAudioContext(): AudioContext | null {
     ctx.resume().catch(() => {});
   }
   return ctx || null;
+}
+
+// ─── Nada Bel Konfirmasi Lembut Saat Sesi TOA Aktif ──────────────────────────
+async function playSessionReadyChime(volume: number = 0.6): Promise<void> {
+  const ctx = getAudioContext();
+  if (!ctx || volume <= 0) return;
+  try {
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    if (ctx.state !== 'running') return;
+
+    const notes = [523.25, 783.99]; // C5 -> G5 singkat & lembut
+    const startTime = ctx.currentTime + 0.03;
+    const gainLevel = Math.min(Math.max(volume * 0.22, 0.04), 0.3);
+
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t0 = startTime + idx * 0.16;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(gainLevel, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.38);
+    });
+  } catch (_) {}
 }
 
 // ─── Nada Bel / Chime Peringatan Panggilan ────────────────────────────────────
@@ -103,7 +173,7 @@ async function playTTS(
   const isArabic = /[\u0600-\u06FF]/.test(text);
   const targetLang = isArabic ? 'ar' : (lang === 'ar' || lang === 'en' || lang === 'jv') ? lang : 'id';
 
-  // 1. Primary Engine: Server-side TTS Proxy via Web Audio API
+  // 1. Primary Engine: Server-side TTS Proxy via Web Audio API (+ HTMLAudioElement background fallback)
   try {
     const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}`;
     const response = await fetch(ttsUrl);
@@ -111,29 +181,74 @@ async function playTTS(
     const arrayBuffer = await response.arrayBuffer();
 
     const ctx = getAudioContext();
-    if (!ctx) throw new Error('AudioContext null');
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+      if (ctx.state === 'running') {
+        try {
+          const audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+          const source = ctx.createBufferSource();
+          source.buffer = audioBuffer;
+          source.playbackRate.value = Math.max(0.5, Math.min(rate, 1.5));
 
-    if (ctx.state === 'suspended') {
-      await ctx.resume();
+          // Tuning Pria Murni (-180 cents = natural masculine tone tanpa distorsi)
+          source.detune.value = (jenisSuara === 'wanita') ? +200 : -180;
+
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = volume;
+
+          source.connect(gainNode);
+          gainNode.connect(ctx.destination);
+
+          return new Promise((resolve) => {
+            source.onended = () => resolve();
+            source.start(0);
+          });
+        } catch (decodeErr) {
+          console.warn('[playTTS] AudioContext decode failed, trying HTMLAudioElement:', decodeErr);
+        }
+      }
     }
 
-    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-    const source = ctx.createBufferSource();
-    source.buffer = audioBuffer;
-    source.playbackRate.value = Math.max(0.5, Math.min(rate, 1.5));
+    // Fallback ramah latar belakang: putar MP3 lewat HTMLAudioElement yang sudah di-unlock saat mulai sesi
+    const blobUrl = URL.createObjectURL(new Blob([arrayBuffer], { type: 'audio/mpeg' }));
+    const ttsAudio: HTMLAudioElement = (window as any).__toa_tts_audio || new Audio();
+    (window as any).__toa_tts_audio = ttsAudio;
+    ttsAudio.pause();
+    ttsAudio.src = blobUrl;
+    ttsAudio.volume = Math.min(Math.max(volume, 0), 1);
+    ttsAudio.playbackRate = Math.max(0.5, Math.min(rate, 1.5));
 
-    // Tuning Pria Murni (-180 cents = natural masculine tone tanpa distorsi)
-    source.detune.value = (jenisSuara === 'wanita') ? +200 : -180;
-
-    const gainNode = ctx.createGain();
-    gainNode.gain.value = volume;
-
-    source.connect(gainNode);
-    gainNode.connect(ctx.destination);
-
-    return new Promise((resolve) => {
-      source.onended = () => resolve();
-      source.start(0);
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        ttsAudio.onended = null;
+        ttsAudio.onerror = null;
+        URL.revokeObjectURL(blobUrl);
+      };
+      const done = () => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          resolve();
+        }
+      };
+      ttsAudio.onended = done;
+      ttsAudio.onerror = () => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(new Error('HTMLAudioElement playback failed'));
+        }
+      };
+      ttsAudio.play().catch((err) => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      });
     });
   } catch (err) {
     console.warn('[playTTS] Proxy failed, falling back to WebSpeech:', err);
@@ -284,6 +399,11 @@ function TOAContent() {
   const [ringChime, setRingChime] = useState<boolean>(() =>
     typeof window !== 'undefined' ? localStorage.getItem(LS_CHIME_KEY) !== 'false' : true
   );
+  const [bgKeepAlive, setBgKeepAlive] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem(LS_BG_KEEP_ALIVE_KEY) !== 'false' : true
+  );
+  const [bgKeepAliveActive, setBgKeepAliveActive] = useState(false);
+  const [bgKeepAliveError, setBgKeepAliveError] = useState('');
   const [incomingPreview, setIncomingPreview] = useState<{ nama: string; kamar?: string; tujuan?: string } | null>(null);
 
   // ── Auth & Role Check ─────────────────────────────────────────────────────
@@ -347,12 +467,26 @@ function TOAContent() {
   const deviceIdRef         = useRef(`toa_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
   const heartbeatRef        = useRef<NodeJS.Timeout | null>(null);
   const mutedRef            = useRef(false);
+  const ringChimeRef        = useRef(ringChime);
+  const volumeRef           = useRef(volume);
   const sessionStartedRef   = useRef(false);
   const asramaRef           = useRef(asrama);
+  const bgKeepAliveRef      = useRef(bgKeepAlive);
+  const currentPanggilanRef = useRef<Panggilan | null>(null);
+  const keepAliveAudioRef   = useRef<HTMLAudioElement | null>(null);
+  const keepAliveUrlRef     = useRef<string | null>(null);
+  const stoppingKeepAliveRef = useRef(false);
+  const updateMediaSessionRef = useRef<(p: Panggilan | null) => void>(() => {});
 
   useEffect(() => { mutedRef.current = muted; }, [muted]);
+  useEffect(() => { ringChimeRef.current = ringChime; }, [ringChime]);
+  useEffect(() => { volumeRef.current = volume; }, [volume]);
   useEffect(() => { sessionStartedRef.current = sessionStarted; }, [sessionStarted]);
   useEffect(() => { asramaRef.current = asrama; }, [asrama]);
+  useEffect(() => {
+    bgKeepAliveRef.current = bgKeepAlive;
+    localStorage.setItem(LS_BG_KEEP_ALIVE_KEY, String(bgKeepAlive));
+  }, [bgKeepAlive]);
 
   useEffect(() => {
     (window as any).__toa_volume = muted ? 0 : volume;
@@ -366,6 +500,174 @@ function TOAContent() {
   useEffect(() => {
     localStorage.setItem(LS_WAKE_LOCK_KEY, String(keepAwake));
   }, [keepAwake]);
+
+  const updateMediaSession = useCallback((activeCall: Panggilan | null) => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      const currentAsrama = asramaRef.current;
+      const isPlayingCall = Boolean(activeCall);
+      const isKeepAliveRunning = Boolean(keepAliveAudioRef.current && !keepAliveAudioRef.current.paused);
+
+      if (!sessionStartedRef.current || (!isPlayingCall && !bgKeepAliveRef.current && !isKeepAliveRunning)) {
+        navigator.mediaSession.playbackState = 'none';
+        return;
+      }
+
+      if (typeof MediaMetadata !== 'undefined') {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: activeCall
+            ? `📢 ${activeCall.santri_nama}`
+            : 'Siaga Latar Belakang TOA',
+          artist: activeCall
+            ? ([activeCall.nama_kamar, activeCall.nama_asrama].filter(Boolean).join(' · ') || 'Panggilan Santri PPMA')
+            : (currentAsrama ? `Sistem TOA — ${currentAsrama}` : 'Sistem TOA — Semua Asrama'),
+          album: 'PP Matholi\'ul Anwar · Audio & Bluetooth Aktif',
+          artwork: [
+            { src: '/icon-192-v2.png', sizes: '192x192', type: 'image/png' },
+            { src: '/icon-512-v2.png', sizes: '512x512', type: 'image/png' },
+          ],
+        });
+      }
+
+      navigator.mediaSession.playbackState =
+        isPlayingCall || isKeepAliveRunning ? 'playing' : 'paused';
+    } catch (_) {}
+  }, []);
+
+  useEffect(() => {
+    updateMediaSessionRef.current = updateMediaSession;
+  }, [updateMediaSession]);
+
+  const stopBgKeepAlive = useCallback(() => {
+    stoppingKeepAliveRef.current = true;
+    const audio = keepAliveAudioRef.current;
+    if (audio) {
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch (_) {}
+    }
+    setBgKeepAliveActive(false);
+    updateMediaSessionRef.current(currentPanggilanRef.current);
+    setTimeout(() => {
+      stoppingKeepAliveRef.current = false;
+    }, 50);
+  }, []);
+
+  const startBgKeepAlive = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (!keepAliveUrlRef.current) {
+        keepAliveUrlRef.current = createSilentKeepAliveWavUrl();
+      }
+
+      let audio = keepAliveAudioRef.current;
+      if (!audio) {
+        audio = new Audio(keepAliveUrlRef.current);
+        audio.loop = true;
+        audio.preload = 'auto';
+        audio.volume = 0.01;
+        (audio as any).playsInline = true;
+
+        audio.addEventListener('play', () => {
+          setBgKeepAliveActive(true);
+          setBgKeepAliveError('');
+          updateMediaSessionRef.current(currentPanggilanRef.current);
+        });
+        audio.addEventListener('pause', () => {
+          setBgKeepAliveActive(false);
+          if (!stoppingKeepAliveRef.current) {
+            updateMediaSessionRef.current(currentPanggilanRef.current);
+          }
+        });
+
+        keepAliveAudioRef.current = audio;
+      }
+
+      stoppingKeepAliveRef.current = false;
+      if (!audio.paused) {
+        setBgKeepAliveActive(true);
+        setBgKeepAliveError('');
+        updateMediaSessionRef.current(currentPanggilanRef.current);
+        return;
+      }
+
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            setBgKeepAliveActive(true);
+            setBgKeepAliveError('');
+            updateMediaSessionRef.current(currentPanggilanRef.current);
+          })
+          .catch((err) => {
+            if (err?.name === 'AbortError') return;
+            setBgKeepAliveActive(false);
+            setBgKeepAliveError('Browser menahan audio latar belakang. Ketuk tombol Siaga Latar Belakang untuk mengaktifkan.');
+          });
+      }
+
+      if ('mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.setActionHandler('play', () => {
+            setBgKeepAlive(true);
+            bgKeepAliveRef.current = true;
+            startBgKeepAlive();
+          });
+          navigator.mediaSession.setActionHandler('pause', () => {
+            setBgKeepAlive(false);
+            bgKeepAliveRef.current = false;
+            stopBgKeepAlive();
+          });
+        } catch (_) {}
+      }
+    } catch (_) {
+      setBgKeepAliveActive(false);
+    }
+  }, [stopBgKeepAlive]);
+
+  const handleToggleBgKeepAlive = useCallback(() => {
+    const next = !bgKeepAliveRef.current;
+    setBgKeepAlive(next);
+    bgKeepAliveRef.current = next;
+    if (sessionStartedRef.current) {
+      if (next) {
+        getAudioContext()?.resume().catch(() => {});
+        startBgKeepAlive();
+      } else {
+        stopBgKeepAlive();
+      }
+    }
+  }, [startBgKeepAlive, stopBgKeepAlive]);
+
+  useEffect(() => {
+    return () => {
+      const audio = keepAliveAudioRef.current;
+      if (audio) {
+        try {
+          audio.pause();
+          audio.src = '';
+        } catch (_) {}
+        keepAliveAudioRef.current = null;
+      }
+      const ttsAudio: HTMLAudioElement | undefined = (window as any).__toa_tts_audio;
+      if (ttsAudio) {
+        try {
+          ttsAudio.pause();
+          ttsAudio.src = '';
+        } catch (_) {}
+      }
+      if (keepAliveUrlRef.current) {
+        URL.revokeObjectURL(keepAliveUrlRef.current);
+        keepAliveUrlRef.current = null;
+      }
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.playbackState = 'none';
+        } catch (_) {}
+      }
+    };
+  }, []);
 
   // Cek & sinkronkan Push Notification saat mount (agar tetap menerima panggilan meski HP terkunci/tertidur)
   const refreshPushStatus = useCallback(async () => {
@@ -463,25 +765,33 @@ function TOAContent() {
   useEffect(() => {
     audioQueueRef.current = new AudioQueue({
       onStart: (p) => {
+        currentPanggilanRef.current = p;
         setCurrentPanggilan(p);
         setIncomingPreview(null);
+        updateMediaSessionRef.current(p);
         // Tutup notifikasi laci jika ada untuk panggilan ini agar tidak menumpuk
         try {
-          if (p.id !== -1 && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
-            navigator.serviceWorker.controller.postMessage({
+          if (p.id !== -1 && 'serviceWorker' in navigator) {
+            const payload = {
               type: 'DISMISS_NOTIFICATION',
               tag: `panggilan_santri_${p.id}`,
-            });
+            };
+            navigator.serviceWorker.controller?.postMessage(payload);
+            navigator.serviceWorker.ready
+              .then((reg) => reg.active?.postMessage(payload))
+              .catch(() => {});
           }
         } catch (_) {}
       },
       onEnd:   (p) => {
+        currentPanggilanRef.current = null;
         setCurrentPanggilan(null);
         setTotalToday(prev => prev + 1);
         setHistory(prev => [
           { id: p.id, nama: p.santri_nama, waktu: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }), asrama: p.nama_asrama },
           ...prev.slice(0, 29),
         ]);
+        updateMediaSessionRef.current(null);
         if (p.id !== -1) {
           fetch(`/api/panggilan/${p.id}`, {
             method: 'PATCH',
@@ -559,7 +869,42 @@ function TOAContent() {
     };
   }, [sessionStarted, authChecked, asrama, connectSSE]);
 
-  // ── Screen Wake Lock & Auto-Reconnect saat layar HP menyala kembali ──────────
+  // ── Sinkronkan Siaga Latar Belakang & MediaSession saat setting/asrama berubah ──
+  useEffect(() => {
+    if (!sessionStarted) return;
+    if (bgKeepAlive) {
+      startBgKeepAlive();
+    } else {
+      stopBgKeepAlive();
+    }
+  }, [sessionStarted, bgKeepAlive, asrama, startBgKeepAlive, stopBgKeepAlive]);
+
+  // ── Auto-Reconnect SSE & pulihkan jalur audio saat layar menyala / jaringan pulih ──
+  useEffect(() => {
+    if (!sessionStarted) return;
+
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === 'visible') {
+        getAudioContext()?.resume().catch(() => {});
+        if (bgKeepAliveRef.current && keepAliveAudioRef.current?.paused) {
+          startBgKeepAlive();
+        }
+        if (!sseRef.current || sseRef.current.readyState !== EventSource.OPEN) {
+          retryCountRef.current = 0;
+          connectSSE();
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+    window.addEventListener('online', handleVisibilityOrOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      window.removeEventListener('online', handleVisibilityOrOnline);
+    };
+  }, [sessionStarted, connectSSE, startBgKeepAlive]);
+
+  // ── Screen Wake Lock (Opsional agar layar tetap menyala saat siaga) ──────────
   useEffect(() => {
     if (!sessionStarted || !keepAwake) {
       if (wakeLockRef.current) {
@@ -592,28 +937,24 @@ function TOAContent() {
 
     requestWakeLock();
 
-    const handleVisibilityOrOnline = () => {
+    const handleVisibilityWakeLock = () => {
       if (document.visibilityState === 'visible') {
         requestWakeLock();
-        retryCountRef.current = 0;
-        connectSSE();
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
-    window.addEventListener('online', handleVisibilityOrOnline);
+    document.addEventListener('visibilitychange', handleVisibilityWakeLock);
 
     return () => {
       cancelled = true;
-      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
-      window.removeEventListener('online', handleVisibilityOrOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityWakeLock);
       if (wakeLockRef.current) {
         wakeLockRef.current.release().catch(() => {});
         wakeLockRef.current = null;
       }
       setWakeLockActive(false);
     };
-  }, [sessionStarted, keepAwake, connectSSE]);
+  }, [sessionStarted, keepAwake]);
 
   const handleStartSession = useCallback(() => {
     const ctx = getAudioContext();
@@ -623,6 +964,26 @@ function TOAContent() {
       src.buffer = silent;
       src.connect(ctx.destination);
       src.start(0);
+      if (ringChimeRef.current && !mutedRef.current) {
+        playSessionReadyChime(volumeRef.current);
+      }
+    }
+
+    // Unlock elemen <audio> TTS agar tetap diizinkan Android Chrome saat diputar di background
+    if (typeof window !== 'undefined') {
+      try {
+        if (!keepAliveUrlRef.current) {
+          keepAliveUrlRef.current = createSilentKeepAliveWavUrl();
+        }
+        const ttsAudio: HTMLAudioElement = (window as any).__toa_tts_audio || new Audio();
+        (window as any).__toa_tts_audio = ttsAudio;
+        ttsAudio.src = keepAliveUrlRef.current;
+        ttsAudio.volume = 0.01;
+        ttsAudio.play().then(() => {
+          ttsAudio.pause();
+          ttsAudio.currentTime = 0;
+        }).catch(() => {});
+      } catch (_) {}
     }
 
     if ('speechSynthesis' in window) {
@@ -636,13 +997,17 @@ function TOAContent() {
     sessionStartedRef.current = true;
     setIncomingPreview(null);
 
+    if (bgKeepAliveRef.current) {
+      startBgKeepAlive();
+    }
+
     setTimeout(() => {
       const pending = [...pendingQueueRef.current];
       pendingQueueRef.current = [];
       setPendingCount(0);
       pending.forEach(p => audioQueueRef.current?.push(p));
     }, 400);
-  }, []);
+  }, [startBgKeepAlive]);
 
   // ── Cek preview panggilan menunggu & dengarkan event Push dari Service Worker ──
   useEffect(() => {
@@ -711,8 +1076,13 @@ function TOAContent() {
         }
         if (sessionStartedRef.current) {
           getAudioContext()?.resume().catch(() => {});
-          retryCountRef.current = 0;
-          connectSSE();
+          if (bgKeepAliveRef.current && keepAliveAudioRef.current?.paused) {
+            startBgKeepAlive();
+          }
+          if (!sseRef.current || sseRef.current.readyState !== EventSource.OPEN) {
+            retryCountRef.current = 0;
+            connectSSE();
+          }
         } else {
           loadPendingPreview();
         }
@@ -723,7 +1093,7 @@ function TOAContent() {
       navigator.serviceWorker.addEventListener('message', handleSwMessage);
       return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
     }
-  }, [authChecked, asrama, callIdParam, autoplayParam, connectSSE, handleStartSession]);
+  }, [authChecked, asrama, callIdParam, autoplayParam, connectSSE, handleStartSession, startBgKeepAlive]);
 
   const handleTest = () => {
     getAudioContext();
@@ -825,9 +1195,39 @@ function TOAContent() {
             {incomingPreview ? 'Putar Panggilan & Mulai TOA' : 'Mulai Sesi TOA'}
           </button>
 
-          {/* Kartu Status & Aktivasi Alarm Saat HP Tertidur / Terkunci */}
+          {/* Kartu Status & Aktivasi Siaga Latar Belakang / Layar Mati */}
           <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-white/5 p-4 text-left space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            {/* Toggle Siaga Latar Belakang (MediaSession + Audio Keep-Alive) */}
+            <button
+              type="button"
+              onClick={handleToggleBgKeepAlive}
+              className={`w-full px-3 py-2.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 ${
+                bgKeepAlive
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                  : 'bg-white/5 border-white/10 text-gray-300'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className={`p-1.5 rounded-lg shrink-0 ${bgKeepAlive ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/10 text-gray-400'}`}>
+                  <Headphones size={15} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-white">Siaga Latar Belakang</p>
+                  <p className="text-[10px] text-gray-400 leading-snug">
+                    {bgKeepAlive
+                      ? 'Aktif saat pindah ke aplikasi lain/layar mati & menjaga Bluetooth tetap tersambung.'
+                      : 'Nonaktif — TOA dapat terhenti bila membuka aplikasi lain.'}
+                  </p>
+                </div>
+              </div>
+              <span className={`text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 ${
+                bgKeepAlive ? 'bg-emerald-500/25 text-emerald-300' : 'bg-white/10 text-gray-400'
+              }`}>
+                {bgKeepAlive ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className={`p-2 rounded-xl shrink-0 ${isPushReady ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'}`}>
                   {isPushReady ? <BellRing size={16} /> : <Bell size={16} />}
@@ -877,11 +1277,12 @@ function TOAContent() {
             {showSleepTips && (
               <div className="p-3 rounded-xl bg-black/30 border border-white/10 text-[11px] text-gray-300 space-y-1.5 leading-relaxed">
                 <p className="font-bold text-orange-300 flex items-center gap-1.5">
-                  <Smartphone size={12} /> Agar seperti panggilan telepon saat HP tidur:
+                  <Smartphone size={12} /> Agar TOA lancar di latar belakang Android:
                 </p>
                 <ol className="list-decimal pl-4 space-y-1 text-gray-400">
-                  <li>Buka <strong>Pengaturan HP → Aplikasi → Chrome/PpMawar → Notifikasi</strong>, pilih nada dering yang lantang &amp; aktifkan pop-up layar kunci.</li>
-                  <li>Atur penggunaan baterai aplikasi ke <strong>Tidak dibatasi (Unrestricted)</strong> agar notifikasi tidak tertunda saat layar mati.</li>
+                  <li>Atur baterai <strong>Chrome/PpMawar</strong> ke <strong>Tidak dibatasi (Unrestricted)</strong> dan izinkan aktivitas latar belakang.</li>
+                  <li>Buka <strong>Notifikasi Chrome/PpMawar</strong>, pilih nada dering yang lantang &amp; aktifkan pop-up layar kunci.</li>
+                  <li>Setelah ketuk <strong>Mulai Sesi TOA</strong>, cukup tekan tombol Home atau pindah ke aplikasi lain (jangan di-<em>swipe</em> tutup dari Recent Apps).</li>
                 </ol>
               </div>
             )}
@@ -1006,6 +1407,25 @@ function TOAContent() {
 
           <div className="justify-self-end flex items-center gap-1.5">
             <button
+              onClick={handleToggleBgKeepAlive}
+              title={
+                bgKeepAlive && bgKeepAliveActive
+                  ? 'Siaga Latar Belakang Aktif (tetap jalan saat buka app lain / layar mati & jaga Bluetooth)'
+                  : bgKeepAlive
+                  ? 'Ketuk untuk aktifkan Siaga Latar Belakang'
+                  : 'Siaga Latar Belakang Nonaktif'
+              }
+              className={`p-2 rounded-xl border transition-colors ${
+                bgKeepAlive && bgKeepAliveActive
+                  ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                  : bgKeepAlive
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse'
+                  : 'bg-white/10 text-gray-400 border-white/10 hover:bg-white/15'
+              }`}
+            >
+              <Headphones size={14} />
+            </button>
+            <button
               onClick={() => setKeepAwake((v) => !v)}
               title={keepAwake ? 'Mode Anti-Tidur Aktif (Layar tetap menyala)' : 'Mode Anti-Tidur Nonaktif (Izinkan layar redup/tidur)'}
               className={`p-2 rounded-xl border transition-colors ${
@@ -1097,6 +1517,23 @@ function TOAContent() {
               <div className="flex flex-col gap-2">
                 <button
                   type="button"
+                  onClick={handleToggleBgKeepAlive}
+                  className={`w-full px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-between transition-colors ${
+                    bgKeepAlive && bgKeepAliveActive
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                      : bgKeepAlive
+                      ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                      : 'bg-gray-800 border-gray-700 text-gray-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Headphones size={13} />
+                    Siaga Latar Belakang (Background &amp; Bluetooth)
+                  </span>
+                  <span>{bgKeepAlive ? (bgKeepAliveActive ? 'AKTIF' : 'SIAP') : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setKeepAwake((v) => !v)}
                   className={`w-full px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-between transition-colors ${
                     keepAwake
@@ -1126,8 +1563,17 @@ function TOAContent() {
                   <span>{ringChime ? 'ON' : 'OFF'}</span>
                 </button>
               </div>
+              {bgKeepAliveError && (
+                <p className="text-[11px] text-amber-300 leading-snug">{bgKeepAliveError}</p>
+              )}
             </div>
             <div className="sm:col-span-2 space-y-2">
+              <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-200 text-xs">
+                <p className="leading-relaxed">
+                  <Headphones size={13} className="inline mr-1.5 -mt-0.5 text-emerald-400" />
+                  <strong>Siaga Latar Belakang:</strong> Menjaga koneksi server dan jalur audio Bluetooth tetap hidup via <em>MediaSession</em> saat Anda membuka aplikasi lain atau mengunci layar (selama aplikasi tidak di-<em>swipe</em> tutup paksa, dan baterai Chrome/PpMawar diset <em>Tidak dibatasi</em>).
+                </p>
+              </div>
               <div className="px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
                   <p className="font-bold text-gray-200 flex items-center gap-1.5">
@@ -1216,6 +1662,23 @@ function TOAContent() {
               <p className="text-gray-500 text-sm max-w-xs mx-auto mt-1">
                 {connected ? `Sistem aktif${asrama ? ` untuk ${asrama}` : ''}. Menunggu panggilan.` : 'Periksa koneksi internet.'}
               </p>
+              {connected && bgKeepAlive && (
+                <div className="mt-2.5 flex justify-center">
+                  {bgKeepAliveActive ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-300">
+                      <Headphones size={12} /> Siaga Latar Belakang &amp; Bluetooth Aktif
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={startBgKeepAlive}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-[11px] font-bold text-amber-300 animate-pulse"
+                    >
+                      <Headphones size={12} /> Ketuk untuk Aktifkan Siaga Latar Belakang
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             {connected && (
               <div className="flex items-center justify-center gap-4 mt-4">
