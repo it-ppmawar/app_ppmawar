@@ -32,6 +32,37 @@ function isAllowed(role: string): boolean {
   return ALLOWED_ROLES.some(r => role.toLowerCase().includes(r) || role === r);
 }
 
+function formatWibHHMMFromEpoch(epochSec: unknown, fallback?: string | null): string | null {
+  const num = Number(epochSec);
+  if (!Number.isFinite(num) || num <= 0) {
+    return fallback ?? null;
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(num * 1000));
+  const hour = parts.find(p => p.type === 'hour')?.value;
+  const minute = parts.find(p => p.type === 'minute')?.value;
+  if (!hour || !minute) return fallback ?? null;
+  return `${hour}:${minute}`;
+}
+
+function epochSecToIso(epochSec: unknown): string | null {
+  const num = Number(epochSec);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return new Date(num * 1000).toISOString();
+}
+
+function getWibDayEpochRange(dateStr: string): { startSec: number; endSec: number } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const startMs = Date.parse(`${dateStr}T00:00:00+07:00`);
+  if (Number.isNaN(startMs)) return null;
+  const startSec = Math.floor(startMs / 1000);
+  return { startSec, endSec: startSec + 86400 };
+}
+
 // GET — Daftar panggilan (dengan filter asrama, status, tanggal)
 export async function GET(request: Request) {
   try {
@@ -73,16 +104,22 @@ export async function GET(request: Request) {
       where += ' AND p.status = ?';
       params.push(filterStatus);
     }
-    if (filterDate) {
-      where += ' AND DATE(p.created_at) = ?';
-      params.push(filterDate);
+
+    const todayWib = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
+    const targetDate = filterDate || todayWib;
+    const range = getWibDayEpochRange(targetDate);
+    if (range) {
+      where += ' AND p.created_at >= FROM_UNIXTIME(?) AND p.created_at < FROM_UNIXTIME(?)';
+      params.push(range.startSec, range.endSec);
     } else {
-      // Default: hari ini
-      where += ' AND DATE(p.created_at) = CURDATE()';
+      where += ' AND DATE(p.created_at) = ?';
+      params.push(targetDate);
     }
 
     const [rows] = await pool.execute<RowDataPacket[]>(
       `SELECT p.*, 
+              UNIX_TIMESTAMP(p.created_at) as created_at_epoch,
+              UNIX_TIMESTAMP(p.dibacakan_at) as dibacakan_at_epoch,
               DATE_FORMAT(p.created_at, '%H:%i') as jam_panggilan,
               DATE_FORMAT(p.dibacakan_at, '%H:%i') as jam_dibacakan
        FROM panggilan_santri p
@@ -92,7 +129,18 @@ export async function GET(request: Request) {
       params
     );
 
-    return NextResponse.json({ success: true, data: rows });
+    const normalizedRows = rows.map((row) => {
+      const { created_at_epoch, dibacakan_at_epoch, ...rest } = row as any;
+      return {
+        ...rest,
+        created_at_iso: epochSecToIso(created_at_epoch),
+        dibacakan_at_iso: epochSecToIso(dibacakan_at_epoch),
+        jam_panggilan: formatWibHHMMFromEpoch(created_at_epoch, rest.jam_panggilan) || '',
+        jam_dibacakan: formatWibHHMMFromEpoch(dibacakan_at_epoch, rest.jam_dibacakan),
+      };
+    });
+
+    return NextResponse.json({ success: true, data: normalizedRows });
   } catch (error: any) {
     console.error('[API Panggilan GET]', error.message);
     return NextResponse.json({ error: error.message }, { status: 500 });

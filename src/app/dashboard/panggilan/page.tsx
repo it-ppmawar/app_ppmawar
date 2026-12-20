@@ -45,8 +45,22 @@ interface Panggilan {
   tujuan: string;
   status: 'pending' | 'dibacakan' | 'selesai';
   jam_panggilan: string;
+  created_at_iso?: string | null;
+  dibacakan_at_iso?: string | null;
   nama_pemanggil: string;
   peran_pemanggil: string;
+}
+
+function formatLocalTimeHHMM(iso?: string | null, fallback?: string): string {
+  if (iso) {
+    const parsed = new Date(iso);
+    if (!Number.isNaN(parsed.getTime())) {
+      const hh = String(parsed.getHours()).padStart(2, '0');
+      const mm = String(parsed.getMinutes()).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+  }
+  return fallback || '--:--';
 }
 
 interface Device {
@@ -1236,8 +1250,8 @@ export default function PanggilanSantriPage() {
                     <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2 italic">"{p.teks_panggilan}"</p>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span className="text-[10px] text-gray-400 flex items-center gap-1">
-                      <Clock size={10}/>{p.jam_panggilan}
+                    <span className="text-[10px] text-gray-400 flex items-center gap-1 tabular-nums">
+                      <Clock size={10}/>{formatLocalTimeHHMM(p.created_at_iso, p.jam_panggilan)}
                     </span>
                     <span className="text-[10px] text-gray-400 truncate max-w-[80px]">{p.nama_pemanggil}</span>
                   </div>
