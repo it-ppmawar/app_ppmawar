@@ -185,7 +185,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:gravity="center"
-            android:text="Login cukup 1 kali â€” token berlaku 1 tahun."
+            android:text="Login cukup 1 kali — token berlaku 1 tahun."
             android:textColor="@color/text_muted"
             android:textSize="12sp" />
 

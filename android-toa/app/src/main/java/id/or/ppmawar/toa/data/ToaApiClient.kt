@@ -29,9 +29,9 @@ object ToaApiClient {
     val sseClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS)
+            // Server mengirim `: heartbeat` tiap 12 detik; batas 55 detik mendeteksi socket 4G/Wi-Fi mati diam-diam saat Doze
+            .readTimeout(55, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }

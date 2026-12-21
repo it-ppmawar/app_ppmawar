@@ -35,7 +35,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Sistem TOA â€” PPMA"
+                android:text="Sistem TOA — PPMA"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -155,7 +155,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Kamar Â· Tujuan"
+                    android:text="Kamar · Tujuan"
                     android:textColor="@color/brand_amber"
                     android:textSize="12sp" />
 
@@ -842,7 +842,7 @@
                 android:layout_marginTop="14dp"
                 android:layout_marginBottom="8dp"
                 android:gravity="center"
-                android:text="Device ID: - Â· v1.0.0"
+                android:text="Device ID: - · v1.0.0"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
 
