@@ -5,9 +5,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -46,16 +51,20 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class ToaForegroundService : Service() {
 
     private lateinit var prefs: ToaPrefs
     private lateinit var notificationManager: NotificationManager
     private lateinit var connectivityManager: ConnectivityManager
+    private lateinit var powerManager: PowerManager
     private lateinit var audioPlayer: ToaAudioPlayer
     private val btKeepAlive = BluetoothKeepAlive()
 
+    private var mediaSession: MediaSession? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var playbackWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
@@ -66,25 +75,75 @@ class ToaForegroundService : Service() {
     private val queueSize = AtomicInteger(0)
     private val totalPlayed = AtomicInteger(0)
     private val retryCount = AtomicInteger(0)
+    private val lastSseActivityMs = AtomicLong(0L)
     private val queuedOrPlayingIds = ConcurrentHashMap.newKeySet<Int>()
 
     private val explicitlyStopped = AtomicBoolean(false)
     private val networkCallbackRegistered = AtomicBoolean(false)
+    private val powerReceiverRegistered = AtomicBoolean(false)
+    private val pollInFlight = AtomicBoolean(false)
 
     @Volatile
     private var currentEventSource: EventSource? = null
     @Volatile
     private var reconnectFuture: ScheduledFuture<*>? = null
     @Volatile
-    private var heartbeatFuture: ScheduledFuture<*>? = null
+    private var pollLoopFuture: ScheduledFuture<*>? = null
+
+    private val powerStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            if (explicitlyStopped.get() || !prefs.serviceEnabled || !prefs.isLoggedIn()) return
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    val isIdle = powerManager.isDeviceIdleMode
+                    ToaServiceState.update { it.copy(screenOff = true, dozeActive = isIdle) }
+                    ToaServiceState.appendLog("Layar mati — aktifkan AlarmClock anti-Doze")
+                    acquireLocks()
+                    ensureMediaSessionActive(ToaServiceState.snapshot.value.activeCall)
+                    syncKeepAliveState()
+                    WatchdogReceiver.scheduleNextWakeup(
+                        this@ToaForegroundService,
+                        WatchdogReceiver.computeNextWakeDelayMs(prefs, true),
+                        prefs.aggressiveDozeMode
+                    )
+                }
+
+                Intent.ACTION_SCREEN_ON -> {
+                    val isIdle = powerManager.isDeviceIdleMode
+                    ToaServiceState.update { it.copy(screenOff = false, dozeActive = isIdle) }
+                    ToaServiceState.appendLog("Layar menyala — cek panggilan tertunda")
+                    acquireLocks()
+                    syncKeepAliveState()
+                    WatchdogReceiver.scheduleNextWakeup(
+                        this@ToaForegroundService,
+                        WatchdogReceiver.computeNextWakeDelayMs(prefs, false),
+                        prefs.aggressiveDozeMode
+                    )
+                    networkExecutor.execute { pollAndMaintain("SCREEN_ON") }
+                }
+
+                PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
+                    val isIdle = powerManager.isDeviceIdleMode
+                    ToaServiceState.update { it.copy(dozeActive = isIdle) }
+                    ToaServiceState.appendLog(if (isIdle) "Doze ON — menjaga wakeup & poll" else "Doze OFF — cek panggilan")
+                    acquireLocks()
+                    ensureMediaSessionActive(ToaServiceState.snapshot.value.activeCall)
+                    syncKeepAliveState()
+                    WatchdogReceiver.schedulePeriodic(this@ToaForegroundService)
+                    networkExecutor.execute { pollAndMaintain(if (isIdle) "DOZE_ON" else "DOZE_OFF") }
+                }
+            }
+        }
+    }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             if (!explicitlyStopped.get() && prefs.serviceEnabled && prefs.isLoggedIn()) {
                 retryCount.set(0)
+                ToaServiceState.appendLog("Jaringan pulih — poll & sambung SSE")
                 scheduleReconnect(500L)
                 networkExecutor.execute {
-                    sendHeartbeatAndFlushAcks()
+                    pollAndMaintain("NET_UP")
                 }
             }
         }
@@ -92,6 +151,7 @@ class ToaForegroundService : Service() {
         override fun onLost(network: Network) {
             if (!explicitlyStopped.get() && prefs.serviceEnabled) {
                 if (!hasActiveInternet()) {
+                    ToaServiceState.appendLog("Koneksi internet terputus")
                     ToaServiceState.update {
                         it.copy(
                             connectionStatus = ConnectionStatus.OFFLINE,
@@ -109,8 +169,10 @@ class ToaForegroundService : Service() {
         prefs = ToaPrefs(this)
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         audioPlayer = ToaAudioPlayer(this)
         createNotificationChannels()
+        initMediaSession()
         isRunning = true
     }
 
@@ -122,6 +184,7 @@ class ToaForegroundService : Service() {
 
         when (action) {
             ACTION_STOP -> {
+                ToaServiceState.appendLog("Siaga TOA dihentikan pengguna")
                 stopServiceCleanly()
                 return START_NOT_STICKY
             }
@@ -144,15 +207,44 @@ class ToaForegroundService : Service() {
                 return if (prefs.serviceEnabled) START_STICKY else START_NOT_STICKY
             }
 
+            ACTION_WAKEUP_TICK -> {
+                if (!prefs.serviceEnabled || !prefs.isLoggedIn()) {
+                    stopServiceCleanly()
+                    return START_NOT_STICKY
+                }
+                explicitlyStopped.set(false)
+                acquireLocks()
+                ensureMediaSessionActive(ToaServiceState.snapshot.value.activeCall)
+                syncKeepAliveState()
+                registerNetworkCallbackIfNeeded()
+                registerPowerReceiverIfNeeded()
+                startPollLoop()
+
+                networkExecutor.execute {
+                    pollAndMaintain("ALARM")
+                    val staleSse = (System.currentTimeMillis() - lastSseActivityMs.get()) > 75_000L
+                    if (currentEventSource == null || staleSse) {
+                        ToaServiceState.appendLog("SSE senyap >75d — sambung ulang")
+                        retryCount.set(0)
+                        connectSse()
+                    }
+                }
+                return START_STICKY
+            }
+
             ACTION_RECONNECT -> {
                 if (!prefs.serviceEnabled || !prefs.isLoggedIn()) {
                     stopServiceCleanly()
                     return START_NOT_STICKY
                 }
+                ToaServiceState.appendLog("Perbarui koneksi & pengaturan")
+                acquireLocks()
+                ensureMediaSessionActive(ToaServiceState.snapshot.value.activeCall)
                 syncKeepAliveState()
+                WatchdogReceiver.schedulePeriodic(this)
                 retryCount.set(0)
                 connectSse()
-                networkExecutor.execute { sendHeartbeatAndFlushAcks() }
+                networkExecutor.execute { pollAndMaintain("RECONNECT") }
                 updateStandbyNotification()
                 return START_STICKY
             }
@@ -168,14 +260,21 @@ class ToaForegroundService : Service() {
                 ToaServiceState.update {
                     it.copy(
                         serviceRunning = true,
+                        screenOff = !powerManager.isInteractive,
+                        dozeActive = powerManager.isDeviceIdleMode,
                         pendingAckCount = prefs.getPendingAcks().size
                     )
                 }
+                ToaServiceState.appendLog(
+                    if (action == ACTION_START) "Siaga TOA diaktifkan" else "Service dipulihkan otomatis"
+                )
 
                 acquireLocks()
+                ensureMediaSessionActive(null)
                 registerNetworkCallbackIfNeeded()
+                registerPowerReceiverIfNeeded()
                 syncKeepAliveState()
-                startHeartbeatLoop()
+                startPollLoop()
                 WatchdogReceiver.schedulePeriodic(this)
 
                 if (action == ACTION_START) {
@@ -187,7 +286,7 @@ class ToaForegroundService : Service() {
                 }
 
                 connectSse()
-                networkExecutor.execute { sendHeartbeatAndFlushAcks() }
+                networkExecutor.execute { pollAndMaintain("START") }
                 updateStandbyNotification()
                 return START_STICKY
             }
@@ -206,6 +305,7 @@ class ToaForegroundService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         if (prefs.serviceEnabled && !explicitlyStopped.get() && prefs.isLoggedIn()) {
+            ToaServiceState.appendLog("Aplikasi di-swipe — jadwalkan restart")
             WatchdogReceiver.scheduleRestart(this, 1500L)
         }
     }
@@ -216,9 +316,11 @@ class ToaForegroundService : Service() {
 
         cancelSse()
         reconnectFuture?.cancel(true)
-        heartbeatFuture?.cancel(true)
+        pollLoopFuture?.cancel(true)
         unregisterNetworkCallbackIfNeeded()
+        unregisterPowerReceiverIfNeeded()
         btKeepAlive.stop()
+        releaseMediaSession()
         releaseLocks()
         audioPlayer.release()
 
@@ -232,7 +334,8 @@ class ToaForegroundService : Service() {
                 connectionStatus = ConnectionStatus.STOPPED,
                 activeCall = null,
                 queueSize = 0,
-                btKeepAliveActive = false
+                btKeepAliveActive = false,
+                mediaSessionActive = false
             )
         }
 
@@ -248,9 +351,11 @@ class ToaForegroundService : Service() {
         WatchdogReceiver.cancelPeriodic(this)
         cancelSse()
         reconnectFuture?.cancel(true)
-        heartbeatFuture?.cancel(true)
+        pollLoopFuture?.cancel(true)
         unregisterNetworkCallbackIfNeeded()
+        unregisterPowerReceiverIfNeeded()
         btKeepAlive.stop()
+        releaseMediaSession()
         releaseLocks()
         notificationManager.cancel(NOTIF_ALERT_ID)
         ToaServiceState.update {
@@ -259,11 +364,75 @@ class ToaForegroundService : Service() {
                 connectionStatus = ConnectionStatus.STOPPED,
                 activeCall = null,
                 queueSize = 0,
-                btKeepAliveActive = false
+                btKeepAliveActive = false,
+                mediaSessionActive = false
             )
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun initMediaSession() {
+        try {
+            val session = MediaSession(this, "PpMawarToaSession")
+            session.setCallback(object : MediaSession.Callback() {
+                override fun onPlay() {
+                    if (prefs.serviceEnabled && prefs.isLoggedIn()) {
+                        syncKeepAliveState()
+                        ensureMediaSessionActive(ToaServiceState.snapshot.value.activeCall)
+                    }
+                }
+
+                override fun onPause() {
+                    // Jangan matikan siaga 24 jam secara tidak sengaja lewat tombol headset/layar kunci
+                    if (prefs.serviceEnabled && prefs.isLoggedIn()) {
+                        ensureMediaSessionActive(ToaServiceState.snapshot.value.activeCall)
+                    }
+                }
+            })
+            mediaSession = session
+        } catch (_: Exception) {
+            mediaSession = null
+        }
+    }
+
+    private fun ensureMediaSessionActive(activeCall: PanggilanItem?) {
+        val session = mediaSession ?: return
+        try {
+            val asramaLabel = prefs.selectedAsrama.ifBlank { "Semua Asrama" }
+            val meta = MediaMetadata.Builder()
+                .putString(
+                    MediaMetadata.METADATA_KEY_TITLE,
+                    if (activeCall != null) "Menyiarkan: ${activeCall.santriNama}" else "Siaga Latar Belakang TOA"
+                )
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "PpMawar TOA · $asramaLabel")
+                .build()
+            session.setMetadata(meta)
+
+            val state = PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE)
+                .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+                .build()
+            session.setPlaybackState(state)
+            session.isActive = true
+            ToaServiceState.update { it.copy(mediaSessionActive = true) }
+        } catch (_: Exception) {
+            ToaServiceState.update { it.copy(mediaSessionActive = false) }
+        }
+    }
+
+    private fun releaseMediaSession() {
+        val session = mediaSession ?: return
+        mediaSession = null
+        try {
+            val state = PlaybackState.Builder()
+                .setState(PlaybackState.STATE_STOPPED, 0L, 0f)
+                .build()
+            session.setPlaybackState(state)
+            session.isActive = false
+            session.release()
+        } catch (_: Exception) {
+        }
     }
 
     private fun syncKeepAliveState() {
@@ -274,48 +443,93 @@ class ToaForegroundService : Service() {
         ToaServiceState.update { it.copy(btKeepAliveActive = active) }
     }
 
-    private fun startHeartbeatLoop() {
-        if (heartbeatFuture != null && heartbeatFuture?.isCancelled == false) return
-        heartbeatFuture = scheduler.scheduleAtFixedRate({
+    private fun startPollLoop() {
+        if (pollLoopFuture != null && pollLoopFuture?.isCancelled == false) return
+        pollLoopFuture = scheduler.scheduleAtFixedRate({
             if (!explicitlyStopped.get() && prefs.serviceEnabled && prefs.isLoggedIn()) {
-                sendHeartbeatAndFlushAcks()
+                pollAndMaintain("TIMER")
             }
-        }, 5L, 30L, TimeUnit.SECONDS)
+        }, 12L, 15L, TimeUnit.SECONDS)
     }
 
-    private fun sendHeartbeatAndFlushAcks() {
-        val serverUrl = prefs.serverUrl
-        val asrama = prefs.selectedAsrama
-        val token = prefs.authToken
+    /**
+     * Poll atomik HTTPS + heartbeat + flush ACK selesai.
+     * Menjamin panggilan tetap masuk maksimal ~15-60 detik bahkan saat SSE dibekukan Doze/4G.
+     */
+    private fun pollAndMaintain(source: String) {
+        if (!pollInFlight.compareAndSet(false, true)) return
+        try {
+            val serverUrl = prefs.serverUrl
+            val asrama = prefs.selectedAsrama
+            val token = prefs.authToken
+            val deviceId = prefs.deviceId
 
-        ToaApiClient.sendHeartbeat(serverUrl, prefs.deviceId, asrama)
-            .onSuccess {
-                val timeStr = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date())
-                ToaServiceState.update { it.copy(lastHeartbeatTime = timeStr) }
-            }
-
-        // Kirim ulang status 'selesai' untuk panggilan yang belum sempat terkonfirmasi
-        if (token.isNotBlank()) {
-            val pendingAcks = prefs.getPendingAcks()
-            for (callId in pendingAcks) {
-                val result = ToaApiClient.markCallStatus(serverUrl, token, callId, "selesai")
-                result.onSuccess {
-                    prefs.removePendingAck(callId)
-                }.onFailure { err ->
-                    if (err is ApiHttpException && err.code == 404) {
-                        prefs.removePendingAck(callId)
-                    } else if (err is ApiHttpException && err.code == 401) {
+            if (token.isNotBlank()) {
+                ToaApiClient.pollPendingCalls(serverUrl, token, deviceId, asrama)
+                    .onSuccess { items ->
+                        val nowStr = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date())
+                        val statusNow = ToaServiceState.snapshot.value.connectionStatus
                         ToaServiceState.update {
                             it.copy(
-                                connectionStatus = ConnectionStatus.AUTH_ERROR,
-                                lastError = "Sesi login berakhir. Silakan keluar lalu masuk kembali."
+                                lastPollTime = nowStr,
+                                lastHeartbeatTime = nowStr,
+                                screenOff = !powerManager.isInteractive,
+                                dozeActive = powerManager.isDeviceIdleMode,
+                                connectionStatus = if (statusNow == ConnectionStatus.OFFLINE || statusNow == ConnectionStatus.AUTH_ERROR) {
+                                    ConnectionStatus.ONLINE
+                                } else {
+                                    statusNow
+                                }
                             )
                         }
-                        updateStandbyNotification()
+                        if (items.isNotEmpty()) {
+                            ToaServiceState.appendLog("Poll[$source] klaim ${items.size} panggilan")
+                            items.forEach { enqueueIncomingCall(it, "POLL:$source") }
+                        } else if (source == "ALARM" || source == "SCREEN_ON" || source == "DOZE_ON") {
+                            ToaServiceState.appendLog("Poll[$source] OK (0 antrean)")
+                        }
+                    }
+                    .onFailure { err ->
+                        if (err is ApiHttpException && err.code == 401) {
+                            ToaServiceState.appendLog("Poll[$source] gagal HTTP 401 (login ulang)")
+                            ToaServiceState.update {
+                                it.copy(
+                                    connectionStatus = ConnectionStatus.AUTH_ERROR,
+                                    lastError = "Sesi login berakhir. Silakan keluar lalu masuk kembali."
+                                )
+                            }
+                            updateStandbyNotification()
+                        } else if (err is ApiHttpException && err.code == 404) {
+                            // Fallback ke heartbeat lama jika endpoint baru belum tersedia di server
+                            ToaApiClient.sendHeartbeat(serverUrl, deviceId, asrama)
+                                .onSuccess { pendingCount ->
+                                    val nowStr = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date())
+                                    ToaServiceState.update { it.copy(lastHeartbeatTime = nowStr) }
+                                    if (pendingCount > 0) {
+                                        connectSse()
+                                    }
+                                }
+                        } else if (source == "ALARM" || source == "SCREEN_ON") {
+                            ToaServiceState.appendLog("Poll[$source] gagal: ${err.message?.take(40) ?: "error"}")
+                        }
+                    }
+
+                // Kirim ulang status 'selesai' untuk panggilan yang belum sempat terkonfirmasi
+                val pendingAcks = prefs.getPendingAcks()
+                for (callId in pendingAcks) {
+                    val result = ToaApiClient.markCallStatus(serverUrl, token, callId, "selesai")
+                    result.onSuccess {
+                        prefs.removePendingAck(callId)
+                    }.onFailure { err ->
+                        if (err is ApiHttpException && err.code == 404) {
+                            prefs.removePendingAck(callId)
+                        }
                     }
                 }
+                ToaServiceState.update { it.copy(pendingAckCount = prefs.getPendingAcks().size) }
             }
-            ToaServiceState.update { it.copy(pendingAckCount = prefs.getPendingAcks().size) }
+        } finally {
+            pollInFlight.set(false)
         }
     }
 
@@ -353,7 +567,9 @@ class ToaForegroundService : Service() {
         currentEventSource = factory.newEventSource(request, object : EventSourceListener() {
             override fun onOpen(eventSource: EventSource, response: Response) {
                 if (gen != sseGeneration.get()) return
+                lastSseActivityMs.set(System.currentTimeMillis())
                 retryCount.set(0)
+                ToaServiceState.appendLog("SSE terhubung")
                 ToaServiceState.update {
                     it.copy(
                         connectionStatus = ConnectionStatus.ONLINE,
@@ -370,6 +586,7 @@ class ToaForegroundService : Service() {
                 data: String
             ) {
                 if (gen != sseGeneration.get()) return
+                lastSseActivityMs.set(System.currentTimeMillis())
                 when (type) {
                     "connected" -> {
                         retryCount.set(0)
@@ -388,6 +605,7 @@ class ToaForegroundService : Service() {
             override fun onClosed(eventSource: EventSource) {
                 if (gen != sseGeneration.get()) return
                 if (!explicitlyStopped.get() && prefs.serviceEnabled) {
+                    ToaServiceState.appendLog("SSE ditutup server — sambung ulang")
                     scheduleReconnect(2000L)
                 }
             }
@@ -406,6 +624,7 @@ class ToaForegroundService : Service() {
                     !t?.message.isNullOrBlank() -> "Koneksi terputus: ${t?.message}"
                     else -> "Koneksi terputus, menyambung ulang..."
                 }
+                ToaServiceState.appendLog("SSE putus: ${msg.take(45)}")
                 ToaServiceState.update {
                     it.copy(
                         connectionStatus = if (hasActiveInternet()) {
@@ -459,13 +678,14 @@ class ToaForegroundService : Service() {
         } catch (_: Exception) {
             return
         }
+        enqueueIncomingCall(item, "SSE")
+    }
+
+    private fun enqueueIncomingCall(item: PanggilanItem, source: String) {
         if (item.teksPanggilan.isBlank()) return
 
         if (item.id > 0 && (prefs.hasProcessedId(item.id) || queuedOrPlayingIds.contains(item.id))) {
-            // Pastikan server tetap menerima ack selesai jika sebelumnya sempat gagal
-            if (item.id > 0) {
-                networkExecutor.execute { ackCallCompleted(item.id) }
-            }
+            networkExecutor.execute { ackCallCompleted(item.id) }
             return
         }
 
@@ -483,10 +703,13 @@ class ToaForegroundService : Service() {
 
         val newQueue = queueSize.incrementAndGet()
         ToaServiceState.update { it.copy(queueSize = newQueue) }
+        ToaServiceState.appendLog("Terima #${enriched.id} via $source")
 
         audioExecutor.execute {
+            acquirePlaybackWakeLock(120_000L)
             try {
                 ToaServiceState.update { it.copy(activeCall = enriched) }
+                ensureMediaSessionActive(enriched)
                 updateStandbyNotification()
                 postIncomingCallAlertNotification(enriched)
 
@@ -496,6 +719,7 @@ class ToaForegroundService : Service() {
                 ToaServiceState.pushCallLog(doneItem)
                 val count = totalPlayed.incrementAndGet()
                 ToaServiceState.update { it.copy(totalPlayedSession = count) }
+                ToaServiceState.appendLog("Selesai putar #${enriched.id}")
                 if (enriched.id > 0) {
                     ackCallCompleted(enriched.id)
                 }
@@ -510,9 +734,10 @@ class ToaForegroundService : Service() {
                         queueSize = left
                     )
                 }
+                ensureMediaSessionActive(null)
                 notificationManager.cancel(NOTIF_ALERT_ID)
                 updateStandbyNotification()
-                // Jeda singkat antar panggilan berurutan agar jelas terdengar
+                releasePlaybackWakeLock()
                 try {
                     Thread.sleep(1000L)
                 } catch (_: InterruptedException) {
@@ -538,16 +763,21 @@ class ToaForegroundService : Service() {
         )
 
         audioExecutor.execute {
+            acquirePlaybackWakeLock(60_000L)
             ToaServiceState.update { it.copy(activeCall = testItem) }
+            ensureMediaSessionActive(testItem)
             updateStandbyNotification()
             try {
                 audioPlayer.playPanggilan(testItem, prefs)
+                ToaServiceState.appendLog("Tes audio selesai")
             } finally {
                 ToaServiceState.update { it.copy(activeCall = null) }
+                releasePlaybackWakeLock()
                 if (stopAfterIfDisabled && !prefs.serviceEnabled) {
                     ServiceCompat.stopForeground(this@ToaForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 } else {
+                    ensureMediaSessionActive(null)
                     updateStandbyNotification()
                 }
             }
@@ -564,11 +794,13 @@ class ToaForegroundService : Service() {
         val res = ToaApiClient.markCallStatus(prefs.serverUrl, token, callId, "selesai")
         res.onSuccess {
             prefs.removePendingAck(callId)
+            ToaServiceState.appendLog("ACK selesai #$callId OK")
         }.onFailure { err ->
             if (err is ApiHttpException && err.code == 404) {
                 prefs.removePendingAck(callId)
             } else {
                 prefs.addPendingAck(callId)
+                ToaServiceState.appendLog("ACK #$callId tertunda (retry)")
             }
         }
         ToaServiceState.update { it.copy(pendingAckCount = prefs.getPendingAcks().size) }
@@ -577,8 +809,7 @@ class ToaForegroundService : Service() {
     private fun acquireLocks() {
         try {
             if (cpuWakeLock == null) {
-                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                cpuWakeLock = pm.newWakeLock(
+                cpuWakeLock = powerManager.newWakeLock(
                     PowerManager.PARTIAL_WAKE_LOCK,
                     "ppmawar:ToaCpuWakeLock"
                 ).apply {
@@ -611,13 +842,62 @@ class ToaForegroundService : Service() {
         }
     }
 
+    private fun acquirePlaybackWakeLock(timeoutMs: Long) {
+        try {
+            if (playbackWakeLock == null) {
+                playbackWakeLock = powerManager.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "ppmawar:ToaPlaybackWakeLock"
+                ).apply {
+                    setReferenceCounted(false)
+                }
+            }
+            playbackWakeLock?.acquire(timeoutMs)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releasePlaybackWakeLock() {
+        try {
+            if (playbackWakeLock?.isHeld == true) playbackWakeLock?.release()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun releaseLocks() {
+        releasePlaybackWakeLock()
         try {
             if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release()
         } catch (_: Exception) {
         }
         try {
             if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun registerPowerReceiverIfNeeded() {
+        if (powerReceiverRegistered.get()) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(powerStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(powerStateReceiver, filter)
+            }
+            powerReceiverRegistered.set(true)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterPowerReceiverIfNeeded() {
+        if (!powerReceiverRegistered.compareAndSet(true, false)) return
+        try {
+            unregisterReceiver(powerStateReceiver)
         } catch (_: Exception) {
         }
     }
@@ -813,6 +1093,7 @@ class ToaForegroundService : Service() {
         const val ACTION_TEST_AUDIO = "id.or.ppmawar.toa.ACTION_TEST_AUDIO"
         const val ACTION_SKIP_CURRENT = "id.or.ppmawar.toa.ACTION_SKIP_CURRENT"
         const val ACTION_ENSURE_ALIVE = "id.or.ppmawar.toa.ACTION_ENSURE_ALIVE"
+        const val ACTION_WAKEUP_TICK = "id.or.ppmawar.toa.ACTION_WAKEUP_TICK"
 
         @Volatile
         var isRunning: Boolean = false

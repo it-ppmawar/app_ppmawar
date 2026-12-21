@@ -29,8 +29,8 @@ object ToaApiClient {
     val sseClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            // Server mengirim `: heartbeat` tiap 12 detik; batas 55 detik mendeteksi socket 4G/Wi-Fi mati diam-diam saat Doze
-            .readTimeout(55, TimeUnit.SECONDS)
+            // Server mengirim `: heartbeat` tiap 12 detik; batas 45 detik mendeteksi socket 4G/Wi-Fi mati diam-diam saat Doze
+            .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
@@ -85,6 +85,43 @@ object ToaApiClient {
                 val user = parseUser(json.getJSONObject("user"))
                 val asramaList = parseStringArray(json.optJSONArray("asramaList"))
                 Pair(user, asramaList)
+            }
+        }
+    }
+
+    fun pollPendingCalls(
+        serverUrl: String,
+        token: String,
+        deviceId: String,
+        asrama: String
+    ): Result<List<PanggilanItem>> {
+        return runCatching {
+            val url = "${ToaPrefs.normalizeUrl(serverUrl)}/api/panggilan/toa/poll"
+            val payload = JSONObject().apply {
+                put("device_id", deviceId)
+                put("asrama", asrama)
+            }
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .header("User-Agent", "PpMawarTOA-Android/1.1")
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+
+            apiClient.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val json = parseJsonObject(raw)
+                if (!res.isSuccessful || !json.optBoolean("success", false)) {
+                    val err = json.optString("error", "Poll gagal (HTTP ${res.code})")
+                    throw ApiHttpException(res.code, err)
+                }
+                val arr = json.optJSONArray("data") ?: JSONArray()
+                val items = ArrayList<PanggilanItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    items.add(parsePanggilan(obj))
+                }
+                items
             }
         }
     }

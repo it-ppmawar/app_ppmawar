@@ -2,6 +2,8 @@ package id.or.ppmawar.toa.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,6 +31,7 @@ import id.or.ppmawar.toa.data.ToaApiClient
 import id.or.ppmawar.toa.data.ToaPrefs
 import id.or.ppmawar.toa.data.ToaServiceSnapshot
 import id.or.ppmawar.toa.databinding.ActivityMainBinding
+import id.or.ppmawar.toa.receiver.WatchdogReceiver
 import id.or.ppmawar.toa.service.ToaForegroundService
 import id.or.ppmawar.toa.service.ToaServiceState
 import kotlinx.coroutines.Dispatchers
@@ -123,6 +126,7 @@ class MainActivity : AppCompatActivity() {
         binding.swRingChime.isChecked = prefs.ringChime
         binding.swBtKeepAlive.isChecked = prefs.btKeepAlive
         binding.swAutoBoot.isChecked = prefs.autoStartOnBoot
+        binding.swAggressiveDoze.isChecked = prefs.aggressiveDozeMode
         binding.swAutoBoost.isChecked = prefs.autoBoostVolume
         binding.swAlarmStream.isChecked = prefs.useAlarmStream
     }
@@ -157,6 +161,10 @@ class MainActivity : AppCompatActivity() {
 
         binding.rowNotification.setOnClickListener {
             ensureNotificationPermissionPrompt(openSettingsIfDenied = true)
+        }
+
+        binding.rowExactAlarm.setOnClickListener {
+            requestExactAlarmPermission()
         }
 
         binding.rowOemTips.setOnClickListener {
@@ -203,6 +211,14 @@ class MainActivity : AppCompatActivity() {
             prefs.autoStartOnBoot = checked
         }
 
+        binding.swAggressiveDoze.setOnCheckedChangeListener { _, checked ->
+            prefs.aggressiveDozeMode = checked
+            if (prefs.serviceEnabled && prefs.isLoggedIn()) {
+                WatchdogReceiver.schedulePeriodic(this)
+                sendServiceAction(ToaForegroundService.ACTION_RECONNECT)
+            }
+        }
+
         binding.swAutoBoost.setOnCheckedChangeListener { _, checked ->
             prefs.autoBoostVolume = checked
         }
@@ -219,6 +235,21 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnRefreshLogs.setOnClickListener {
             fetchTodayCalls()
+        }
+
+        binding.btnCopyLogs.setOnClickListener {
+            val snap = ToaServiceState.snapshot.value
+            val report = buildString {
+                appendLine("PpMawar TOA v${BuildConfig.VERSION_NAME} (${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE})")
+                appendLine("DeviceID: ${prefs.deviceId} | Asrama: ${prefs.selectedAsrama.ifBlank { "Semua" }}")
+                appendLine("Status: ${snap.connectionStatus} | Poll: ${snap.lastPollTime} | MediaSession: ${snap.mediaSessionActive} | Doze: ${snap.dozeActive}")
+                appendLine("ExactAlarm: ${WatchdogReceiver.canUseExactAlarm(this@MainActivity)} | AggressiveDoze: ${prefs.aggressiveDozeMode}")
+                appendLine("---")
+                snap.diagnosticLogs.forEach { appendLine(it) }
+            }
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("PpMawar TOA Log", report))
+            Toast.makeText(this, "Log diagnostik disalin.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -318,6 +349,15 @@ class MainActivity : AppCompatActivity() {
         binding.tvStatQueue.text = snap.queueSize.toString()
         binding.tvStatPlayed.text = snap.totalPlayedSession.toString()
         binding.tvStatHeartbeat.text = snap.lastHeartbeatTime
+
+        val msLabel = if (snap.mediaSessionActive) "Aktif" else "Mati"
+        val dozeLabel = if (snap.dozeActive) "Tidur" else "Bangun"
+        binding.tvDiagSummary.text = "Poll: ${snap.lastPollTime} · MediaSession: $msLabel · Doze: $dozeLabel"
+        binding.tvDiagLogs.text = if (snap.diagnosticLogs.isEmpty()) {
+            "Belum ada aktivitas."
+        } else {
+            snap.diagnosticLogs.joinToString("\n")
+        }
     }
 
     private fun setPill(text: String, bgRes: Int, colorRes: Int) {
@@ -398,6 +438,38 @@ class MainActivity : AppCompatActivity() {
             binding.tvNotifStatus.setBackgroundResource(R.drawable.bg_pill_amber)
             binding.tvNotifStatus.setTextColor(ContextCompat.getColor(this, R.color.status_amber))
             binding.tvNotifDesc.text = "Ketuk untuk mengizinkan notifikasi Android."
+        }
+
+        val exactAllowed = WatchdogReceiver.canUseExactAlarm(this)
+        if (exactAllowed) {
+            binding.tvExactAlarmStatus.text = "Aman"
+            binding.tvExactAlarmStatus.setBackgroundResource(R.drawable.bg_pill_emerald)
+            binding.tvExactAlarmStatus.setTextColor(ContextCompat.getColor(this, R.color.status_emerald))
+            binding.tvExactAlarmDesc.text = "Wakeup AlarmClock diizinkan (anti-Doze aktif)."
+        } else {
+            binding.tvExactAlarmStatus.text = "Atur"
+            binding.tvExactAlarmStatus.setBackgroundResource(R.drawable.bg_pill_amber)
+            binding.tvExactAlarmStatus.setTextColor(ContextCompat.getColor(this, R.color.status_amber))
+            binding.tvExactAlarmDesc.text = "Ketuk agar HP tetap bangun saat layar mati lama."
+        }
+    }
+
+    private fun requestExactAlarmPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            Toast.makeText(this, "Perangkat ini otomatis mendukung alarm akurat.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (WatchdogReceiver.canUseExactAlarm(this)) {
+            Toast.makeText(this, "Izin alarm akurat sudah aktif (aman).", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Buka Pengaturan → Aplikasi → PpMawar TOA → Alarm & Pengingat.", Toast.LENGTH_LONG).show()
         }
     }
 

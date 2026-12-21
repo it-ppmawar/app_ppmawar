@@ -47,7 +47,12 @@ data class ToaServiceSnapshot(
     val queueSize: Int = 0,
     val totalPlayedSession: Int = 0,
     val lastHeartbeatTime: String = "-",
+    val lastPollTime: String = "-",
     val lastError: String = "",
     val btKeepAliveActive: Boolean = false,
-    val pendingAckCount: Int = 0
+    val mediaSessionActive: Boolean = false,
+    val screenOff: Boolean = false,
+    val dozeActive: Boolean = false,
+    val pendingAckCount: Int = 0,
+    val diagnosticLogs: List<String> = emptyList()
 )

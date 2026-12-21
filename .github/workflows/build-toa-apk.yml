@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Nama versi APK (mis. 1.0.0)'
+        description: 'Nama versi APK (mis. 1.1.0)'
         required: false
-        default: '1.0.0'
+        default: '1.1.0'
         type: string
       version_code:
         description: 'Kode versi APK (bilangan bulat naik tiap rilis)'
         required: false
-        default: '1'
+        default: '2'
         type: string
   push:
     branches:
@@ -117,8 +117,8 @@ jobs:
           TOA_KEYSTORE_PASSWORD: ${{ secrets.TOA_KEYSTORE_PASSWORD }}
           TOA_KEY_ALIAS: ${{ secrets.TOA_KEY_ALIAS }}
           TOA_KEY_PASSWORD: ${{ secrets.TOA_KEY_PASSWORD }}
-          TOA_VERSION_NAME: ${{ inputs.version_name || '1.0.0' }}
-          TOA_VERSION_CODE: ${{ inputs.version_code || '1' }}
+          TOA_VERSION_NAME: ${{ inputs.version_name || '1.1.0' }}
+          TOA_VERSION_CODE: ${{ inputs.version_code || '2' }}
         run: |
           mkdir -p ../dist-apk
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
@@ -138,12 +138,12 @@ jobs:
           {
             echo "## PpMawar TOA APK Siap Diunduh"
             echo "- **File:** \`PpMawar-TOA.apk\` ($APK_SIZE)"
-            echo "- **Versi:** \`${{ inputs.version_name || '1.0.0' }}\` (code \`${{ inputs.version_code || '1' }}\`)"
+            echo "- **Versi:** \`${{ inputs.version_name || '1.1.0' }}\` (code \`${{ inputs.version_code || '2' }}\`)"
             echo "- **Mode Signing:** \`${{ steps.signing.outputs.signed == 'true' && 'Release (TOA_KEYSTORE_BASE64)' || 'Debug (siap sideload)' }}\`"
             echo "- **SHA-256:** \`$APK_SHA\`"
             echo ""
             if [ "${{ steps.signing.outputs.signed }}" != "true" ]; then
-              echo "> **Catatan:** Untuk pembaruan APK tanpa perlu uninstall di masa depan, tambahkan secret \`TOA_KEYSTORE_BASE64\`, \`TOA_KEYSTORE_PASSWORD\`, \`TOA_KEY_ALIAS\`, dan \`TOA_KEY_PASSWORD\` (lihat \`android-toa/README.md\`)."
+              echo "> **Catatan Play Protect & Update:** Tambahkan secret \`TOA_KEYSTORE_BASE64\`, \`TOA_KEYSTORE_PASSWORD\`, \`TOA_KEY_ALIAS\`, dan \`TOA_KEY_PASSWORD\` agar APK dibangun dalam mode Release (bukan debuggable) dan bisa diajukan ke Google Play Protect Appeal."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
