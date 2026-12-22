@@ -4,9 +4,12 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import id.or.ppmawar.toa.R
 import id.or.ppmawar.toa.data.ToaApiClient
 import id.or.ppmawar.toa.data.ToaPrefs
 import id.or.ppmawar.toa.databinding.ActivityLoginBinding
@@ -30,6 +33,16 @@ class LoginActivity : AppCompatActivity() {
 
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        val bgDeep = ContextCompat.getColor(this, R.color.bg_deep)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = bgDeep
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = bgDeep
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !prefs.isDarkMode
+            isAppearanceLightNavigationBars = !prefs.isDarkMode
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.loginRoot) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())

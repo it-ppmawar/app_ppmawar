@@ -153,7 +153,7 @@
                 android:paddingEnd="14dp"
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp"
-                android:textColor="#FFFCA5A5"
+                android:textColor="@color/text_error_soft"
                 android:textSize="12sp"
                 android:visibility="gone" />
 

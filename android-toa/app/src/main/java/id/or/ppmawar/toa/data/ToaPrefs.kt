@@ -130,6 +130,10 @@ class ToaPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_AGGRESSIVE_DOZE_MODE, true)
         set(value) = prefs.edit().putBoolean(KEY_AGGRESSIVE_DOZE_MODE, value).apply()
 
+    var isDarkMode: Boolean
+        get() = prefs.getBoolean(KEY_DARK_MODE, true)
+        set(value) = prefs.edit().putBoolean(KEY_DARK_MODE, value).apply()
+
     fun isLoggedIn(): Boolean = authToken.isNotBlank() && user != null
 
     fun clearSession() {
@@ -214,6 +218,7 @@ class ToaPrefs(context: Context) {
         private const val KEY_AUTO_BOOST_VOL = "auto_boost_vol"
         private const val KEY_USE_ALARM_STREAM = "use_alarm_stream"
         private const val KEY_AGGRESSIVE_DOZE_MODE = "aggressive_doze_mode"
+        private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_PROCESSED_IDS = "processed_ids"
         private const val KEY_PENDING_ACKS = "pending_acks"
 

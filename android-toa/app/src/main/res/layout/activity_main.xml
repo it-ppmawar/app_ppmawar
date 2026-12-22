@@ -11,9 +11,9 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_surface"
+        android:background="@drawable/bg_topbar"
         android:gravity="center_vertical"
-        android:minHeight="64dp"
+        android:minHeight="66dp"
         android:orientation="horizontal"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
@@ -22,7 +22,7 @@
 
         <FrameLayout
             android:layout_width="44dp"
-            android:layout_height="48dp"
+            android:layout_height="44dp"
             android:background="@drawable/bg_octagon_logo">
 
             <ImageView
@@ -34,29 +34,51 @@
                 android:src="@drawable/ic_ppma_emblem" />
         </FrameLayout>
 
-        <TextView
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:text="Sistem TOA — PPMA"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text="Sistem TOA — PPMA"
+                android:textColor="@color/text_on_topbar"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvStatusPill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/bg_topbar_pill_amber"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:paddingTop="1dp"
+                android:paddingBottom="2dp"
+                android:text="Mati"
+                android:textColor="@color/topbar_pill_amber_text"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <ImageButton
-            android:id="@+id/btnLogout"
+            android:id="@+id/btnThemeToggle"
             android:layout_width="44dp"
-            android:layout_height="48dp"
+            android:layout_height="44dp"
             android:background="@drawable/bg_octagon_button"
-            android:contentDescription="Keluar akun"
-            android:padding="12dp"
+            android:contentDescription="Ganti mode terang atau gelap"
+            android:padding="11dp"
             android:scaleType="centerInside"
-            android:src="@drawable/ic_logout" />
+            android:src="@drawable/ic_sun" />
     </LinearLayout>
 
     <View
@@ -119,7 +141,7 @@
                 android:paddingEnd="10dp"
                         android:text="Lewati"
                         android:textAllCaps="false"
-                        android:textColor="@color/white"
+                        android:textColor="@color/text_primary"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -206,7 +228,7 @@
                 android:paddingEnd="12dp"
                     android:paddingTop="8dp"
                 android:paddingBottom="8dp"
-                    android:textColor="#FFFCA5A5"
+                    android:textColor="@color/text_error_soft"
                     android:textSize="11sp"
                     android:visibility="gone" />
 
@@ -951,7 +973,7 @@
                 android:layout_marginTop="14dp"
                 android:layout_marginBottom="8dp"
                 android:gravity="center"
-                android:text="Device ID: - · v1.0.0"
+                android:text="Device ID: - · v1.1.2"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
 
@@ -969,37 +991,74 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/bg_surface"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingTop="10dp"
-        android:paddingBottom="10dp">
+        android:gravity="center_vertical"
+        android:minHeight="62dp"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp">
 
-        <TextView
-            android:id="@+id/tvStatusPill"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_pill_amber"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp"
-            android:text="Mati"
-            android:textColor="@color/status_amber"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+        <ImageButton
+            android:id="@+id/btnLogout"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_octagon_button_bottom"
+            android:contentDescription="Keluar akun"
+            android:padding="11dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_logout" />
 
-        <TextView
-            android:id="@+id/tvSubtitle"
-            android:layout_width="match_parent"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:text="Petugas TOA"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvSubtitleName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text="Petugas TOA"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvSubtitleRole"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text="Petugas Panggilan"
+                android:textColor="@color/text_secondary"
+                android:textSize="10.5sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/wifiBadgeContainer"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_octagon_button_bottom"
+            android:clickable="true"
+            android:contentDescription="Status koneksi jaringan"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/ivWifiStatus"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="Status koneksi Wi-Fi"
+                android:src="@drawable/ic_wifi_off" />
+        </FrameLayout>
     </LinearLayout>
 </LinearLayout>

@@ -19,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -26,10 +27,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import id.or.ppmawar.toa.BuildConfig
 import id.or.ppmawar.toa.R
+import id.or.ppmawar.toa.ToaApp
 import id.or.ppmawar.toa.data.ConnectionStatus
 import id.or.ppmawar.toa.data.ToaApiClient
 import id.or.ppmawar.toa.data.ToaPrefs
 import id.or.ppmawar.toa.data.ToaServiceSnapshot
+import id.or.ppmawar.toa.data.ToaUser
 import id.or.ppmawar.toa.databinding.ActivityMainBinding
 import id.or.ppmawar.toa.receiver.WatchdogReceiver
 import id.or.ppmawar.toa.service.ToaForegroundService
@@ -71,6 +74,8 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        applySystemBarAppearance()
+
         ViewCompat.setOnApplyWindowInsetsListener(binding.mainRoot) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -97,11 +102,8 @@ class MainActivity : AppCompatActivity() {
         binding.rvCallLogs.layoutManager = LinearLayoutManager(this)
         binding.rvCallLogs.adapter = callLogAdapter
 
-        val user = prefs.user
-        val displayName = user?.nama?.ifBlank { user.username } ?: "Petugas TOA"
-        val roleLabel = user?.role?.replace("_", " ") ?: ""
-        binding.tvSubtitle.text = if (roleLabel.isNotBlank()) "$displayName · $roleLabel" else displayName
-
+        updateSubtitleViews(prefs.user)
+        updateThemeButtonIcon()
         updateAsramaCard()
         updateReadinessUi()
 
@@ -134,6 +136,25 @@ class MainActivity : AppCompatActivity() {
     private fun bindControls() {
         binding.btnLogout.setOnClickListener {
             confirmLogout()
+        }
+
+        binding.btnThemeToggle.setOnClickListener {
+            val nextDark = !prefs.isDarkMode
+            prefs.isDarkMode = nextDark
+            ToaApp.applyTheme(nextDark)
+        }
+
+        binding.wifiBadgeContainer.setOnClickListener {
+            val snap = ToaServiceState.snapshot.value
+            val active = snap.serviceRunning || prefs.serviceEnabled
+            when {
+                !active -> Toast.makeText(this, "Siaga TOA belum aktif. Tekan Aktifkan Siaga TOA.", Toast.LENGTH_SHORT).show()
+                snap.connectionStatus == ConnectionStatus.ONLINE -> Toast.makeText(this, "Koneksi TOA Online.", Toast.LENGTH_SHORT).show()
+                else -> {
+                    sendServiceAction(ToaForegroundService.ACTION_RECONNECT)
+                    Toast.makeText(this, "Menyambungkan ulang ke server TOA...", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
 
         binding.btnToggleService.setOnClickListener {
@@ -292,7 +313,8 @@ class MainActivity : AppCompatActivity() {
         // Status pill & hero
         when {
             !active -> {
-                setPill("Mati", R.drawable.bg_pill_amber, R.color.status_amber)
+                setPill("Mati", R.drawable.bg_topbar_pill_amber, R.color.topbar_pill_amber_text)
+                setWifiStatus(connected = false, tintColorRes = R.color.status_amber)
                 binding.heroBadge.setBackgroundResource(R.drawable.bg_circle_muted)
                 binding.tvHeroTitle.text = "Siaga TOA Belum Aktif"
                 binding.tvHeroDesc.text = "Aktifkan agar panggilan tetap berbunyi meski layar mati atau aplikasi ditutup dari Recent Apps."
@@ -301,7 +323,8 @@ class MainActivity : AppCompatActivity() {
                     ContextCompat.getColorStateList(this, R.color.brand_orange)
             }
             snap.connectionStatus == ConnectionStatus.ONLINE -> {
-                setPill("Online", R.drawable.bg_pill_emerald, R.color.status_emerald)
+                setPill("Online", R.drawable.bg_topbar_pill_emerald, R.color.topbar_pill_emerald_text)
+                setWifiStatus(connected = true, tintColorRes = R.color.status_emerald)
                 binding.heroBadge.setBackgroundResource(R.drawable.bg_circle_emerald)
                 binding.tvHeroTitle.text = if (call != null) "Menyiarkan Panggilan..." else "Siaga TOA Aktif 24 Jam"
                 val btNote = if (snap.btKeepAliveActive) "Bluetooth Keep-Alive aktif." else "Menunggu panggilan masuk."
@@ -311,7 +334,8 @@ class MainActivity : AppCompatActivity() {
                     ContextCompat.getColorStateList(this, R.color.status_red)
             }
             snap.connectionStatus == ConnectionStatus.OFFLINE -> {
-                setPill("Offline", R.drawable.bg_pill_red, R.color.status_red)
+                setPill("Offline", R.drawable.bg_topbar_pill_red, R.color.topbar_pill_red_text)
+                setWifiStatus(connected = false, tintColorRes = R.color.status_red)
                 binding.heroBadge.setBackgroundResource(R.drawable.bg_circle_orange)
                 binding.tvHeroTitle.text = "Menunggu Internet"
                 binding.tvHeroDesc.text = "Layanan tetap siaga dan akan otomatis tersambung begitu jaringan pulih."
@@ -320,16 +344,18 @@ class MainActivity : AppCompatActivity() {
                     ContextCompat.getColorStateList(this, R.color.status_red)
             }
             snap.connectionStatus == ConnectionStatus.AUTH_ERROR -> {
-                setPill("Auth Error", R.drawable.bg_pill_red, R.color.status_red)
+                setPill("Auth Error", R.drawable.bg_topbar_pill_red, R.color.topbar_pill_red_text)
+                setWifiStatus(connected = false, tintColorRes = R.color.status_red)
                 binding.heroBadge.setBackgroundResource(R.drawable.bg_circle_orange)
                 binding.tvHeroTitle.text = "Sesi Login Berakhir"
-                binding.tvHeroDesc.text = "Silakan tekan ikon keluar di kanan atas lalu login ulang."
+                binding.tvHeroDesc.text = "Silakan tekan tombol keluar di kiri bawah lalu login ulang."
                 binding.btnToggleService.text = "Hentikan Siaga TOA"
                 binding.btnToggleService.backgroundTintList =
                     ContextCompat.getColorStateList(this, R.color.status_red)
             }
             else -> {
-                setPill("Menyambung...", R.drawable.bg_pill_amber, R.color.status_amber)
+                setPill("Menyambung...", R.drawable.bg_topbar_pill_amber, R.color.topbar_pill_amber_text)
+                setWifiStatus(connected = true, tintColorRes = R.color.status_amber)
                 binding.heroBadge.setBackgroundResource(R.drawable.bg_circle_orange)
                 binding.tvHeroTitle.text = "Menghubungkan ke Server..."
                 binding.tvHeroDesc.text = "Mempertahankan koneksi real-time ke server TOA PpMawar."
@@ -364,6 +390,50 @@ class MainActivity : AppCompatActivity() {
         binding.tvStatusPill.text = text
         binding.tvStatusPill.setBackgroundResource(bgRes)
         binding.tvStatusPill.setTextColor(ContextCompat.getColor(this, colorRes))
+    }
+
+    private fun setWifiStatus(connected: Boolean, tintColorRes: Int) {
+        binding.ivWifiStatus.setImageResource(
+            if (connected) R.drawable.ic_wifi else R.drawable.ic_wifi_off
+        )
+        binding.ivWifiStatus.setColorFilter(ContextCompat.getColor(this, tintColorRes))
+    }
+
+    private fun updateSubtitleViews(user: ToaUser?) {
+        val displayName = user?.nama?.ifBlank { user.username } ?: "Petugas TOA"
+        val roleLabel = user?.role?.let(::formatRoleLabel).orEmpty()
+        binding.tvSubtitleName.text = displayName
+        if (roleLabel.isNotBlank()) {
+            binding.tvSubtitleRole.text = roleLabel
+            binding.tvSubtitleRole.visibility = View.VISIBLE
+        } else {
+            binding.tvSubtitleRole.visibility = View.GONE
+        }
+    }
+
+    private fun formatRoleLabel(rawRole: String): String {
+        return rawRole.split('_')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { part ->
+                part.lowercase().replaceFirstChar { it.uppercase() }
+            }
+    }
+
+    private fun updateThemeButtonIcon() {
+        val isDark = prefs.isDarkMode
+        binding.btnThemeToggle.setImageResource(if (isDark) R.drawable.ic_sun else R.drawable.ic_moon)
+        binding.btnThemeToggle.contentDescription = if (isDark) "Ganti ke mode terang" else "Ganti ke mode gelap"
+    }
+
+    private fun applySystemBarAppearance() {
+        @Suppress("DEPRECATION")
+        window.statusBarColor = ContextCompat.getColor(this, R.color.topbar_status_bar)
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = ContextCompat.getColor(this, R.color.bg_surface)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = !prefs.isDarkMode
+        }
     }
 
     private fun updateAsramaCard() {
@@ -560,9 +630,7 @@ class MainActivity : AppCompatActivity() {
                 if (user.lockedAsrama.isNotBlank()) {
                     prefs.selectedAsrama = user.lockedAsrama
                 }
-                val displayName = user.nama.ifBlank { user.username }
-                val roleLabel = user.role.replace("_", " ")
-                binding.tvSubtitle.text = if (roleLabel.isNotBlank()) "$displayName · $roleLabel" else displayName
+                updateSubtitleViews(user)
                 updateAsramaCard()
             }
             fetchTodayCalls()
