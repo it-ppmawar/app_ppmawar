@@ -21,8 +21,8 @@ android {
         applicationId = "id.or.ppmawar.toa"
         minSdk = 24
         targetSdk = 35
-        versionCode = (System.getenv("TOA_VERSION_CODE")?.toIntOrNull() ?: 5)
-        versionName = (System.getenv("TOA_VERSION_NAME") ?: "1.1.3")
+        versionCode = (System.getenv("TOA_VERSION_CODE")?.toIntOrNull() ?: 6)
+        versionName = (System.getenv("TOA_VERSION_NAME") ?: "1.1.4")
     }
 
     signingConfigs {
