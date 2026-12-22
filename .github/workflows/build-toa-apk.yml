@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Nama versi APK (mis. 1.1.2)'
+        description: 'Nama versi APK (mis. 1.1.3)'
         required: false
-        default: '1.1.2'
+        default: '1.1.3'
         type: string
       version_code:
         description: 'Kode versi APK (bilangan bulat naik tiap rilis)'
         required: false
-        default: '4'
+        default: '5'
         type: string
   push:
     branches:
@@ -117,8 +117,8 @@ jobs:
           TOA_KEYSTORE_PASSWORD: ${{ secrets.TOA_KEYSTORE_PASSWORD }}
           TOA_KEY_ALIAS: ${{ secrets.TOA_KEY_ALIAS }}
           TOA_KEY_PASSWORD: ${{ secrets.TOA_KEY_PASSWORD }}
-          TOA_VERSION_NAME: ${{ inputs.version_name || '1.1.2' }}
-          TOA_VERSION_CODE: ${{ inputs.version_code || '4' }}
+          TOA_VERSION_NAME: ${{ inputs.version_name || '1.1.3' }}
+          TOA_VERSION_CODE: ${{ inputs.version_code || '5' }}
         run: |
           mkdir -p ../dist-apk
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
@@ -138,7 +138,7 @@ jobs:
           {
             echo "## PpMawar TOA APK Siap Diunduh"
             echo "- **File:** \`PpMawar-TOA.apk\` ($APK_SIZE)"
-            echo "- **Versi:** \`${{ inputs.version_name || '1.1.2' }}\` (code \`${{ inputs.version_code || '4' }}\`)"
+            echo "- **Versi:** \`${{ inputs.version_name || '1.1.3' }}\` (code \`${{ inputs.version_code || '5' }}\`)"
             echo "- **Mode Signing:** \`${{ steps.signing.outputs.signed == 'true' && 'Release (TOA_KEYSTORE_BASE64)' || 'Debug (siap sideload)' }}\`"
             echo "- **SHA-256:** \`$APK_SHA\`"
             echo ""
