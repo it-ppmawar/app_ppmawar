@@ -193,39 +193,44 @@ export default function HijriCalendarSettingsCard({
       </div>
 
       {/* Ringkasan status saat ini */}
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
-        <div className="w-full sm:w-auto">
-          <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-            Status Tanggal Hijriyah Saat Ini ({liveNow.jamWib} WIB — {liveNow.waktuLabel})
-          </div>
-          <div className="text-base font-black text-gray-900 dark:text-white mt-0.5">
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/80 dark:border-emerald-800/60 space-y-1.5 text-center md:text-left">
+        <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+          Status Tanggal Hijriyah Saat Ini ({liveNow.jamWib} WIB — {liveNow.waktuLabel})
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-1.5 md:gap-4">
+          <div className="text-base font-black text-gray-900 dark:text-white md:text-left md:justify-self-start md:whitespace-nowrap">
             {liveNow.formattedMalamLatin} · {liveNow.hariLabelPesantren}
           </div>
-          <div className="text-xs text-gray-600 dark:text-gray-300 mt-0.5 font-medium text-center sm:text-right" dir="rtl">
+          <div className="text-xs md:text-sm text-gray-600 dark:text-gray-300 font-medium text-center md:justify-self-center md:whitespace-nowrap" dir="rtl">
             {liveNow.formattedFullArab}
           </div>
+          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 dark:bg-gray-800 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 justify-self-center md:justify-self-end whitespace-nowrap">
+            Sumber: {liveNow.sumberKalender === 'anchor' ? SUMBER_LABELS[liveNow.anchorSumber || 'manual'] || 'Anchor Resmi' : 'Ummul Qura + Offset'}
+          </span>
         </div>
-        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 dark:bg-gray-800 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 self-center shrink-0">
-          Sumber: {liveNow.sumberKalender === 'anchor' ? SUMBER_LABELS[liveNow.anchorSumber || 'manual'] || 'Anchor Resmi' : 'Ummul Qura + Offset'}
-        </span>
       </div>
 
       {/* Parameter Maghrib & Offset */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col justify-between gap-3">
           <div>
             <label className="block text-sm font-bold text-gray-700 dark:text-gray-200">Hitung Maghrib Otomatis</label>
             <p className="text-[11px] text-gray-500 mt-0.5">Sinkron dengan koordinat pesantren di atas</p>
           </div>
-          <label className="relative inline-flex items-center cursor-pointer shrink-0">
-            <input
-              type="checkbox"
-              checked={hijriAutoMaghrib}
-              onChange={(e) => onChange({ hijri_auto_maghrib: e.target.checked })}
-              className="sr-only peer"
-            />
-            <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" />
-          </label>
+          <div className="flex items-center gap-2.5 pt-0.5">
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={hijriAutoMaghrib}
+                onChange={(e) => onChange({ hijri_auto_maghrib: e.target.checked })}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" />
+            </label>
+            <span className={`text-xs font-bold ${hijriAutoMaghrib ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'}`}>
+              {hijriAutoMaghrib ? 'Aktif' : 'Manual'}
+            </span>
+          </div>
         </div>
 
         <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700">
@@ -436,7 +441,7 @@ export default function HijriCalendarSettingsCard({
       </div>
 
       <p className="text-[11px] text-amber-700 dark:text-amber-300">
-        * Jangan lupa tekan tombol <strong>Simpan Pengaturan</strong> di bagian bawah halaman setelah mengubah toggle otomatis, ihtiyath, fallback, atau offset.
+        * Jangan lupa tekan tombol pop up <strong>Simpan Pengaturan</strong> yang melayang atau di bagian bawah halaman setelah mengubah toggle otomatis, ihtiyath, fallback, atau offset.
       </p>
     </div>
   );
