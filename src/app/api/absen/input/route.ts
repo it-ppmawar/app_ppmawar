@@ -55,6 +55,33 @@ export async function GET(request: Request) {
     const kelas_id_param = searchParams.get('kelas_id');
     const jadwal_id_param = searchParams.get('jadwal_id'); // May be comma-separated for combined classes
 
+    // Cabang khusus jadwal Hijriyah
+    if (tipe === 'hijriyah') {
+      const jId = parseInt(String(jadwal_id_param || kelas_id_param || '').split(',')[0] || '', 10);
+      if (!Number.isFinite(jId) || jId <= 0) {
+        return NextResponse.json({ error: 'jadwal_id Hijriyah tidak valid' }, { status: 400 });
+      }
+      const { getHijriAttendancePayload } = await import('@/lib/jadwal/hijriAttendance');
+      const dateParam = searchParams.get('date') || undefined;
+      const hijriRes = await getHijriAttendancePayload(jId, dateParam);
+      if (!hijriRes) {
+        return NextResponse.json({ error: 'Jadwal Hijriyah tidak ditemukan' }, { status: 404 });
+      }
+      return NextResponse.json({
+        success: true,
+        tipe: 'hijriyah',
+        data: hijriRes.murid,
+        murid: hijriRes.murid,
+        nama_target: hijriRes.targetLabel,
+        namaTarget: hijriRes.targetLabel,
+        sudah_absen: hijriRes.sudah_absen,
+        jadwal_info: hijriRes.jadwalInfo,
+        jadwalInfo: hijriRes.jadwalInfo,
+        hijri: hijriRes.hijri,
+        tanggal: hijriRes.targetDate,
+      });
+    }
+
     // Kelas gabungan: kelas_id bisa berupa "12,13,14" (comma-separated)
     const kelas_id_list = (kelas_id_param || '').split(',').map(s => s.trim()).filter(Boolean);
     const kelas_id = kelas_id_list[0] || ''; // kelas_id pertama sebagai primary
@@ -674,6 +701,29 @@ export async function POST(request: Request) {
 
     if (!tipe || targetJadwalIds.length === 0 || !absensi || !Array.isArray(absensi)) {
       return NextResponse.json({ error: 'Data tidak valid' }, { status: 400 });
+    }
+
+    // Cabang khusus simpan absensi jadwal Hijriyah (santri + guru)
+    if (tipe === 'hijriyah') {
+      const jId = parseInt(String(targetJadwalIds[0]), 10);
+      if (!Number.isFinite(jId) || jId <= 0) {
+        return NextResponse.json({ error: 'jadwal_id Hijriyah tidak valid' }, { status: 400 });
+      }
+      const { saveHijriAttendance } = await import('@/lib/jadwal/hijriAttendance');
+      const saveRes = await saveHijriAttendance({
+        jadwalId: jId,
+        dateStr: tokenDate || body.tanggal || undefined,
+        absensi,
+        guruId: tokenGuruId || (payload.guruId ? Number(payload.guruId) : null),
+        badalId: badalId || null,
+        guruStatus: body.status_guru || 'Hadir',
+      });
+      return NextResponse.json({
+        success: true,
+        message: saveRes.message,
+        hijri: saveRes.hijri,
+        tanggal: saveRes.targetDate,
+      });
     }
 
     const { role, userId, username } = payload;

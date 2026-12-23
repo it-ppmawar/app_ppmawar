@@ -7,7 +7,8 @@ export type AbsensiTableName =
   | 'absensi'
   | 'absensi_kegiatan'
   | 'absensi_quran'
-  | 'absensi_kamar';
+  | 'absensi_kamar'
+  | 'absensi_hijriyah';
 
 interface TableUniqueSpec {
   table: AbsensiTableName;
@@ -45,6 +46,13 @@ const TABLE_SPECS: Record<AbsensiTableName, TableUniqueSpec> = {
     schedCol: 'kamar_id',
     indexName: 'uq_absensi_kamar_murid_tgl',
     hasStatusPriority: false,
+  },
+  absensi_hijriyah: {
+    table: 'absensi_hijriyah',
+    pkCol: 'absensi_hijriyah_id',
+    schedCol: 'jadwal_hijriyah_id',
+    indexName: 'uq_absensi_hijriyah_jadwal_murid_tgl',
+    hasStatusPriority: true,
   },
 };
 
@@ -191,7 +199,7 @@ export type RecordAttendanceOutcome =
 export async function recordStudentAttendance(
   executor: SqlExecutor,
   opts: {
-    table: Exclude<AbsensiTableName, 'absensi_kamar'>;
+    table: Exclude<AbsensiTableName, 'absensi_kamar' | 'absensi_hijriyah'>;
     schedId: number;
     muridId: number;
     tanggal: string;

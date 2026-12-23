@@ -85,52 +85,104 @@ export async function GET() {
     }
 
     const currentTime = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Asia/Jakarta', hour12: false }); // HH:mm:ss
-    const formatterDay = new Intl.DateTimeFormat('id-ID', { weekday: 'long', timeZone: 'Asia/Jakarta' });
-    let currentDay = formatterDay.format(new Date());
-    if (currentDay === 'Minggu') currentDay = 'Ahad';
+    const todayDate = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }); // YYYY-MM-DD
 
     let allSchedules: any[] = [];
+    try {
+      const { resolveEffectiveSchedules } = await import('@/lib/jadwal/resolveEffectiveSchedules');
+      const eff = await resolveEffectiveSchedules({ dateStr: todayDate, timeStr: currentTime });
 
-    if (userRoleLower === 'guru') {
-      const queryMadin = `
-        SELECT j.jadwal_id as id, j.jam_mulai, j.jam_selesai, j.mata_pelajaran, 
-               m.nama_kelas, 'madin' as tipe
-        FROM jadwal_madin j
-        JOIN kelas_madin m ON j.kelas_madin_id = m.kelas_id
-        WHERE j.hari = ? AND j.guru_id = ?
-      `;
-      
-      const queryQuran = `
-        SELECT j.id as id, j.jam_mulai, j.jam_selesai, j.mata_pelajaran, 
-               q.nama_kelas, 'quran' as tipe
-        FROM jadwal_quran j
-        JOIN kelas_quran q ON j.kelas_quran_id = q.id
-        WHERE j.hari = ? AND j.guru_id = ?
-      `;
+      if (userRoleLower === 'guru') {
+        const effGuruNum = Number(effGuruId);
+        for (const s of [...eff.madin, ...eff.quran, ...eff.kegiatan]) {
+          if (s.guru_id === effGuruNum) {
+            allSchedules.push({
+              id: s.jadwal_id,
+              jam_mulai: s.jam_mulai,
+              jam_selesai: s.jam_selesai,
+              mata_pelajaran: s.mata_pelajaran,
+              nama_kelas: s.nama_kelas,
+              tipe: s.tipe,
+              is_override: s.is_override,
+              periode_nama: s.periode_nama,
+            });
+          }
+        }
+        for (const h of eff.hijriyah) {
+          if (h.guru_id === effGuruNum || h.target_tipe === 'guru_only') {
+            allSchedules.push({
+              id: h.jadwal_id,
+              jam_mulai: h.jam_mulai,
+              jam_selesai: h.jam_selesai,
+              mata_pelajaran: h.nama_kegiatan,
+              nama_kelas: h.target_label,
+              tipe: 'hijriyah',
+              hijri_label: h.hijri_slot.formattedMalamLatin,
+            });
+          }
+        }
+      } else if (userRoleLower === 'pengurus_asrama' || userRoleLower === 'pengasuh') {
+        const asrName = (payload.namaAsrama || '').trim();
+        for (const s of eff.kegiatan) {
+          if (s.kelas_id === Number(effKamarId)) {
+            allSchedules.push({
+              id: s.jadwal_id,
+              jam_mulai: s.jam_mulai,
+              jam_selesai: s.jam_selesai,
+              mata_pelajaran: s.mata_pelajaran,
+              nama_kelas: s.nama_kelas,
+              tipe: 'kegiatan',
+              is_override: s.is_override,
+              periode_nama: s.periode_nama,
+            });
+          }
+        }
+        for (const h of eff.hijriyah) {
+          const matchAsrama = h.target_tipe === 'semua_santri' || (h.target_tipe === 'asrama' && h.target_id === asrName) || (h.target_tipe === 'kamar' && Number(h.target_id) === Number(effKamarId));
+          if (matchAsrama) {
+            allSchedules.push({
+              id: h.jadwal_id,
+              jam_mulai: h.jam_mulai,
+              jam_selesai: h.jam_selesai,
+              mata_pelajaran: h.nama_kegiatan,
+              nama_kelas: h.target_label,
+              tipe: 'hijriyah',
+              hijri_label: h.hijri_slot.formattedMalamLatin,
+            });
+          }
+        }
+      }
+    } catch (effErr) {
+      console.warn('[jadwal/active] Fallback ke query reguler:', effErr);
+      const formatterDay = new Intl.DateTimeFormat('id-ID', { weekday: 'long', timeZone: 'Asia/Jakarta' });
+      let currentDay = formatterDay.format(new Date());
+      if (currentDay === 'Minggu') currentDay = 'Ahad';
 
-      // Guru yang juga merangkap pembina kamar — ambil juga dari jadwal_kegiatan
-      const queryKegiatanGuru = `
-        SELECT jk.kegiatan_id as id, jk.jam_mulai, jk.jam_selesai, jk.nama_kegiatan as mata_pelajaran,
-               k.nama_kamar as nama_kelas, 'kegiatan' as tipe
-        FROM jadwal_kegiatan jk
-        JOIN kamar k ON jk.kamar_id = k.kamar_id
-        WHERE jk.hari = ? AND jk.guru_id = ?
-      `;
-
-      const [madinRows] = await pool.execute<RowDataPacket[]>(queryMadin, [currentDay, effGuruId]);
-      const [quranRows] = await pool.execute<RowDataPacket[]>(queryQuran, [currentDay, effGuruId]);
-      const [kegiatanGuruRows] = await pool.execute<RowDataPacket[]>(queryKegiatanGuru, [currentDay, effGuruId]);
-      allSchedules = [...madinRows, ...quranRows, ...kegiatanGuruRows];
-    } else if (userRoleLower === 'pengurus_asrama' || userRoleLower === 'pengasuh') {
-      const queryKegiatan = `
-        SELECT jk.kegiatan_id as id, jk.jam_mulai, jk.jam_selesai, jk.nama_kegiatan as mata_pelajaran,
-               k.nama_kamar as nama_kelas, 'kegiatan' as tipe
-        FROM jadwal_kegiatan jk
-        JOIN kamar k ON jk.kamar_id = k.kamar_id
-        WHERE jk.hari = ? AND (jk.kamar_id = ? OR k.nama_asrama = ?)
-      `;
-      const [kegiatanRows] = await pool.execute<RowDataPacket[]>(queryKegiatan, [currentDay, effKamarId, payload.namaAsrama || '']);
-      allSchedules = [...kegiatanRows];
+      if (userRoleLower === 'guru') {
+        const [madinRows] = await pool.execute<RowDataPacket[]>(
+          `SELECT j.jadwal_id as id, j.jam_mulai, j.jam_selesai, j.mata_pelajaran, m.nama_kelas, 'madin' as tipe
+           FROM jadwal_madin j JOIN kelas_madin m ON j.kelas_madin_id = m.kelas_id WHERE j.hari = ? AND j.guru_id = ?`,
+          [currentDay, effGuruId]
+        );
+        const [quranRows] = await pool.execute<RowDataPacket[]>(
+          `SELECT j.id as id, j.jam_mulai, j.jam_selesai, j.mata_pelajaran, q.nama_kelas, 'quran' as tipe
+           FROM jadwal_quran j JOIN kelas_quran q ON j.kelas_quran_id = q.id WHERE j.hari = ? AND j.guru_id = ?`,
+          [currentDay, effGuruId]
+        );
+        const [kegiatanGuruRows] = await pool.execute<RowDataPacket[]>(
+          `SELECT jk.kegiatan_id as id, jk.jam_mulai, jk.jam_selesai, jk.nama_kegiatan as mata_pelajaran, k.nama_kamar as nama_kelas, 'kegiatan' as tipe
+           FROM jadwal_kegiatan jk JOIN kamar k ON jk.kamar_id = k.kamar_id WHERE jk.hari = ? AND jk.guru_id = ?`,
+          [currentDay, effGuruId]
+        );
+        allSchedules = [...madinRows, ...quranRows, ...kegiatanGuruRows];
+      } else if (userRoleLower === 'pengurus_asrama' || userRoleLower === 'pengasuh') {
+        const [kegiatanRows] = await pool.execute<RowDataPacket[]>(
+          `SELECT jk.kegiatan_id as id, jk.jam_mulai, jk.jam_selesai, jk.nama_kegiatan as mata_pelajaran, k.nama_kamar as nama_kelas, 'kegiatan' as tipe
+           FROM jadwal_kegiatan jk JOIN kamar k ON jk.kamar_id = k.kamar_id WHERE jk.hari = ? AND (jk.kamar_id = ? OR k.nama_asrama = ?)`,
+          [currentDay, effKamarId, payload.namaAsrama || '']
+        );
+        allSchedules = [...kegiatanRows];
+      }
     }
 
     const parseTime = (timeStr: string) => {
@@ -169,6 +221,12 @@ export async function GET() {
           } else if (sched.tipe === 'kegiatan') {
             const [rows] = await pool.execute<RowDataPacket[]>(
               'SELECT 1 FROM absensi_kegiatan WHERE kegiatan_id = ? AND tanggal = ? LIMIT 1',
+              [sched.id, todayDate]
+            );
+            sudahAbsen = rows.length > 0;
+          } else if (sched.tipe === 'hijriyah') {
+            const [rows] = await pool.execute<RowDataPacket[]>(
+              'SELECT 1 FROM absensi_hijriyah WHERE jadwal_hijriyah_id = ? AND tanggal = ? LIMIT 1',
               [sched.id, todayDate]
             );
             sudahAbsen = rows.length > 0;
@@ -224,7 +282,9 @@ export async function GET() {
         const candidateSchedule = {
           id: sched.id,
           jadwal_id: sched.id,
-          title: sched.tipe === 'kegiatan'
+          title: sched.tipe === 'hijriyah'
+            ? `${sched.mata_pelajaran} (${sched.hijri_label || 'Jadwal Hijriyah'})`
+            : sched.tipe === 'kegiatan'
             ? `Kegiatan Kamar ${sched.nama_kelas}: ${sched.mata_pelajaran}`
             : `Mengajar ${sched.tipe === 'madin' ? 'Madin' : "Al-Qur'an"} ${sched.nama_kelas}`,
           nama_kelas: sched.nama_kelas,

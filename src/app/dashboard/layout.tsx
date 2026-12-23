@@ -1120,6 +1120,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                             </Link>
                           </li>
                         )}
+                        {(['admin', 'staff', 'pengurus_asrama', 'guru'].includes(userRoleLower) || isPengasuhRole) && (
+                          <li>
+                            <Link href="/dashboard/jadwal-hijriyah" onClick={() => setShowSidebar(false)} className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${pathname === '/dashboard/jadwal-hijriyah' ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 font-bold' : 'hover:bg-emerald-50 dark:hover:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 font-bold'}`}>
+                              <Moon size={18} /> <span className="text-sm">Jadwal Hijriyah</span>
+                            </Link>
+                          </li>
+                        )}
                         {(['admin', 'staff', 'guru'].includes(userRoleLower) || isPengasuhRole) && (
                           <>
                             <li>

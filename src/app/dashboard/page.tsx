@@ -8,6 +8,7 @@ import {
   enablePushNotificationWithPrompt,
   syncPushSubscriptionToServer,
 } from '@/lib/push/syncPushSubscription';
+import { useHijriClock } from '@/lib/useHijriClock';
 
 export default function DashboardPage() {
   const [greeting, setGreeting] = useState('');
@@ -33,6 +34,7 @@ export default function DashboardPage() {
   
   const [dateStr, setDateStr] = useState('');
   const [hijriDateStr, setHijriDateStr] = useState('');
+  const { hijri: liveHijri } = useHijriClock(60000);
   const [autoHideMasehiSuffix, setAutoHideMasehiSuffix] = useState(false);
   const [autoHideHijriSuffix, setAutoHideHijriSuffix] = useState(false);
   const [manualHideDateSuffix, setManualHideDateSuffix] = useState<boolean | null>(null);
@@ -139,17 +141,14 @@ export default function DashboardPage() {
     const today = new Date();
     const localDate = today.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace('Minggu', 'Ahad');
     setDateStr(localDate);
-
-    try {
-      const arabicDays = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-      const arabicDay = arabicDays[today.getDay()];
-      const hijriFormatter = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' });
-      const hijriDate = hijriFormatter.format(today).replace(/هـ/g, '').trim();
-      setHijriDateStr(`${arabicDay}، ${hijriDate}`);
-    } catch (e) {
-      setHijriDateStr('');
-    }
   }, []);
+
+  // Sinkronkan tampilan tanggal Hijriyah otomatis dengan waktu Maghrib & anchor pesantren
+  useEffect(() => {
+    if (liveHijri) {
+      setHijriDateStr(`${liveHijri.hariArab}، ${liveHijri.formattedArab}`);
+    }
+  }, [liveHijri]);
 
   const evaluateDatePillFit = useCallback(() => {
     const container = dateContainerRef.current;

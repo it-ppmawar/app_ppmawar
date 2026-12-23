@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Lock, User, CalendarDays, Clock, Fingerprint, Lightbulb, LightbulbOff } from 'lucide-react';
 import { startAuthentication } from '@simplewebauthn/browser';
+import { useHijriClock } from '@/lib/useHijriClock';
+import { resolveHijriDate } from '@/lib/hijriCore';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -15,6 +17,7 @@ export default function LoginPage() {
 
   const [mounted, setMounted] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
+  const { config: hijriConfig } = useHijriClock(60000);
   const [webAuthnSupported, setWebAuthnSupported] = useState(false);
   const [logoLoaded, setLogoLoaded] = useState(false);
 
@@ -37,12 +40,18 @@ export default function LoginPage() {
 
   const getHijriDate = (date: Date) => {
     try {
-      const arabicDays = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-      const arabicDay = arabicDays[date.getDay()];
-      const hijriFormatter = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', {day: 'numeric', month: 'long', year: 'numeric'});
-      const hijriDate = hijriFormatter.format(date).replace(/هـ/g, '').trim();
-      return `${arabicDay}، ${hijriDate} هـ`;
-    } catch (e) {
+      const resolved = resolveHijriDate({
+        now: date,
+        lat: hijriConfig.lat,
+        lng: hijriConfig.lng,
+        autoMaghrib: hijriConfig.autoMaghrib,
+        ihtiyathMinutes: hijriConfig.ihtiyathMinutes,
+        fallbackMaghrib: hijriConfig.fallbackMaghrib,
+        offsetHari: hijriConfig.offsetHari,
+        anchors: hijriConfig.anchors,
+      });
+      return resolved.formattedFullArab;
+    } catch {
       return '';
     }
   };

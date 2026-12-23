@@ -130,6 +130,9 @@ export async function sendTeacherReminderTelegram(options: {
   } else if (t.includes('kamar') || t.includes('kegiatan') || t.includes('asrama')) {
     kategoriLabel = 'Asrama';
     labelMapel = 'Kegiatan';
+  } else if (t.includes('hijri')) {
+    kategoriLabel = 'Jadwal Hijriyah';
+    labelMapel = 'Kegiatan';
   }
 
   const jamLabel = `${(options.jam_mulai || '').substring(0, 5)} - ${(options.jam_selesai || '').substring(0, 5)}`;

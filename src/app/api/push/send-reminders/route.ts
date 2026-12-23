@@ -47,38 +47,57 @@ export async function GET(request: Request) {
       return h * 3600 + m * 60;
     };
 
-    // Ambil semua jadwal hari ini dari 3 tipe
-    const [madinRows] = await pool.query<RowDataPacket[]>(`
-      SELECT j.jadwal_id as id, j.jam_mulai, j.jam_selesai, j.mata_pelajaran,
-             m.nama_kelas as kelas_nama, 'madin' as tipe,
-             g.guru_id, g.nama as guru_nama, g.user_id
-      FROM jadwal_madin j
-      JOIN kelas_madin m ON j.kelas_madin_id = m.kelas_id
-      JOIN guru g ON j.guru_id = g.guru_id
-      WHERE j.hari = ?
-    `, [hariIni]);
+    // Ambil semua jadwal efektif hari ini (menghormati Mode Ramadhan: madin libur, quran jam override, dan jadwal Hijriyah)
+    const todayDateStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+    const nowTimeStr = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Asia/Jakarta', hour12: false });
 
-    const [quranRows] = await pool.query<RowDataPacket[]>(`
-      SELECT j.id, j.jam_mulai, j.jam_selesai, j.mata_pelajaran,
-             q.nama_kelas as kelas_nama, 'quran' as tipe,
-             g.guru_id, g.nama as guru_nama, g.user_id
-      FROM jadwal_quran j
-      JOIN kelas_quran q ON j.kelas_quran_id = q.id
-      JOIN guru g ON j.guru_id = g.guru_id
-      WHERE j.hari = ?
-    `, [hariIni]);
+    let allJadwal: any[] = [];
+    try {
+      const { resolveEffectiveSchedules } = await import('@/lib/jadwal/resolveEffectiveSchedules');
+      const eff = await resolveEffectiveSchedules({ dateStr: todayDateStr, timeStr: nowTimeStr });
+      allJadwal = [
+        ...eff.madin.filter(s => s.guru_id).map(s => ({ ...s, id: s.jadwal_id })),
+        ...eff.quran.filter(s => s.guru_id).map(s => ({ ...s, id: s.jadwal_id })),
+        ...eff.kegiatan.filter(s => s.guru_id).map(s => ({ ...s, id: s.jadwal_id })),
+        ...eff.hijriyah.filter(s => s.guru_id && s.kirim_pengingat !== 0).map(s => ({
+          ...s,
+          id: s.jadwal_id,
+          kelas_nama: s.target_label,
+        })),
+      ];
+    } catch {
+      const [madinRows] = await pool.query<RowDataPacket[]>(`
+        SELECT j.jadwal_id as id, j.jam_mulai, j.jam_selesai, j.mata_pelajaran,
+               m.nama_kelas as kelas_nama, 'madin' as tipe,
+               g.guru_id, g.nama as guru_nama, g.user_id
+        FROM jadwal_madin j
+        JOIN kelas_madin m ON j.kelas_madin_id = m.kelas_id
+        JOIN guru g ON j.guru_id = g.guru_id
+        WHERE j.hari = ?
+      `, [hariIni]);
 
-    const [kegiatanRows] = await pool.query<RowDataPacket[]>(`
-      SELECT jk.kegiatan_id as id, jk.jam_mulai, jk.jam_selesai, jk.nama_kegiatan as mata_pelajaran,
-             k.nama_kamar as kelas_nama, 'kegiatan' as tipe,
-             g.guru_id, g.nama as guru_nama, g.user_id
-      FROM jadwal_kegiatan jk
-      JOIN kamar k ON jk.kamar_id = k.kamar_id
-      JOIN guru g ON jk.guru_id = g.guru_id
-      WHERE jk.hari = ?
-    `, [hariIni]);
+      const [quranRows] = await pool.query<RowDataPacket[]>(`
+        SELECT j.id, j.jam_mulai, j.jam_selesai, j.mata_pelajaran,
+               q.nama_kelas as kelas_nama, 'quran' as tipe,
+               g.guru_id, g.nama as guru_nama, g.user_id
+        FROM jadwal_quran j
+        JOIN kelas_quran q ON j.kelas_quran_id = q.id
+        JOIN guru g ON j.guru_id = g.guru_id
+        WHERE j.hari = ?
+      `, [hariIni]);
 
-    const allJadwal = [...madinRows, ...quranRows, ...kegiatanRows];
+      const [kegiatanRows] = await pool.query<RowDataPacket[]>(`
+        SELECT jk.kegiatan_id as id, jk.jam_mulai, jk.jam_selesai, jk.nama_kegiatan as mata_pelajaran,
+               k.nama_kamar as kelas_nama, 'kegiatan' as tipe,
+               g.guru_id, g.nama as guru_nama, g.user_id
+        FROM jadwal_kegiatan jk
+        JOIN kamar k ON jk.kamar_id = k.kamar_id
+        JOIN guru g ON jk.guru_id = g.guru_id
+        WHERE jk.hari = ?
+      `, [hariIni]);
+
+      allJadwal = [...madinRows, ...quranRows, ...kegiatanRows];
+    }
 
     // Filter yang masuk dalam window 25-35 menit
     const upcoming = allJadwal.filter(j => {

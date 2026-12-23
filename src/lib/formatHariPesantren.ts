@@ -36,18 +36,31 @@ function parseDateObject(rawDate?: string | Date): Date {
   return isNaN(d.getTime()) ? new Date() : d;
 }
 
-function checkIsMalam(rawTime?: string): boolean {
+function checkIsMalam(rawTime?: string, maghribTime?: string): boolean {
+  const cutoffMins = (() => {
+    if (maghribTime && /^\d{2}:\d{2}/.test(maghribTime)) {
+      const [ch, cm] = maghribTime.split(':').map(Number);
+      if (!isNaN(ch) && !isNaN(cm)) return ch * 60 + cm;
+    }
+    return 18 * 60;
+  })();
+
   if (rawTime) {
-    const hour = parseInt(String(rawTime).split(':')[0], 10);
+    const parts = String(rawTime).split(':');
+    const hour = parseInt(parts[0], 10);
+    const minute = parseInt(parts[1] || '0', 10);
     if (!isNaN(hour)) {
-      return hour >= 18 || hour < 4;
+      const mins = hour * 60 + (isNaN(minute) ? 0 : minute);
+      return mins >= cutoffMins || mins < 4 * 60 + 30;
     }
   }
-  const nowHour = new Date().getHours();
-  return nowHour >= 18 || nowHour < 4;
+  const nowTime = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Asia/Jakarta', hour12: false });
+  const [nh, nm] = nowTime.split(':').map(Number);
+  const nowMins = (nh || 0) * 60 + (nm || 0);
+  return nowMins >= cutoffMins || nowMins < 4 * 60 + 30;
 }
 
-export function formatHariTanggalPesantren(rawDate?: string | Date, rawTime?: string): string {
+export function formatHariTanggalPesantren(rawDate?: string | Date, rawTime?: string, maghribTime?: string): string {
   try {
     const d = parseDateObject(rawDate);
     const dayIdx = d.getDay();
@@ -57,7 +70,7 @@ export function formatHariTanggalPesantren(rawDate?: string | Date, rawTime?: st
     const blnName = BULAN_ARR[d.getMonth()];
     const thnNum = d.getFullYear();
 
-    const isMalam = checkIsMalam(rawTime);
+    const isMalam = checkIsMalam(rawTime, maghribTime);
     const hariLabel = isMalam ? `${hariIni} malam ${hariBesok}` : hariIni;
 
     return `${hariLabel}, ${tglNum} ${blnName} ${thnNum}`;
@@ -66,14 +79,14 @@ export function formatHariTanggalPesantren(rawDate?: string | Date, rawTime?: st
   }
 }
 
-export function formatHariPesantren(rawDate?: string | Date, rawTime?: string): string {
+export function formatHariPesantren(rawDate?: string | Date, rawTime?: string, maghribTime?: string): string {
   try {
     const d = parseDateObject(rawDate);
     const dayIdx = d.getDay();
     const hariIni = HARI_ARR[dayIdx];
     const hariBesok = NEXT_HARI_ARR[dayIdx];
 
-    const isMalam = checkIsMalam(rawTime);
+    const isMalam = checkIsMalam(rawTime, maghribTime);
     return isMalam ? `${hariIni} malam ${hariBesok}` : hariIni;
   } catch {
     return 'Hari ini';

@@ -139,6 +139,22 @@ export async function POST(request: Request) {
 
     await connection.beginTransaction();
 
+    // Muat resolver jadwal efektif (Mode Ramadhan: madin libur total, quran jam override, jadwal Hijriyah)
+    let effMapMadin: Map<number, any> | null = null;
+    let effMapQuran: Map<number, any> | null = null;
+    let effMapKegiatan: Map<number, any> | null = null;
+    let effHijriyah: any[] = [];
+    try {
+      const { resolveEffectiveSchedules } = await import('@/lib/jadwal/resolveEffectiveSchedules');
+      const eff = await resolveEffectiveSchedules({ dateStr: todayStr, timeStr: nowTime });
+      effMapMadin = new Map(eff.madin.map(s => [s.jadwal_id, s]));
+      effMapQuran = new Map(eff.quran.map(s => [s.jadwal_id, s]));
+      effMapKegiatan = new Map(eff.kegiatan.map(s => [s.jadwal_id, s]));
+      effHijriyah = eff.hijriyah || [];
+    } catch (effErr) {
+      console.warn('[auto-alpha] Skip resolveEffectiveSchedules:', effErr);
+    }
+
     // ===== 1. JADWAL MADIN =====
     const [madinJadwal] = await connection.execute<RowDataPacket[]>(
       `SELECT j.jadwal_id, j.jam_mulai, j.jam_selesai, j.mata_pelajaran, j.kelas_madin_id, km.nama_kelas, j.guru_id
@@ -148,7 +164,9 @@ export async function POST(request: Request) {
       [hariDB]
     );
     for (const jadwal of madinJadwal) {
-      const selesaiSecs = parseTimeToSec(jadwal.jam_selesai);
+      if (effMapMadin && !effMapMadin.has(Number(jadwal.jadwal_id))) continue; // Diliburkan oleh periode aktif (mis. Ramadhan)
+      const effSelesai = effMapMadin?.get(Number(jadwal.jadwal_id))?.jam_selesai || jadwal.jam_selesai;
+      const selesaiSecs = parseTimeToSec(effSelesai);
       const lateSecs = selesaiSecs + tenggangSecs;
       // Hanya jadwal yang sudah lewat waktu toleransi
       if (nowSecs <= lateSecs) continue;
@@ -228,7 +246,9 @@ export async function POST(request: Request) {
       [hariDB]
     );
     for (const jadwal of quranJadwal) {
-      const selesaiSecs = parseTimeToSec(jadwal.jam_selesai);
+      if (effMapQuran && !effMapQuran.has(Number(jadwal.jadwal_id))) continue;
+      const effSelesaiQ = effMapQuran?.get(Number(jadwal.jadwal_id))?.jam_selesai || jadwal.jam_selesai;
+      const selesaiSecs = parseTimeToSec(effSelesaiQ);
       const lateSecs = selesaiSecs + tenggangSecs;
       if (nowSecs <= lateSecs) continue;
 
@@ -301,7 +321,9 @@ export async function POST(request: Request) {
       [hariDB]
     );
     for (const jadwal of kegiatanJadwal) {
-      const selesaiSecs = parseTimeToSec(jadwal.jam_selesai);
+      if (effMapKegiatan && !effMapKegiatan.has(Number(jadwal.jadwal_id))) continue;
+      const effSelesaiK = effMapKegiatan?.get(Number(jadwal.jadwal_id))?.jam_selesai || jadwal.jam_selesai;
+      const selesaiSecs = parseTimeToSec(effSelesaiK);
       const lateSecs = selesaiSecs + tenggangSecs;
       if (nowSecs <= lateSecs) continue;
 
@@ -363,6 +385,66 @@ export async function POST(request: Request) {
       }
       hasil.push({ tipe: 'Kegiatan', jadwal_id: jadwal.jadwal_id, nama: `${jadwal.nama_kegiatan} (${jadwal.nama_kamar})`, jumlah_ditandai: santri.length, guru_alpha: guruMarked });
       totalDitandai += santri.length;
+    }
+
+    // ===== 4. JADWAL HIJRIYAH (hanya yang auto_alpha = 1) =====
+    if (effHijriyah.length > 0) {
+      const { buildStudentWhereForHijriTarget } = await import('@/lib/jadwal/resolveEffectiveSchedules');
+      for (const h of effHijriyah) {
+        if (!h.auto_alpha) continue;
+        const selesaiSecsH = parseTimeToSec(h.jam_selesai);
+        if (nowSecs <= selesaiSecsH + tenggangSecs) continue;
+
+        const [existingH] = await connection.execute<RowDataPacket[]>(
+          'SELECT COUNT(*) as cnt FROM absensi_hijriyah WHERE jadwal_hijriyah_id = ? AND tanggal = ?',
+          [h.jadwal_id, todayStr]
+        );
+        const isClassTaughtH = ((existingH[0] as any).cnt || 0) > 0;
+
+        let guruMarkedH = false;
+        if (h.guru_id && h.wajib_absen_guru) {
+          const [exG] = await connection.execute<RowDataPacket[]>(
+            hasUniqueDay
+              ? 'SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? LIMIT 1'
+              : 'SELECT absensi_id, status FROM absensi_guru WHERE guru_id = ? AND tanggal = ? AND jadwal_hijriyah_id = ? LIMIT 1',
+            hasUniqueDay ? [h.guru_id, todayStr] : [h.guru_id, todayStr, h.jadwal_id]
+          );
+          if (exG.length === 0 && !isClassTaughtH) {
+            const [resG]: any = await connection.execute(
+              'INSERT IGNORE INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_hijriyah_id) VALUES (?, ?, "Alpha", ?, 1, ?, ?)',
+              [h.guru_id, todayStr, `Otomatis Hijriyah - ${h.nama_kegiatan}`, waktuAbsensiVal, h.jadwal_id]
+            );
+            guruMarkedH = Number(resG?.affectedRows || 0) > 0;
+            if (guruMarkedH) totalGuruDitandai++;
+          }
+        }
+
+        if (!isClassTaughtH && h.wajib_absen_santri) {
+          const { whereSql, params: sParams, isGuruOnly } = buildStudentWhereForHijriTarget(h.target_tipe, h.target_id);
+          if (!isGuruOnly) {
+            const [santriH] = await connection.query<RowDataPacket[]>(
+              `SELECT m.murid_id FROM murid m WHERE ${whereSql}`,
+              sParams
+            );
+            for (const s of santriH) {
+              await connection.execute(
+                `INSERT IGNORE INTO absensi_hijriyah
+                   (jadwal_hijriyah_id, murid_id, tanggal, tahun_hijriyah, bulan_hijriyah, tanggal_hijriyah, status, keterangan)
+                 VALUES (?, ?, ?, ?, ?, ?, "Alpha", "Otomatis - Tidak Hadir")`,
+                [h.jadwal_id, s.murid_id, todayStr, h.hijri_slot.tahunH, h.hijri_slot.bulanH, h.hijri_slot.tanggalH]
+              );
+            }
+            hasil.push({
+              tipe: 'Hijriyah',
+              jadwal_id: h.jadwal_id,
+              nama: `${h.nama_kegiatan} (${h.hijri_slot.formattedMalamLatin})`,
+              jumlah_ditandai: santriH.length,
+              guru_alpha: guruMarkedH,
+            });
+            totalDitandai += santriH.length;
+          }
+        }
+      }
     }
 
     await connection.commit();

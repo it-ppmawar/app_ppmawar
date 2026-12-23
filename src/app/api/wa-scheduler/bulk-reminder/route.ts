@@ -203,7 +203,7 @@ export async function POST(request: Request) {
       target_date?: string;
     }[] = [];
 
-    const activeCategories = Array.isArray(categories) && categories.length > 0 ? categories : ['madin', 'quran', 'kamar'];
+    const activeCategories = Array.isArray(categories) && categories.length > 0 ? categories : ['madin', 'quran', 'kamar', 'hijriyah'];
 
     if (mode === 'active_today') {
       // 1. Ambil pengingat aktif yang belum diabsen hari ini (hanya hari ini)
@@ -307,6 +307,29 @@ export async function POST(request: Request) {
         `;
         const [kegiatanRows] = await pool.execute<RowDataPacket[]>(queryKegiatan);
         await appendRows(kegiatanRows, 'kamar');
+      }
+
+      if (activeCategories.includes('hijriyah')) {
+        try {
+          const { resolveEffectiveSchedules } = await import('@/lib/jadwal/resolveEffectiveSchedules');
+          const eff = await resolveEffectiveSchedules({ dateStr: todayDateStr });
+          const hijriForWa = eff.hijriyah
+            .filter(h => h.guru_id && h.guru_whatsapp && h.kirim_pengingat !== 0)
+            .map(h => ({
+              jadwal_id: h.jadwal_id,
+              jam_mulai: h.jam_mulai,
+              jam_selesai: h.jam_selesai,
+              mata_pelajaran: `${h.nama_kegiatan} (${h.hijri_slot.formattedMalamLatin})`,
+              hari: h.hari,
+              kelas_nama: h.target_label,
+              guru_id: h.guru_id,
+              guru_nama: h.guru_nama,
+              guru_whatsapp: h.guru_whatsapp,
+            }));
+          await appendRows(hijriForWa, 'hijriyah');
+        } catch (hErr) {
+          console.warn('[wa-scheduler] Skip kategori hijriyah:', hErr);
+        }
       }
     } else if (mode === 'custom_list' && Array.isArray(customItems)) {
       itemsToSchedule = customItems;

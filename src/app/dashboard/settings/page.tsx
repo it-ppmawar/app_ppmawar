@@ -19,6 +19,7 @@ import {
   validateJamTerlarangConfig,
 } from '@/lib/panggilan/jamTerlarang';
 import { Settings, Power, Clock, Save, AlertTriangle, CheckCircle, Bell, RefreshCw, Calendar, Building2, Database, ChevronDown, ChevronUp, MessageSquare, Sheet, ExternalLink, Loader2, Megaphone, BookOpen, Users, MapPin, ShieldAlert, Send, GraduationCap, Plus, Trash2, RotateCcw } from 'lucide-react';
+import HijriCalendarSettingsCard from '@/components/settings/HijriCalendarSettingsCard';
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -97,6 +98,10 @@ export default function SettingsPage() {
     radius_absen: 50,
     gps_scan_absen_wajib: true,
     scan_absen_kamar_otomatis: false,
+    hijri_auto_maghrib: true,
+    hijri_ihtiyath_maghrib_menit: 2,
+    hijri_maghrib_fallback: '18:00',
+    hijri_offset_hari: 0,
     rutinitas_sinkronisasi: 'manual',
     terakhir_sinkronisasi: '',
     nomor_cs: '+628133129223',
@@ -260,6 +265,10 @@ export default function SettingsPage() {
           radius_absen: parseInt(json.data.radius_absen) || 50,
           gps_scan_absen_wajib: json.data.gps_scan_absen_wajib !== '0',
           scan_absen_kamar_otomatis: json.data.scan_absen_kamar_otomatis === '1',
+          hijri_auto_maghrib: json.data.hijri_auto_maghrib !== '0',
+          hijri_ihtiyath_maghrib_menit: isNaN(parseInt(json.data.hijri_ihtiyath_maghrib_menit)) ? 2 : parseInt(json.data.hijri_ihtiyath_maghrib_menit),
+          hijri_maghrib_fallback: json.data.hijri_maghrib_fallback || '18:00',
+          hijri_offset_hari: isNaN(parseInt(json.data.hijri_offset_hari)) ? 0 : parseInt(json.data.hijri_offset_hari),
           rutinitas_sinkronisasi: json.data.rutinitas_sinkronisasi || 'manual',
           terakhir_sinkronisasi: json.data.terakhir_sinkronisasi || '',
           nomor_cs: json.data.nomor_cs || '+628133129223',
@@ -1271,6 +1280,16 @@ export default function SettingsPage() {
           </div>
         </div>
       </div>
+
+      <HijriCalendarSettingsCard
+        latPesantren={settings.lat_pesantren}
+        lngPesantren={settings.lng_pesantren}
+        hijriAutoMaghrib={settings.hijri_auto_maghrib}
+        hijriIhtiyathMenit={settings.hijri_ihtiyath_maghrib_menit}
+        hijriMaghribFallback={settings.hijri_maghrib_fallback}
+        hijriOffsetHari={settings.hijri_offset_hari}
+        onChange={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+      />
 
           {/* ═══════════════════════════════════════════════════════════════════ */}
           {/* Pengaturan Integrasi Telegram Bot Resmi (@ppma_notif_bot) */}

@@ -33,6 +33,15 @@ export async function GET() {
     const rawDay = new Intl.DateTimeFormat('id-ID', { weekday: 'long', timeZone: 'Asia/Jakarta' }).format(new Date());
     const currentDay = rawDay === 'Minggu' ? 'Ahad' : rawDay;
 
+    // Cek periode aktif (Mode Ramadhan: madin libur, quran jam override) + jadwal Hijriyah
+    let effBundle: any = null;
+    try {
+      const { resolveEffectiveSchedules } = await import('@/lib/jadwal/resolveEffectiveSchedules');
+      effBundle = await resolveEffectiveSchedules({ dateStr: todayStr, timeStr: currentTime });
+    } catch (effErr) {
+      console.warn('[absen/jadwal] Skip resolveEffectiveSchedules:', effErr);
+    }
+
     let queryMadin = `
       SELECT j.jadwal_id, j.hari, j.jam_mulai, j.jam_selesai, j.mata_pelajaran, 
              j.kelas_madin_id as kelas_id, m.nama_kelas, 'madin' as tipe,
@@ -129,7 +138,60 @@ export async function GET() {
     const [quranRows] = await pool.execute<RowDataPacket[]>(queryQuran, paramsQuran);
     const [kegiatanRows] = await pool.execute<RowDataPacket[]>(queryKegiatan, paramsKegiatan);
 
-    const allSchedules = [...madinRows, ...quranRows, ...kegiatanRows];
+    let allSchedules: any[] = [...madinRows, ...quranRows, ...kegiatanRows];
+
+    if (effBundle) {
+      const effLookup = new Map<string, any>();
+      for (const s of [...effBundle.madin, ...effBundle.quran, ...effBundle.kegiatan]) {
+        effLookup.set(`${s.tipe}_${s.jadwal_id}`, s);
+      }
+
+      // Filter jadwal reguler yang diliburkan periode aktif & terapkan jam override sementara
+      allSchedules = allSchedules
+        .filter((row: any) => effLookup.has(`${row.tipe}_${row.jadwal_id}`))
+        .map((row: any) => {
+          const eff = effLookup.get(`${row.tipe}_${row.jadwal_id}`);
+          return {
+            ...row,
+            jam_mulai: eff.jam_mulai,
+            jam_selesai: eff.jam_selesai,
+            jam_mulai_asli: eff.jam_mulai_asli,
+            jam_selesai_asli: eff.jam_selesai_asli,
+            is_override: eff.is_override,
+            periode_nama: eff.periode_nama,
+          };
+        });
+
+      // Tambahkan jadwal Hijriyah aktif sesuai RBAC pengguna
+      const hijriVisible = (effBundle.hijriyah || []).filter((h: any) => {
+        if (role === 'guru') return h.guru_id === Number(guruId) || h.target_tipe === 'guru_only';
+        if (role === 'pengurus_asrama' || role === 'pengasuh') {
+          if (!namaAsrama) return false;
+          return (
+            h.target_tipe === 'semua_santri' ||
+            (h.target_tipe === 'asrama' && h.target_id === namaAsrama) ||
+            h.target_tipe === 'kamar'
+          );
+        }
+        return true;
+      });
+
+      for (const h of hijriVisible) {
+        allSchedules.push({
+          jadwal_id: h.jadwal_id,
+          hari: h.hari,
+          jam_mulai: h.jam_mulai,
+          jam_selesai: h.jam_selesai,
+          mata_pelajaran: h.nama_kegiatan,
+          kelas_id: h.target_id || h.jadwal_id,
+          nama_kelas: h.target_label,
+          tipe: 'hijriyah',
+          guru_id: h.guru_id,
+          nama_guru: h.guru_nama,
+          hijri_label: h.hijri_slot?.formattedMalamLatin,
+        });
+      }
+    }
 
     // Helper to parse HH:mm:ss to seconds
     const parseTime = (timeStr: string) => {
@@ -155,6 +217,7 @@ export async function GET() {
         if (sched.tipe === 'madin') checkQuery = 'SELECT 1 FROM absensi WHERE jadwal_madin_id = ? AND tanggal = ? LIMIT 1';
         else if (sched.tipe === 'quran') checkQuery = 'SELECT 1 FROM absensi_quran WHERE jadwal_quran_id = ? AND tanggal = ? LIMIT 1';
         else if (sched.tipe === 'kegiatan') checkQuery = 'SELECT 1 FROM absensi_kegiatan WHERE kegiatan_id = ? AND tanggal = ? LIMIT 1';
+        else if (sched.tipe === 'hijriyah') checkQuery = 'SELECT 1 FROM absensi_hijriyah WHERE jadwal_hijriyah_id = ? AND tanggal = ? LIMIT 1';
         if (checkQuery) {
           const [checkRows] = await pool.execute<RowDataPacket[]>(checkQuery, checkParams);
           sudah_absen = checkRows.length > 0;

@@ -18,6 +18,10 @@ const PUBLIC_SETTING_KEYS = [
   'radius_absen',
   'radius_panggilan_wali',
   'gps_scan_absen_wajib',
+  'hijri_auto_maghrib',
+  'hijri_ihtiyath_maghrib_menit',
+  'hijri_maghrib_fallback',
+  'hijri_offset_hari',
   JAM_TERLARANG_SETTING_KEY,
   ...SEMESTER_SETTING_KEYS,
 ] as const;
@@ -109,6 +113,10 @@ export async function PUT(request: Request) {
       radius_absen, 
       gps_scan_absen_wajib,
       scan_absen_kamar_otomatis,
+      hijri_auto_maghrib,
+      hijri_ihtiyath_maghrib_menit,
+      hijri_maghrib_fallback,
+      hijri_offset_hari,
       rutinitas_sinkronisasi, 
       nomor_cs, 
       mode_libur,
@@ -343,6 +351,26 @@ export async function PUT(request: Request) {
 
     if (scan_absen_kamar_otomatis !== undefined) {
       await upsertSetting('scan_absen_kamar_otomatis', scan_absen_kamar_otomatis ? '1' : '0');
+    }
+
+    if (hijri_auto_maghrib !== undefined) {
+      await upsertSetting('hijri_auto_maghrib', hijri_auto_maghrib ? '1' : '0');
+    }
+
+    if (hijri_ihtiyath_maghrib_menit !== undefined) {
+      const val = Math.max(-15, Math.min(15, parseInt(String(hijri_ihtiyath_maghrib_menit), 10) || 0)).toString();
+      await upsertSetting('hijri_ihtiyath_maghrib_menit', val);
+    }
+
+    if (hijri_maghrib_fallback !== undefined) {
+      const raw = String(hijri_maghrib_fallback).trim();
+      const val = /^\d{2}:\d{2}$/.test(raw) ? raw : '18:00';
+      await upsertSetting('hijri_maghrib_fallback', val);
+    }
+
+    if (hijri_offset_hari !== undefined) {
+      const val = Math.max(-3, Math.min(3, parseInt(String(hijri_offset_hari), 10) || 0)).toString();
+      await upsertSetting('hijri_offset_hari', val);
     }
 
     if (rutinitas_sinkronisasi !== undefined) {

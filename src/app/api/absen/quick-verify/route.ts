@@ -310,6 +310,27 @@ export async function POST(request: Request) {
         );
         muridList = mRows;
       }
+    } else if (tipe === 'hijriyah') {
+      const { getHijriAttendancePayload } = await import('@/lib/jadwal/hijriAttendance');
+      const hData = await getHijriAttendancePayload(Number(jadwal_id), targetDate);
+      if (hData) {
+        jadwalDetail = {
+          jadwal_id: hData.jadwal.id,
+          jam_mulai: hData.jadwal.jam_mulai,
+          jam_selesai: hData.jadwal.jam_selesai,
+          mata_pelajaran: hData.jadwal.nama_kegiatan,
+          hari: hData.hijri.hariLabelPesantren,
+          guru_id: hData.jadwal.guru_id,
+          kelas_id: hData.jadwal.target_id || hData.jadwal.id,
+          nama_kelas: hData.targetLabel,
+          guru_nama: hData.jadwal.guru_nama || '',
+          semua_guru: hData.jadwal.guru_nama || '',
+          jadwal_ids: [hData.jadwal.id],
+          kelas_ids: [hData.jadwal.target_id || hData.jadwal.id],
+          hijri_label: hData.hijri.formattedMalamLatin,
+        };
+        muridList = hData.murid;
+      }
     }
 
     if (!jadwalDetail) {

@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     const tipe = searchParams.get('tipe');
     const target_id = searchParams.get('target_id') || '';
 
-    if (!tipe || !['madin', 'quran', 'kegiatan'].includes(tipe)) {
+    if (!tipe || !['madin', 'quran', 'kegiatan', 'hijriyah'].includes(tipe)) {
       return NextResponse.json({ success: true, data: [] }, { headers: noCacheHeaders });
     }
 
@@ -86,6 +86,17 @@ export async function GET(request: Request) {
       if (target_id && !['all'].includes(target_id) && !target_id.startsWith('asrama_')) {
         query += ` AND j.kamar_id = ?`;
         params.push(target_id);
+      }
+      query += ` ORDER BY j.nama_kegiatan ASC`;
+      [rows] = await pool.execute<RowDataPacket[]>(query, params);
+    } else if (tipe === 'hijriyah') {
+      const { ensureHijriDB } = await import('@/lib/ensureHijriDB');
+      await ensureHijriDB();
+      let query = `SELECT DISTINCT j.nama_kegiatan as nama FROM jadwal_hijriyah j WHERE j.nama_kegiatan IS NOT NULL AND j.nama_kegiatan != ''`;
+      const params: any[] = [];
+      if (isGuru) {
+        query += ` AND j.guru_id = ?`;
+        params.push(guruId);
       }
       query += ` ORDER BY j.nama_kegiatan ASC`;
       [rows] = await pool.execute<RowDataPacket[]>(query, params);

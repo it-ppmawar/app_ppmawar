@@ -147,6 +147,73 @@ app.prepare().then(() => {
 
       let totalSantri = 0, totalGuru = 0;
 
+      // Resolusi periode khusus (Mode Ramadhan: madin libur, quran/kegiatan override jam) + kalender Hijriyah
+      const hijriCore = require('./src/lib/hijriCore.js');
+      let hijriCfg = { lat: '', lng: '', autoMaghrib: true, ihtiyathMinutes: 2, fallbackMaghrib: '18:00', offsetHari: 0, anchors: [] };
+      try {
+        const [hStg] = await conn.execute(
+          `SELECT nama_pengaturan, nilai FROM pengaturan_absensi_otomatis
+           WHERE nama_pengaturan IN ('lat_pesantren','lng_pesantren','hijri_auto_maghrib','hijri_ihtiyath_maghrib_menit','hijri_maghrib_fallback','hijri_offset_hari')`
+        );
+        const hMap = {};
+        hStg.forEach(r => { hMap[r.nama_pengaturan] = r.nilai || ''; });
+        hijriCfg.lat = hMap.lat_pesantren || '';
+        hijriCfg.lng = hMap.lng_pesantren || '';
+        hijriCfg.autoMaghrib = hMap.hijri_auto_maghrib !== '0';
+        hijriCfg.ihtiyathMinutes = !isNaN(parseInt(hMap.hijri_ihtiyath_maghrib_menit, 10)) ? parseInt(hMap.hijri_ihtiyath_maghrib_menit, 10) : 2;
+        hijriCfg.fallbackMaghrib = hMap.hijri_maghrib_fallback || '18:00';
+        hijriCfg.offsetHari = !isNaN(parseInt(hMap.hijri_offset_hari, 10)) ? parseInt(hMap.hijri_offset_hari, 10) : 0;
+        const [aRows] = await conn.execute(
+          "SELECT tahun_hijriyah, bulan_hijriyah, DATE_FORMAT(tanggal_masehi_mulai,'%Y-%m-%d') AS tanggal_masehi_mulai, sumber FROM kalender_hijriyah_awal_bulan"
+        );
+        hijriCfg.anchors = aRows || [];
+      } catch (_) {}
+
+      const matchPeriodeCron = (p, hDate) => {
+        if (p.mode_batas === 'manual') return true;
+        if (p.mode_batas === 'masehi') {
+          if (p.tgl_m_mulai && todayStr < p.tgl_m_mulai) return false;
+          if (p.tgl_m_selesai && todayStr > p.tgl_m_selesai) return false;
+          return true;
+        }
+        if (p.tahun_hijriyah && Number(p.tahun_hijriyah) !== hDate.tahunH) return false;
+        if (p.bulan_hijriyah && Number(p.bulan_hijriyah) !== hDate.bulanH) return false;
+        const minT = p.tgl_h_mulai ? Number(p.tgl_h_mulai) : 1;
+        const maxT = p.tgl_h_selesai ? Number(p.tgl_h_selesai) : 30;
+        return hDate.tanggalH >= minT && hDate.tanggalH <= maxT;
+      };
+
+      let activePeriodesCron = [];
+      let overrideMapCron = new Map();
+      try {
+        const [pRows] = await conn.execute(
+          "SELECT id, mode_batas, tahun_hijriyah, bulan_hijriyah, tgl_h_mulai, tgl_h_selesai, DATE_FORMAT(tgl_m_mulai,'%Y-%m-%d') AS tgl_m_mulai, DATE_FORMAT(tgl_m_selesai,'%Y-%m-%d') AS tgl_m_selesai, madin_mode, quran_mode, kegiatan_mode, hijriyah_aktif FROM jadwal_periode_khusus WHERE aktif = 1 ORDER BY id DESC"
+        );
+        activePeriodesCron = pRows || [];
+        if (activePeriodesCron.length > 0) {
+          const pIds = activePeriodesCron.map(p => Number(p.id)).filter(Boolean);
+          const [ovRows] = await conn.query(
+            `SELECT periode_id, tipe, jadwal_id, is_libur, jam_selesai_override FROM jadwal_reguler_override WHERE periode_id IN (${pIds.map(() => '?').join(',')})`,
+            pIds
+          );
+          (ovRows || []).forEach(ov => { overrideMapCron.set(`${ov.periode_id}_${ov.tipe}_${ov.jadwal_id}`, ov); });
+        }
+      } catch (_) {}
+
+      const evalSlotOverrideCron = (tipe, jadwalId, jamMulai, jamSelesai) => {
+        const hSlot = hijriCore.resolveHijriDate({ dateStr: todayStr, timeStr: String(jamMulai || '10:00'), ...hijriCfg });
+        const matched = activePeriodesCron.find(p => matchPeriodeCron(p, hSlot));
+        if (!matched) return { skip: false, jamSelesai };
+        const mode = tipe === 'madin' ? matched.madin_mode : tipe === 'quran' ? matched.quran_mode : matched.kegiatan_mode;
+        if (mode === 'libur') return { skip: true, jamSelesai };
+        const ov = overrideMapCron.get(`${matched.id}_${tipe}_${jadwalId}`);
+        if (ov) {
+          if (Number(ov.is_libur) === 1) return { skip: true, jamSelesai };
+          if (ov.jam_selesai_override) return { skip: false, jamSelesai: String(ov.jam_selesai_override) };
+        }
+        return { skip: false, jamSelesai };
+      };
+
       await conn.beginTransaction();
 
       // ===== 1. JADWAL MADIN =====
@@ -156,7 +223,9 @@ app.prepare().then(() => {
          WHERE j.hari = ?`, [hariDB]
       );
       for (const jadwal of madinJadwal) {
-        if (nowSecs <= parseTimeToSec(jadwal.jam_selesai) + tenggangSecs) continue;
+        const ovM = evalSlotOverrideCron('madin', jadwal.jadwal_id, jadwal.jam_mulai, jadwal.jam_selesai);
+        if (ovM.skip) continue;
+        if (nowSecs <= parseTimeToSec(ovM.jamSelesai) + tenggangSecs) continue;
 
         const [existing] = await conn.execute(
           'SELECT COUNT(*) as cnt FROM absensi WHERE jadwal_madin_id = ? AND tanggal = ?',
@@ -199,7 +268,9 @@ app.prepare().then(() => {
          WHERE j.hari = ?`, [hariDB]
       );
       for (const jadwal of quranJadwal) {
-        if (nowSecs <= parseTimeToSec(jadwal.jam_selesai) + tenggangSecs) continue;
+        const ovQ = evalSlotOverrideCron('quran', jadwal.jadwal_id, jadwal.jam_mulai, jadwal.jam_selesai);
+        if (ovQ.skip) continue;
+        if (nowSecs <= parseTimeToSec(ovQ.jamSelesai) + tenggangSecs) continue;
 
         const [existing] = await conn.execute(
           'SELECT COUNT(*) as cnt FROM absensi_quran WHERE jadwal_quran_id = ? AND tanggal = ?',
@@ -242,7 +313,9 @@ app.prepare().then(() => {
          WHERE j.hari = ?`, [hariDB]
       );
       for (const jadwal of kegiatanJadwal) {
-        if (nowSecs <= parseTimeToSec(jadwal.jam_selesai) + tenggangSecs) continue;
+        const ovK = evalSlotOverrideCron('kegiatan', jadwal.jadwal_id, jadwal.jam_mulai, jadwal.jam_selesai);
+        if (ovK.skip) continue;
+        if (nowSecs <= parseTimeToSec(ovK.jamSelesai) + tenggangSecs) continue;
 
         const [existing] = await conn.execute(
           'SELECT COUNT(*) as cnt FROM absensi_kegiatan WHERE kegiatan_id = ? AND tanggal = ?',
@@ -277,6 +350,59 @@ app.prepare().then(() => {
           }
         }
       }
+
+      // ===== 4. JADWAL HIJRIYAH (auto_alpha = 1 saja; evaluasi per slot jam_mulai) =====
+      try {
+        const [jhRows] = await conn.execute(
+          'SELECT * FROM jadwal_hijriyah WHERE aktif = 1 AND auto_alpha = 1'
+        );
+        for (const h of jhRows || []) {
+          const hSlot = hijriCore.resolveHijriDate({ dateStr: todayStr, timeStr: String(h.jam_mulai || '19:00'), ...hijriCfg });
+          if (!hijriCore.isJadwalHijriyahMatch(h, hSlot)) continue;
+          if (nowSecs <= parseTimeToSec(h.jam_selesai) + tenggangSecs) continue;
+
+          const [exH] = await conn.execute(
+            'SELECT COUNT(*) as cnt FROM absensi_hijriyah WHERE jadwal_hijriyah_id = ? AND tanggal = ?',
+            [h.id, todayStr]
+          );
+          const isTaughtH = ((exH[0] && exH[0].cnt) || 0) > 0;
+          if (isTaughtH) continue;
+
+          if (h.guru_id && h.wajib_absen_guru) {
+            const [resG] = await conn.execute(
+              'INSERT IGNORE INTO absensi_guru (guru_id, tanggal, status, keterangan, is_otomatis, waktu_absensi, jadwal_hijriyah_id) VALUES (?, ?, "Alpha", ?, 1, ?, ?)',
+              [h.guru_id, todayStr, `Otomatis Hijriyah - ${h.nama_kegiatan}`, waktuAbsensiVal, h.id]
+            );
+            totalGuru += Number((resG && resG.affectedRows) || 0);
+          }
+
+          if (h.wajib_absen_santri && h.target_tipe !== 'guru_only') {
+            let whereH = '1=1';
+            let paramsH = [];
+            if (h.target_tipe === 'asrama' && h.target_id) {
+              whereH = 'kamar_id IN (SELECT kamar_id FROM kamar WHERE nama_asrama = ?)';
+              paramsH = [h.target_id];
+            } else if (h.target_tipe === 'kamar' && h.target_id) {
+              whereH = 'kamar_id = ?';
+              paramsH = [h.target_id];
+            } else if (h.target_tipe === 'kelas_madin' && h.target_id) {
+              whereH = '(kelas_madin_id = ? OR kelas_madin_2_id = ?)';
+              paramsH = [h.target_id, h.target_id];
+            } else if (h.target_tipe === 'kelas_quran' && h.target_id) {
+              whereH = 'kelas_quran_id = ?';
+              paramsH = [h.target_id];
+            }
+            const [santriH] = await conn.query(`SELECT murid_id FROM murid WHERE ${whereH}`, paramsH);
+            for (const s of santriH || []) {
+              await conn.execute(
+                'INSERT IGNORE INTO absensi_hijriyah (jadwal_hijriyah_id, murid_id, tanggal, tahun_hijriyah, bulan_hijriyah, tanggal_hijriyah, status, keterangan) VALUES (?, ?, ?, ?, ?, ?, "Alpha", "Otomatis - Tidak Hadir")',
+                [h.id, s.murid_id, todayStr, hSlot.tahunH, hSlot.bulanH, hSlot.tanggalH]
+              );
+              totalSantri++;
+            }
+          }
+        }
+      } catch (_) {}
 
       await conn.commit();
       console.log(`[CRON] Auto-Alpha selesai: ${totalSantri} santri + ${totalGuru} guru ditandai Alpha.`);

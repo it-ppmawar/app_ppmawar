@@ -133,7 +133,62 @@ export async function GET() {
 
     const allJadwal = [...jadwalMadin, ...jadwalQuran, ...jadwalKegiatan];
 
-    return NextResponse.json({ success: true, data: allJadwal });
+    // Lampirkan metadata periode aktif (override jam / status libur) dan jadwal Hijriyah hari ini
+    let activePeriode: any = null;
+    let hijriyahToday: any[] = [];
+    let hijriNow: any = null;
+    try {
+      const { resolveEffectiveSchedules } = await import('@/lib/jadwal/resolveEffectiveSchedules');
+      const eff = await resolveEffectiveSchedules({ includeDisabledReguler: true });
+      activePeriode = eff.activePeriode;
+      hijriNow = eff.hijriNow;
+
+      const ovLookup = new Map<string, any>();
+      for (const s of [...eff.madin, ...eff.quran, ...eff.kegiatan]) {
+        ovLookup.set(`${s.tipe}_${s.jadwal_id}`, s);
+      }
+
+      for (const j of allJadwal as any[]) {
+        const keyTipe = j.tipe === 'kegiatan' ? 'kegiatan' : j.tipe;
+        const matched = ovLookup.get(`${keyTipe}_${j.id}`);
+        if (matched && (matched.is_override || matched.is_libur)) {
+          j.jam_mulai_asli = j.jam_mulai;
+          j.jam_selesai_asli = j.jam_selesai;
+          j.jam_mulai = matched.jam_mulai;
+          j.jam_selesai = matched.jam_selesai;
+          j.is_libur = matched.is_libur;
+          j.is_override = matched.is_override;
+          j.periode_nama = matched.periode_nama;
+          j.override_keterangan = matched.override_keterangan;
+        }
+      }
+
+      hijriyahToday = eff.hijriyah
+        .filter((h) => (role === 'guru' ? !guruId || h.guru_id === Number(guruId) || h.target_tipe === 'guru_only' : true))
+        .map((h) => ({
+          id: h.jadwal_id,
+          hari: h.hari,
+          jam_mulai: h.jam_mulai,
+          jam_selesai: h.jam_selesai,
+          kegiatan: h.nama_kegiatan,
+          tempat: h.target_label,
+          tempat_id: h.target_id || 0,
+          guru: h.guru_nama,
+          guru_id: h.guru_id,
+          tipe: 'hijriyah',
+          hijri_label: h.hijri_slot.formattedMalamLatin,
+        }));
+    } catch (effErr) {
+      console.warn('Skip overlay jadwal hijriyah pada GET /api/jadwal:', effErr);
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: allJadwal,
+      hijriyah: hijriyahToday,
+      activePeriode,
+      hijriNow,
+    });
   } catch (error: any) {
     console.error('Error API Jadwal:', error.message);
     return NextResponse.json({ error: 'Server error: ' + error.message }, { status: 500 });

@@ -48,7 +48,8 @@ export async function GET(request: Request) {
     }
 
     // Admin/Staff/Guru Logic
-    if (!tipe || (!isRentang && (!bulan || !tahun))) {
+    const isFilterHijriParam = tipe === 'hijriyah' && !!(searchParams.get('tahun_hijriyah') && searchParams.get('bulan_hijriyah'));
+    if (!tipe || (!isRentang && !isFilterHijriParam && (!bulan || !tahun))) {
       return NextResponse.json({ error: 'Parameter tidak lengkap' }, { status: 400, headers: noCacheHeaders });
     }
 
@@ -702,6 +703,87 @@ export async function GET(request: Request) {
         `;
         params = subParams;
       }
+    } else if (tipe === 'hijriyah') {
+      const { ensureHijriDB } = await import('@/lib/ensureHijriDB');
+      await ensureHijriDB();
+      const tahunHijri = searchParams.get('tahun_hijriyah');
+      const bulanHijri = searchParams.get('bulan_hijriyah');
+      const isFilterHijri = !!(tahunHijri && bulanHijri);
+
+      let dateCondH = '';
+      let dateParamsH: any[] = [];
+      if (isFilterHijri) {
+        dateCondH = 'a.tahun_hijriyah = ? AND a.bulan_hijriyah = ?';
+        dateParamsH = [parseInt(tahunHijri!, 10), parseInt(bulanHijri!, 10)];
+      } else {
+        const mc = makeDateCond('a.tanggal');
+        dateCondH = mc.cond;
+        dateParamsH = mc.params;
+      }
+
+      const jadwalFilter = target_id && target_id !== 'all' && /^\d+$/.test(target_id) ? parseInt(target_id, 10) : null;
+      const jadwalCondSql = jadwalFilter ? 'AND a.jadwal_hijriyah_id = ?' : '';
+      const subFilterSql = sub_filter ? 'AND jh.nama_kegiatan = ?' : '';
+
+      let whereCondH = 'WHERE 1=1';
+      const whereParamsH: any[] = [];
+      if (payload.role === 'wali_murid' || payload.role === 'wali_alumni') {
+        whereCondH = 'WHERE m.murid_id = ?';
+        whereParamsH.push(payload.muridId);
+      }
+
+      params = [...dateParamsH];
+      if (jadwalFilter) params.push(jadwalFilter);
+      if (sub_filter) params.push(sub_filter);
+      params.push(...whereParamsH);
+
+      query = `
+        SELECT m.murid_id as id, m.nis as identifier, m.nama, m.foto, m.alamat, m.nama_wali, m.no_wali, m.no_wali as no_hp_wali,
+          COALESCE(a_sum.hadir, 0) as hadir,
+          COALESCE(a_sum.izin, 0) as izin,
+          COALESCE(a_sum.sakit, 0) as sakit,
+          COALESCE(a_sum.alpha, 0) as alpha
+        FROM murid m
+        INNER JOIN (
+          SELECT
+            a.murid_id,
+            SUM(CASE WHEN LOWER(a.status) = 'hadir' THEN 1 ELSE 0 END) as hadir,
+            SUM(CASE WHEN LOWER(a.status) = 'izin' THEN 1 ELSE 0 END) as izin,
+            SUM(CASE WHEN LOWER(a.status) = 'sakit' THEN 1 ELSE 0 END) as sakit,
+            SUM(CASE WHEN LOWER(a.status) IN ('alpha', 'alpa') OR a.status = '' OR a.status IS NULL THEN 1 ELSE 0 END) as alpha
+          FROM absensi_hijriyah a
+          LEFT JOIN jadwal_hijriyah jh ON a.jadwal_hijriyah_id = jh.id
+          WHERE ${dateCondH} ${jadwalCondSql} ${subFilterSql}
+          GROUP BY a.murid_id
+        ) a_sum ON m.murid_id = a_sum.murid_id
+        ${whereCondH}
+        ORDER BY m.nama ASC
+      `;
+
+      trendParams = [...dateParamsH];
+      if (jadwalFilter) trendParams.push(jadwalFilter);
+      if (sub_filter) trendParams.push(sub_filter);
+      let trendWhereH = '';
+      if (payload.role === 'wali_murid' || payload.role === 'wali_alumni') {
+        trendWhereH = 'AND a.murid_id = ?';
+        trendParams.push(payload.muridId);
+      }
+
+      trendQuery = `
+        SELECT
+          DATE_FORMAT(a.tanggal, '%Y-%m-%d') as tanggal,
+          MAX(CONCAT(a.tanggal_hijriyah, '/', a.bulan_hijriyah, '/', a.tahun_hijriyah, ' H')) as tanggal_hijriyah,
+          SUM(CASE WHEN LOWER(a.status) = 'hadir' THEN 1 ELSE 0 END) as hadir,
+          SUM(CASE WHEN LOWER(a.status) = 'izin' THEN 1 ELSE 0 END) as izin,
+          SUM(CASE WHEN LOWER(a.status) = 'sakit' THEN 1 ELSE 0 END) as sakit,
+          SUM(CASE WHEN LOWER(a.status) IN ('alpha', 'alpa') OR a.status = '' OR a.status IS NULL THEN 1 ELSE 0 END) as alpha,
+          COUNT(*) as total
+        FROM absensi_hijriyah a
+        LEFT JOIN jadwal_hijriyah jh ON a.jadwal_hijriyah_id = jh.id
+        WHERE ${dateCondH} ${jadwalCondSql} ${subFilterSql} ${trendWhereH}
+        GROUP BY DATE_FORMAT(a.tanggal, '%Y-%m-%d')
+        ORDER BY tanggal ASC
+      `;
     } else {
       return NextResponse.json({ error: 'Tipe rekap tidak valid' }, { status: 400, headers: noCacheHeaders });
     }
