@@ -164,11 +164,11 @@ export default function HijriCalendarSettingsCard({
 
   return (
     <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-600 space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-            <Moon size={22} className="text-emerald-600" />
-            Kalender Hijriyah &amp; Waktu Maghrib Otomatis
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-2">
+        <div className="text-center sm:text-left">
+          <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
+            <Moon size={22} className="text-emerald-600 shrink-0" />
+            <span>Kalender Hijriyah &amp; Waktu Maghrib Otomatis</span>
           </h2>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
             Pergantian tanggal Hijriyah otomatis berlangsung tepat setelah waktu Maghrib sesuai koordinat{' '}
@@ -176,11 +176,11 @@ export default function HijriCalendarSettingsCard({
             <code className="font-mono text-emerald-700 dark:text-emerald-300">lng_pesantren</code>.
           </p>
         </div>
-        <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 text-right shrink-0">
+        <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 text-center sm:text-right shrink-0">
           <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
             Maghrib Hari Ini ({todayStr})
           </div>
-          <div className="text-lg font-black text-emerald-800 dark:text-emerald-200 flex items-center justify-end gap-1.5">
+          <div className="text-lg font-black text-emerald-800 dark:text-emerald-200 flex items-center justify-center sm:justify-end gap-1.5">
             <Clock size={16} />
             {maghribLive.timeStr} WIB
           </div>
@@ -193,19 +193,19 @@ export default function HijriCalendarSettingsCard({
       </div>
 
       {/* Ringkasan status saat ini */}
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div>
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
+        <div className="w-full sm:w-auto">
           <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
             Status Tanggal Hijriyah Saat Ini ({liveNow.jamWib} WIB — {liveNow.waktuLabel})
           </div>
           <div className="text-base font-black text-gray-900 dark:text-white mt-0.5">
             {liveNow.formattedMalamLatin} · {liveNow.hariLabelPesantren}
           </div>
-          <div className="text-xs text-gray-600 dark:text-gray-300 mt-0.5 font-medium" dir="rtl">
+          <div className="text-xs text-gray-600 dark:text-gray-300 mt-0.5 font-medium text-center sm:text-right" dir="rtl">
             {liveNow.formattedFullArab}
           </div>
         </div>
-        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 dark:bg-gray-800 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 self-start sm:self-center">
+        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 dark:bg-gray-800 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 self-center shrink-0">
           Sumber: {liveNow.sumberKalender === 'anchor' ? SUMBER_LABELS[liveNow.anchorSumber || 'manual'] || 'Anchor Resmi' : 'Ummul Qura + Offset'}
         </span>
       </div>
@@ -278,24 +278,25 @@ export default function HijriCalendarSettingsCard({
 
       {/* Penetapan Awal Bulan (Anchor Isbat / Rukyat) */}
       <div className="p-4 sm:p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="font-bold text-sm text-gray-800 dark:text-gray-100 flex items-center gap-2">
-              <Calendar size={16} className="text-emerald-600" />
-              Penetapan Awal Bulan Resmi (Isbat / Rukyat)
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-bold text-sm text-gray-800 dark:text-gray-100 flex items-center gap-2 min-w-0">
+              <Calendar size={16} className="text-emerald-600 shrink-0" />
+              <span>Penetapan Awal Bulan Resmi (Isbat / Rukyat)</span>
             </h3>
-            <p className="text-[11px] text-gray-500 mt-0.5">
-              Masukkan tanggal Masehi untuk <strong>siang hari ke-1</strong> (malam ke-1 otomatis dimulai pada Maghrib hari sebelumnya).
-            </p>
+            <button
+              type="button"
+              onClick={fetchAnchors}
+              className="p-2 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors shrink-0"
+              title="Muat ulang daftar anchor"
+              aria-label="Muat ulang daftar anchor"
+            >
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={fetchAnchors}
-            className="p-2 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-            title="Muat ulang daftar anchor"
-          >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          </button>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
+            Masukkan tanggal Masehi untuk <strong>siang hari ke-1</strong> (malam ke-1 otomatis dimulai pada Maghrib hari sebelumnya).
+          </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">

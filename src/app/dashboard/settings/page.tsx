@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   formatTanggalIndoShort,
@@ -130,6 +130,27 @@ export default function SettingsPage() {
   const [testWaResult, setTestWaResult] = useState<{ success?: boolean; message?: string } | null>(null);
   const [jamClockOffsetMs, setJamClockOffsetMs] = useState(0);
   const [jamPreviewNowMs, setJamPreviewNowMs] = useState<number | null>(null);
+  const settingsCardRef = useRef<HTMLDivElement>(null);
+  const settingsSubmitRowRef = useRef<HTMLDivElement>(null);
+  const [isSettingsCardVisible, setIsSettingsCardVisible] = useState(false);
+  const [isSubmitRowVisible, setIsSubmitRowVisible] = useState(false);
+
+  const waktuMulaiError =
+    settings.waktu_mulai > 120
+      ? 'Nilai harus lebih kecil atau sama dengan 120 menit.'
+      : settings.waktu_mulai < 0
+        ? 'Nilai tidak boleh kurang dari 0 menit.'
+        : '';
+
+  const waktuTenggangError =
+    settings.waktu_tenggang > 24
+      ? 'Nilai harus lebih kecil atau sama dengan 24 jam.'
+      : settings.waktu_tenggang < 0
+        ? 'Nilai tidak boleh kurang dari 0 jam.'
+        : '';
+
+  const hasSettingsValidationError = Boolean(waktuMulaiError || waktuTenggangError);
+  const showFloatingSave = isSettingsCardVisible && !isSubmitRowVisible;
 
   // State untuk Telegram Bot Testing & Webhook
   const [testingTg, setTestingTg] = useState(false);
@@ -499,8 +520,54 @@ export default function SettingsPage() {
     return () => clearInterval(timer);
   }, [jamClockOffsetMs]);
 
+  useEffect(() => {
+    if (loading || (myRole && myRole !== 'admin')) {
+      setIsSettingsCardVisible(false);
+      setIsSubmitRowVisible(false);
+      return;
+    }
+
+    const cardEl = settingsCardRef.current;
+    const submitEl = settingsSubmitRowRef.current;
+    if (!cardEl || typeof IntersectionObserver === 'undefined') return;
+
+    const cardObserver = new IntersectionObserver(
+      (entries) => {
+        setIsSettingsCardVisible(Boolean(entries[0]?.isIntersecting));
+      },
+      { threshold: 0, rootMargin: '-80px 0px -80px 0px' }
+    );
+    cardObserver.observe(cardEl);
+
+    let submitObserver: IntersectionObserver | null = null;
+    if (submitEl) {
+      submitObserver = new IntersectionObserver(
+        (entries) => {
+          setIsSubmitRowVisible(Boolean(entries[0]?.isIntersecting));
+        },
+        { threshold: 0.1 }
+      );
+      submitObserver.observe(submitEl);
+    }
+
+    return () => {
+      cardObserver.disconnect();
+      submitObserver?.disconnect();
+    };
+  }, [loading, myRole]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (waktuMulaiError) {
+      setError(`Waktu Mulai (Menit): ${waktuMulaiError}`);
+      document.getElementById('field-waktu-mulai')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (waktuTenggangError) {
+      setError(`Waktu Tenggang (Jam): ${waktuTenggangError}`);
+      document.getElementById('field-waktu-tenggang')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     const jamErr = validateJamTerlarangConfig(settings.jam_terlarang_panggilan);
     if (jamErr) {
       setError(jamErr);
@@ -809,13 +876,13 @@ export default function SettingsPage() {
         </>
       )}
 
-      <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 md:p-8 shadow-sm border border-gray-100 dark:border-gray-700">
+      <div ref={settingsCardRef} className="bg-white dark:bg-gray-800 rounded-3xl p-6 md:p-8 shadow-sm border border-gray-100 dark:border-gray-700">
         <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 mb-6 flex items-center gap-2 pb-4 border-b border-gray-100 dark:border-gray-700">
           <Power size={22} className="text-purple-500" />
           Otomatisasi Kehadiran
         </h2>
 
-        <form onSubmit={handleSave} className="space-y-8" id="settings-form">
+        <form onSubmit={handleSave} noValidate className="space-y-8" id="settings-form">
           <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
             <div>
               <h3 className="font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
@@ -1141,7 +1208,7 @@ export default function SettingsPage() {
             </p>
           </div>
 
-          <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
+          <div id="field-waktu-mulai" className={`p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border space-y-4 transition-colors ${waktuMulaiError ? 'border-red-300 dark:border-red-700' : 'border-gray-200 dark:border-gray-700'}`}>
             <div>
               <h3 className="font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
                 <Clock size={18} className="text-blue-500" />
@@ -1151,20 +1218,40 @@ export default function SettingsPage() {
                 Berapa menit batas waktu yang diberikan kepada pengajar untuk dapat mengakses absen sebelum kelas/kegiatan dimulai.
               </p>
             </div>
-            <div className="flex items-center gap-4">
-              <input 
-                type="number" 
-                min="0" 
-                max="120" 
-                value={settings.waktu_mulai}
-                onChange={(e) => setSettings({ ...settings, waktu_mulai: parseInt(e.target.value) || 0 })}
-                className="w-24 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-4 py-2 rounded-xl text-center font-bold text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-purple-500 transition-all"
-              />
-              <span className="text-sm font-bold text-gray-400">Menit sebelum jadwal</span>
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <input
+                  type="number"
+                  min="0"
+                  max="120"
+                  inputMode="numeric"
+                  value={settings.waktu_mulai}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    setSettings({ ...settings, waktu_mulai: isNaN(val) ? 0 : val });
+                  }}
+                  aria-invalid={Boolean(waktuMulaiError)}
+                  title="Batas nilai: 0 sampai 120 menit"
+                  className={`w-[68px] bg-white dark:bg-gray-800 border px-2 py-2 rounded-xl text-center font-bold tabular-nums text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                    waktuMulaiError
+                      ? 'border-red-500 dark:border-red-500 ring-2 ring-red-400/30 focus:ring-red-500'
+                      : 'border-gray-300 dark:border-gray-600 focus:ring-purple-500'
+                  }`}
+                />
+                <span className="text-sm font-bold text-gray-400">Menit sebelum jadwal</span>
+              </div>
+              {waktuMulaiError ? (
+                <div role="alert" className="inline-flex items-start gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 px-3 py-1.5 rounded-xl">
+                  <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                  <span>{waktuMulaiError}</span>
+                </div>
+              ) : (
+                <p className="text-[11px] text-gray-400 dark:text-gray-500">Batas pengisian: 0–120 menit</p>
+              )}
             </div>
           </div>
 
-          <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
+          <div id="field-waktu-tenggang" className={`p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border space-y-4 transition-colors ${waktuTenggangError ? 'border-red-300 dark:border-red-700' : 'border-gray-200 dark:border-gray-700'}`}>
             <div>
               <h3 className="font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
                 <AlertTriangle size={18} className="text-orange-500" />
@@ -1174,19 +1261,36 @@ export default function SettingsPage() {
                 Berapa jam batas waktu yang diberikan kepada pengajar untuk absen setelah kelas/kegiatan dimulai sebelum sistem menyatakan "Alpha".
               </p>
             </div>
-            <div className="flex items-center gap-4">
-              <input 
-                type="number" 
-                min="0" 
-                max="24" 
-                value={settings.waktu_tenggang}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value);
-                  setSettings({ ...settings, waktu_tenggang: isNaN(val) ? 0 : val });
-                }}
-                className="w-24 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-4 py-2 rounded-xl text-center font-bold text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-purple-500 transition-all"
-              />
-              <span className="text-sm font-bold text-gray-400">Jam setelah kelas dimulai</span>
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <input
+                  type="number"
+                  min="0"
+                  max="24"
+                  inputMode="numeric"
+                  value={settings.waktu_tenggang}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    setSettings({ ...settings, waktu_tenggang: isNaN(val) ? 0 : val });
+                  }}
+                  aria-invalid={Boolean(waktuTenggangError)}
+                  title="Batas nilai: 0 sampai 24 jam"
+                  className={`w-[56px] bg-white dark:bg-gray-800 border px-2 py-2 rounded-xl text-center font-bold tabular-nums text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                    waktuTenggangError
+                      ? 'border-red-500 dark:border-red-500 ring-2 ring-red-400/30 focus:ring-red-500'
+                      : 'border-gray-300 dark:border-gray-600 focus:ring-purple-500'
+                  }`}
+                />
+                <span className="text-sm font-bold text-gray-400">Jam setelah kelas dimulai</span>
+              </div>
+              {waktuTenggangError ? (
+                <div role="alert" className="inline-flex items-start gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 px-3 py-1.5 rounded-xl">
+                  <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                  <span>{waktuTenggangError}</span>
+                </div>
+              ) : (
+                <p className="text-[11px] text-gray-400 dark:text-gray-500">Batas pengisian: 0–24 jam</p>
+              )}
             </div>
           </div>
         {/* Form continues below in the location section */}
@@ -2134,7 +2238,7 @@ export default function SettingsPage() {
             );
           })()}
 
-          <div className="flex justify-end pt-6 mt-6 border-t border-gray-200 dark:border-gray-700">
+          <div ref={settingsSubmitRowRef} className="flex justify-end pt-6 mt-6 border-t border-gray-200 dark:border-gray-700">
             <button 
               type="submit" 
               disabled={saving || isSavedSuccess}
@@ -2155,6 +2259,45 @@ export default function SettingsPage() {
             </button>
           </div>
         </form>
+
+        {/* Tombol Pop-Up Ikon Simpan Melayang (Hanya mengikuti kartu Otomatisasi Kehadiran) */}
+        <div
+          className={`fixed right-4 sm:right-6 bottom-[78px] z-40 transition-all duration-300 ${
+            showFloatingSave
+              ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
+              : 'opacity-0 translate-y-3 scale-90 pointer-events-none'
+          }`}
+        >
+          <button
+            type="submit"
+            form="settings-form"
+            disabled={saving || isSavedSuccess}
+            title={
+              hasSettingsValidationError
+                ? 'Periksa nilai yang melewati batas sebelum menyimpan'
+                : 'Simpan Semua Pengaturan (Otomatisasi Kehadiran)'
+            }
+            aria-label="Simpan Semua Pengaturan"
+            className={`relative w-12 h-12 rounded-2xl shadow-2xl border flex items-center justify-center transition-all duration-300 active:scale-95 disabled:opacity-90 cursor-pointer ${
+              isSavedSuccess
+                ? 'bg-emerald-600 border-emerald-400/60 text-white ring-4 ring-emerald-400/30'
+                : hasSettingsValidationError
+                  ? 'bg-red-600 hover:bg-red-700 border-red-400/60 text-white ring-4 ring-red-400/20'
+                  : 'bg-slate-900/95 hover:bg-slate-800 dark:bg-white/95 dark:hover:bg-gray-100 border-white/20 dark:border-slate-300 text-white dark:text-slate-900 backdrop-blur-md'
+            }`}
+          >
+            {saving ? (
+              <Clock className="animate-spin" size={20} />
+            ) : isSavedSuccess ? (
+              <CheckCircle size={20} className="animate-bounce" />
+            ) : (
+              <Save size={20} />
+            )}
+            {hasSettingsValidationError && !saving && !isSavedSuccess && (
+              <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-white dark:border-gray-900 flex items-center justify-center" />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Card Periode Akademik & Ketentuan Semester */}
