@@ -105,7 +105,7 @@ export async function POST(request: Request) {
     if (settingsMap['mode_libur'] === '1' || settingsMap['mode_libur'] === 'true') {
       return NextResponse.json({
         success: true,
-        message: 'Mode Libur Pondok sedang aktif. Proses pencatatan Alpa otomatis santri dan guru ditangguhkan.',
+        message: 'Mode Libur Pesantren sedang aktif. Proses pencatatan Alpa otomatis santri dan guru ditangguhkan.',
         data: [],
         total: 0,
         total_santri: 0,

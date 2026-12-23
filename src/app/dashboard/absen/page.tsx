@@ -12,6 +12,7 @@ export default function InputAbsenPage() {
   const [loading, setLoading] = useState(true);
   const [loadProgress, setLoadProgress] = useState(15);
   const [hari, setHari] = useState('');
+  const [modeLibur, setModeLibur] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [role, setRole] = useState<string>('');
   const [isPengasuhOrPengurus, setIsPengasuhOrPengurus] = useState<boolean>(false);
@@ -38,7 +39,7 @@ export default function InputAbsenPage() {
       try {
         const [resMe, res] = await Promise.all([
           fetch('/api/auth/me'),
-          fetch('/api/absen/jadwal')
+          fetch(`/api/absen/jadwal?t=${Date.now()}`, { cache: 'no-store' })
         ]);
         const meData = await resMe.json();
         if (meData.success && meData.user) {
@@ -58,6 +59,7 @@ export default function InputAbsenPage() {
         if (res.ok && json.success) {
           setSchedules(json.data);
           setHari(json.hari);
+          setModeLibur(Boolean(json.mode_libur));
 
           // Auto-set filter ke tipe pertama yang ada, kecuali semua
           const tipeAda = new Set<string>(json.data.map((s: any) => s.tipe));
@@ -227,6 +229,18 @@ export default function InputAbsenPage() {
           Jadwal Hari {hari}
         </h2>
       </div>
+
+      {!loading && modeLibur && (
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-200 flex items-center gap-3 text-xs sm:text-sm shadow-sm">
+          <span className="text-lg shrink-0">🏖️</span>
+          <div>
+            <p className="font-bold">Mode Libur Pesantren Sedang Aktif</p>
+            <p className="text-xs opacity-90 mt-0.5">
+              Seluruh jadwal aktif hari ini diliburkan sementara dan pengisian absensi ditangguhkan sampai mode libur dinonaktifkan.
+            </p>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div className="py-8 sm:py-12 flex justify-center">
@@ -445,8 +459,9 @@ export default function InputAbsenPage() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {finalSchedules.map((sched) => {
-                const isAktif = sched.status === 'aktif';
-                const isSelesai = sched.status === 'selesai';
+                const isLibur = sched.status === 'libur' || modeLibur;
+                const isAktif = !isLibur && sched.status === 'aktif';
+                const isSelesai = !isLibur && sched.status === 'selesai';
                 const sudahAbsen = sched.sudah_absen === true;
 
                 const badgeTipe: Record<string, string> = {
@@ -459,26 +474,30 @@ export default function InputAbsenPage() {
                   <div
                     key={`${sched.tipe}-${sched.jadwal_id}`}
                     className={`p-5 rounded-2xl border transition-all ${
-                      isAktif
-                        ? `${sudahAbsen ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800' : 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800'} hover:shadow-md`
-                        : isSelesai
-                          ? 'bg-gray-50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 opacity-75'
-                          : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 opacity-75'
+                      isLibur
+                        ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/50 opacity-85'
+                        : isAktif
+                          ? `${sudahAbsen ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800' : 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800'} hover:shadow-md`
+                          : isSelesai
+                            ? 'bg-gray-50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 opacity-75'
+                            : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 opacity-75'
                     }`}
                   >
                     <div className="flex justify-between items-start mb-3 gap-2 flex-wrap">
                       <div className="flex flex-col gap-1.5">
                         <span className={`px-2.5 py-1 text-[10px] font-bold rounded-lg flex items-center gap-1.5 w-max ${
-                          isAktif
-                            ? sudahAbsen
-                              ? 'bg-green-600 text-white'
-                              : 'bg-blue-600 text-white animate-pulse'
-                            : isSelesai
-                              ? 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
-                              : 'bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-400'
+                          isLibur
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
+                            : isAktif
+                              ? sudahAbsen
+                                ? 'bg-green-600 text-white'
+                                : 'bg-blue-600 text-white animate-pulse'
+                              : isSelesai
+                                ? 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
+                                : 'bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-400'
                         }`}>
                           {isAktif ? (sudahAbsen ? <CheckCircle2 size={12} /> : <Clock size={12} className="animate-spin-slow" />) : <Clock size={12} />}
-                          {isAktif ? (sudahAbsen ? 'SUDAH DIISI' : 'BISA DIISI SEKARANG') : isSelesai ? 'WAKTU HABIS' : 'BELUM WAKTUNYA'}
+                          {isLibur ? 'LIBUR PESANTREN' : isAktif ? (sudahAbsen ? 'SUDAH DIISI' : 'BISA DIISI SEKARANG') : isSelesai ? 'WAKTU HABIS' : 'BELUM WAKTUNYA'}
                         </span>
                         {/* Badge tipe */}
                         <span className={`px-2 py-0.5 text-[10px] font-bold rounded-md w-max ${badgeTipe[sched.tipe] || ''}`}>
@@ -514,7 +533,7 @@ export default function InputAbsenPage() {
                       </div>
                       {!isAktif && (
                         <div className="ml-auto text-gray-400 italic">
-                          {isSelesai ? (sudahAbsen ? <span className="text-green-500 not-italic flex items-center gap-1"><CheckCircle2 size={12} /> Selesai & Terisi</span> : 'Ditutup') : 'Terkunci'}
+                          {isLibur ? 'Mode Libur' : isSelesai ? (sudahAbsen ? <span className="text-green-500 not-italic flex items-center gap-1"><CheckCircle2 size={12} /> Selesai & Terisi</span> : 'Ditutup') : 'Terkunci'}
                         </div>
                       )}
                     </div>

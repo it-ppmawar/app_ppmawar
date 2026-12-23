@@ -1092,7 +1092,7 @@ export default function SettingsPage() {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700">
             <div>
               <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
-                🏖️ Mode Libur Pondok (Day Off / Libur Mendadak)
+                🏖️ Mode Libur Pesantren (Day Off / Libur Mendadak)
               </h3>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-lg">
                 Jika diaktifkan, seluruh proses pencatatan alpa otomatis (Auto-Alpa) dan pengiriman notifikasi pengingat WA dijeda sementara selama masa liburan.
@@ -1109,7 +1109,7 @@ export default function SettingsPage() {
                     const isChecked = e.target.checked;
                     if (isChecked) {
                       const confirmClear = window.confirm(
-                        'Aktifkan Mode Libur Pondok?\n\n' +
+                        'Aktifkan Mode Libur Pesantren?\n\n' +
                         'Sistem juga akan otomatis membatalkan/menghapus seluruh antrean pengingat di WhatsApp Scheduler agar tidak ada guru yang menerima notifikasi saat libur.'
                       );
                       if (confirmClear) {
@@ -1137,7 +1137,7 @@ export default function SettingsPage() {
               <h4 className="font-bold text-sm text-blue-900 dark:text-blue-300">Tips Mengelola Libur</h4>
             </div>
             <p className="text-xs leading-relaxed text-blue-800 dark:text-blue-400">
-              Ketika Pesantren memasuki masa libur (Ramadhan, haul, atau libur mendadak), aktifkan <strong>Mode Libur Pondok</strong> ini. Sistem akan otomatis membatalkan pengingat WA dan mencegah sistem mencatat &quot;Alpha&quot; secara terus-menerus ke seluruh dewan guru. Saat kegiatan aktif kembali, matikan mode libur dan tekan tombol <strong>Aktifkan &amp; Jadwalkan Kembali</strong>.
+              Ketika Pesantren memasuki masa libur (Ramadhan, haul, atau libur mendadak), aktifkan <strong>Mode Libur Pesantren</strong> ini. Sistem akan otomatis membatalkan pengingat WA dan mencegah sistem mencatat &quot;Alpha&quot; secara terus-menerus ke seluruh dewan guru. Saat kegiatan aktif kembali, matikan mode libur dan tekan tombol <strong>Aktifkan &amp; Jadwalkan Kembali</strong>.
             </p>
           </div>
 

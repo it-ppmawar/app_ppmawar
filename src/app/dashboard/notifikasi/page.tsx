@@ -606,10 +606,10 @@ function NotifikasiContent() {
       .catch(() => {});
 
     // Ambil status mode libur
-    fetch('/api/settings')
+    fetch(`/api/settings?public=1&t=${Date.now()}`, { cache: 'no-store' })
       .then(res => res.json())
       .then(data => {
-        if (data.success && data.data?.mode_libur === '1') {
+        if (data.success && (data.data?.mode_libur === '1' || data.data?.mode_libur === 'true')) {
           setIsModeLibur(true);
         }
       })
@@ -2227,7 +2227,7 @@ function NotifikasiContent() {
                     <div className="mb-4 p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-sm">
                       <div className="flex items-center gap-2.5 font-bold">
                         <AlertTriangle size={18} className="text-amber-600 shrink-0" />
-                        <span>🏖️ Mode Libur Pondok Sedang Aktif — Pengingat WA otomatis dijeda sementara.</span>
+                        <span>🏖️ Mode Libur Pesantren Sedang Aktif — Pengingat WA otomatis dijeda sementara.</span>
                       </div>
                       <a href="/dashboard/settings" className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-sm self-start sm:self-auto shrink-0 transition-transform active:scale-95">
                         Ubah di Pengaturan

@@ -23,6 +23,8 @@ export default function DashboardPage() {
   const [schedules, setSchedules] = useState<any[]>([]);
   const [allSchedules, setAllSchedules] = useState<any[]>([]);
   const [loadingSchedules, setLoadingSchedules] = useState(true);
+  const [isModeLibur, setIsModeLibur] = useState(false);
+  const [loadingLibur, setLoadingLibur] = useState(true);
   const [expandedSchedules, setExpandedSchedules] = useState<{ [key: string]: boolean }>({});
 
   const toggleExpandSchedule = (tipe: string) => {
@@ -96,15 +98,32 @@ export default function DashboardPage() {
     
     const fetchSchedules = async () => {
       try {
-        const res = await fetch('/api/absen/jadwal');
+        const res = await fetch(`/api/absen/jadwal?t=${Date.now()}`, { cache: 'no-store' });
         const json = await res.json();
         if (res.ok && json.success) {
           setSchedules(json.data);
+          if (typeof json.mode_libur === 'boolean') {
+            setIsModeLibur(json.mode_libur);
+          }
         }
       } catch (err) {
         console.error('Failed to fetch schedules', err);
       } finally {
         setLoadingSchedules(false);
+      }
+    };
+
+    const fetchModeLibur = async () => {
+      try {
+        const res = await fetch(`/api/settings?public=1&t=${Date.now()}`, { cache: 'no-store' });
+        const json = await res.json();
+        if (res.ok && json.success && json.data) {
+          setIsModeLibur(json.data.mode_libur === '1' || json.data.mode_libur === 'true');
+        }
+      } catch (err) {
+        console.error('Failed to fetch mode libur', err);
+      } finally {
+        setLoadingLibur(false);
       }
     };
 
@@ -122,10 +141,13 @@ export default function DashboardPage() {
 
     const fetchDashboardStats = async () => {
       try {
-        const res = await fetch('/api/dashboard/stats');
+        const res = await fetch(`/api/dashboard/stats?t=${Date.now()}`, { cache: 'no-store' });
         const json = await res.json();
         if (json.success) {
           setDashboardStats(json);
+          if (typeof json.mode_libur === 'boolean') {
+            setIsModeLibur(json.mode_libur);
+          }
         }
       } catch (err) {
         console.error('Failed to fetch dashboard stats', err);
@@ -133,6 +155,7 @@ export default function DashboardPage() {
     };
 
     fetchUser();
+    fetchModeLibur();
     fetchSchedules();
     fetchAllSchedules();
     fetchDashboardStats();
@@ -562,6 +585,7 @@ export default function DashboardPage() {
         {['madin', 'quran', 'kegiatan']
           .filter(tipe => lowerRole === 'admin' || lowerRole === 'staff' || allSchedules.some(s => s.tipe === tipe))
           .sort((a, b) => {
+            if (isModeLibur) return 0;
             const aActive = schedules.filter(s => s.tipe === a && s.status === 'aktif').length;
             const bActive = schedules.filter(s => s.tipe === b && s.status === 'aktif').length;
             if (aActive > 0 && bActive === 0) return -1;
@@ -571,8 +595,8 @@ export default function DashboardPage() {
           .map(tipe => {
           const tipeName = tipe === 'kegiatan' ? 'Kegiatan' : tipe === 'quran' ? "Qur'an" : 'Madin';
           const Icon = tipe === 'kegiatan' ? Clock : BookOpen;
-          const tipeSchedules = schedules.filter(s => s.tipe === tipe);
-          const activeSchedules = tipeSchedules.filter(s => s.status === 'aktif');
+          const tipeSchedules = isModeLibur ? [] : schedules.filter(s => s.tipe === tipe);
+          const activeSchedules = isModeLibur ? [] : tipeSchedules.filter(s => s.status === 'aktif');
           const isExpanded = !!expandedSchedules[tipe];
           const hasMoreThan5 = activeSchedules.length > 5;
           
@@ -580,15 +604,31 @@ export default function DashboardPage() {
             <div key={tipe} className="bg-white dark:bg-gray-800 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden transition-colors duration-300">
               <div className="bg-gradient-to-r from-emerald-700 to-green-600 dark:from-emerald-800 dark:to-green-700 px-4 py-3 flex justify-between items-center text-white">
                 <h3 className="text-sm font-semibold flex items-center gap-2"><Icon size={16} /> Jadwal {tipeName} Hari Ini</h3>
-                {activeSchedules.length > 0 && (
+                {isModeLibur ? (
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-200/40 text-amber-50 backdrop-blur-sm shadow-sm">
+                    🏖️ Libur
+                  </span>
+                ) : activeSchedules.length > 0 && (
                   <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/20 text-white backdrop-blur-sm shadow-sm">
                     {activeSchedules.length} Aktif
                   </span>
                 )}
               </div>
               
-              {loadingSchedules ? (
+              {loadingSchedules || loadingLibur ? (
                 <div className="p-4 text-center text-sm text-gray-500">Memuat...</div>
+              ) : isModeLibur ? (
+                <div className="p-4 sm:p-5 text-center">
+                  <div className="inline-flex flex-col items-center gap-1 px-4 py-3 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 text-amber-900 dark:text-amber-200 max-w-md mx-auto">
+                    <p className="text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5">
+                      <span>🏖️</span>
+                      <span>Mode Libur Pesantren Sedang Aktif</span>
+                    </p>
+                    <p className="text-[11px] sm:text-xs text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
+                      Kegiatan &amp; jadwal {tipeName.toLowerCase()} diliburkan sementara. Tidak ada jadwal aktif hari ini.
+                    </p>
+                  </div>
+                </div>
               ) : activeSchedules.length > 0 ? (
                 <>
                   <div

@@ -11,6 +11,7 @@ import {
 } from '@/lib/panggilan/jamTerlarang';
 
 const PUBLIC_SETTING_KEYS = [
+  'mode_libur',
   'jeda_panggilan_wali',
   'jeda_panggilan_pengurus',
   'lat_pesantren',

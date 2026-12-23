@@ -706,6 +706,7 @@ export async function GET() {
 
     return NextResponse.json({
       success: true,
+      mode_libur: isModeLibur,
       tanggal: todayStr,
       tanggal_kemarin: yesterdayGuruStr,
       hari: currentDay,
@@ -728,6 +729,7 @@ export async function GET() {
     console.error('[dashboard/stats] Fatal Error:', error.message);
     return NextResponse.json({
       success: false,
+      mode_libur: false,
       error: 'Server error: ' + error.message,
       guru: {
         total: { total: 0, hadir: 0, izin: 0, sakit: 0, alpha: 0 },

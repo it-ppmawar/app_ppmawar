@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import { createShortToken } from '@/lib/auth/shortToken';
+import { isModeLiburActive } from '@/lib/settings/modeLibur';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,15 @@ export async function GET(request: Request) {
 
     if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
       return NextResponse.json({ error: 'VAPID keys belum dikonfigurasi di .env' }, { status: 500 });
+    }
+
+    if (await isModeLiburActive()) {
+      return NextResponse.json({
+        success: true,
+        sent: 0,
+        mode_libur: true,
+        message: 'Mode Libur Pesantren sedang aktif. Pengiriman notifikasi pengingat dijeda sementara.',
+      });
     }
 
     // Waktu sekarang di WIB

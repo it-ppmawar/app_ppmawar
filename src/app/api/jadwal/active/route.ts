@@ -4,6 +4,7 @@ import { RowDataPacket } from 'mysql2';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
 import { createShortToken } from '@/lib/auth/shortToken';
+import { isModeLiburActive } from '@/lib/settings/modeLibur';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,15 @@ export async function GET() {
 
     const payload = verifyToken(token);
     if (!payload) return NextResponse.json({ success: true, activeSchedule: null }, { headers: noCacheHeaders });
+
+    if (await isModeLiburActive()) {
+      return NextResponse.json({
+        success: true,
+        activeSchedule: null,
+        pendingRemindersCount: 0,
+        mode_libur: true,
+      }, { headers: noCacheHeaders });
+    }
 
     const { role, guruId, kamarId } = payload as any;
 

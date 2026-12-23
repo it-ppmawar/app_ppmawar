@@ -4,6 +4,7 @@ import { RowDataPacket } from 'mysql2';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
 import { resolveAsrama, resolveStaffWilayah } from '@/lib/auth/resolveAsrama';
+import { isModeLiburActive } from '@/lib/settings/modeLibur';
 
 export async function GET() {
   try {
@@ -200,14 +201,15 @@ export async function GET() {
     };
 
     const currentSecs = parseTime(currentTime);
+    const isModeLibur = await isModeLiburActive();
     // Cek absensi yang sudah diisi hari ini untuk setiap jadwal
     const schedulesWithStatus = await Promise.all(allSchedules.map(async (sched) => {
       const mulaiSecs = parseTime(sched.jam_mulai);
       const selesaiSecs = parseTime(sched.jam_selesai);
       const windowStart = mulaiSecs - 30 * 60;
       const windowEnd = selesaiSecs + 3 * 3600;
-      const isActive = currentSecs >= windowStart && currentSecs <= windowEnd;
-      const isPast = currentSecs > windowEnd;
+      const isActive = !isModeLibur && currentSecs >= windowStart && currentSecs <= windowEnd;
+      const isPast = !isModeLibur && currentSecs > windowEnd;
 
       // Cek apakah sudah ada record absensi hari ini
       let sudah_absen = false;
@@ -226,7 +228,7 @@ export async function GET() {
 
       return {
         ...sched,
-        status: isActive ? 'aktif' : (isPast ? 'selesai' : 'menunggu'),
+        status: isModeLibur ? 'libur' : (isActive ? 'aktif' : (isPast ? 'selesai' : 'menunggu')),
         sudah_absen,
       };
     }));
@@ -278,6 +280,7 @@ export async function GET() {
       success: true,
       hari: currentDay,
       waktu: currentTime,
+      mode_libur: isModeLibur,
       data: mergedSchedules
     });
 
