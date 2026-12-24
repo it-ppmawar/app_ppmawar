@@ -1136,8 +1136,8 @@ export default function SettingsPage() {
 
             {/* Opsi Pembersihan Data Alpa Otomatis Santri */}
             <div className="pt-3 border-t border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="text-xs text-gray-500 dark:text-gray-400">
-                Terdapat data santri yang terlanjur terisi Alpha otomatis kemarin? Anda dapat mereset/membersihkannya dengan satu klik.
+              <div className="flex-1 min-w-0 text-xs text-gray-500 dark:text-gray-400">
+                Terdapat data santri yang terlanjur terisi Alpha otomatis kemarin? Anda dapat mereset / membersihkannya dengan satu klik.
               </div>
               <button
                 type="button"
@@ -1889,15 +1889,15 @@ export default function SettingsPage() {
               </div>
 
               {/* Batasan Radius Lokasi Pesantren untuk Wali Murid / Alumni */}
-              <div className="md:col-span-2 p-4 bg-purple-50/50 dark:bg-purple-950/20 rounded-xl border border-purple-200/60 dark:border-purple-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
+              <div className="md:col-span-2 p-4 bg-purple-50/50 dark:bg-purple-950/20 rounded-xl border border-purple-200/60 dark:border-purple-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
+                <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex items-center gap-2">
                     <MapPin size={16} className="text-purple-600 dark:text-purple-400" />
                     <h4 className="text-xs font-bold text-purple-900 dark:text-purple-200 uppercase tracking-wider">
                       Wajibkan Lokasi Radius Pesantren untuk Wali Murid & Alumni
                     </h4>
                   </div>
-                  <p className="text-xs text-purple-700 dark:text-purple-300 max-w-xl">
+                  <p className="text-xs text-purple-700 dark:text-purple-300">
                     Jika diaktifkan, panggilan santri hanya dapat dikirim jika perangkat Wali Murid / Alumni terdeteksi berada di dalam radius pesantren (<span className="font-bold">{settings.radius_absen >= 1000 ? `${(settings.radius_absen / 1000).toFixed(1)} km` : `${settings.radius_absen} meter`}</span>). Mencegah panggilan prematur saat wali masih di rumah / perjalanan.
                   </p>
                 </div>
@@ -1932,13 +1932,13 @@ export default function SettingsPage() {
             return (
               <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-600 space-y-5">
                 {/* Header & Toggle Utama */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
+                  <div className="flex-1 min-w-0">
                     <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
                       <ShieldAlert size={22} className="text-rose-500" />
                       Jam Terlarang / Jam Tenang Panggilan
                     </h2>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                       Tahan pengiriman panggilan TOA sementara saat waktu sholat berjamaah atau kegiatan aktif berlangsung agar suasana ibadah tetap khusyuk.
                     </p>
                   </div>
@@ -2226,7 +2226,7 @@ export default function SettingsPage() {
                           ? 'Pembatasan jam terlarang sedang NONAKTIF (panggilan dibuka 24 jam).'
                           : liveCheck.blocked
                             ? `Sedang DITAHAN karena "${liveCheck.slot?.label}" (${liveCheck.slot?.mulai}–${liveCheck.slot?.selesai} WIB).`
-                            : 'Di luar jam terlarang — panggilan saat ini DIBUKA.'}
+                            : 'Di luar jam terlarang, panggilan saat ini DIBUKA.'}
                       </span>
                     </div>
                     <span className="text-[11px] font-semibold opacity-75 shrink-0">
