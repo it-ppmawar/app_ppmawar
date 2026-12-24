@@ -611,15 +611,15 @@ export default function BellRutinPage() {
                       : 'border-dashed border-gray-200 dark:border-gray-700 opacity-65'
                   }`}
                 >
-                  <div className="flex items-start gap-3">
-                    <div className="px-3 py-2 rounded-xl bg-orange-50 dark:bg-orange-900/30 border border-orange-200 dark:border-orange-800 text-center shrink-0">
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-rows-[auto_1fr] gap-x-3 gap-y-2.5 sm:gap-y-1 items-start">
+                    <div className="col-start-1 row-start-1 sm:row-span-2 px-3 py-2 rounded-xl bg-orange-50 dark:bg-orange-900/30 border border-orange-200 dark:border-orange-800 text-center shrink-0">
                       <p className="text-lg font-black text-orange-600 dark:text-orange-400 leading-none tabular-nums">
                         {rec.jam}
                       </p>
                       <p className="text-[9px] font-bold text-orange-500/80 uppercase mt-0.5">WIB</p>
                     </div>
 
-                    <div className="min-w-0 flex-1">
+                    <div className="col-start-2 row-start-1 min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <h3 className="font-bold text-sm text-gray-900 dark:text-gray-100 truncate">
                           {rec.label}
@@ -641,51 +641,10 @@ export default function BellRutinPage() {
                             : 'Bel + TTS'}
                         </span>
                       </div>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400 mt-1">
-                        <span className="flex items-center gap-1">
-                          <CalendarDays size={11} />
-                          {rec.hari.length === 0 ? 'Setiap Hari' : rec.hari.join(', ')}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Volume2 size={11} />
-                          {getNadaBelLabel(rec.nada_bel)}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Radio size={11} />
-                          {rec.target_asrama.length === 0
-                            ? 'Semua TOA'
-                            : rec.target_asrama.map((a) => (a === '__umum__' ? 'TOA Umum' : a)).join(', ')}
-                        </span>
-                      </div>
-
-                      {rec.teks_panggilan && rec.mode_suara !== 'bell_only' && (
-                        <p className="text-xs text-gray-500 dark:text-gray-400 italic line-clamp-2 mt-1.5">
-                          &ldquo;{rec.teks_panggilan}&rdquo;
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                        {rec.kirim_toa && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
-                            TOA
-                          </span>
-                        )}
-                        {rec.kirim_push && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-                            Notif ({rec.target_roles.length} peran)
-                          </span>
-                        )}
-                        {rec.ikuti_mode_libur && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400">
-                            Diam saat libur
-                          </span>
-                        )}
-                      </div>
                     </div>
 
                     {canManage && (
-                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <div className="col-start-3 row-start-1 sm:row-span-2 flex flex-col items-end gap-1.5 shrink-0">
                         <button
                           onClick={() => handleToggleAktif(rec)}
                           className={`relative w-11 h-6 rounded-full transition-colors ${
@@ -729,6 +688,49 @@ export default function BellRutinPage() {
                         </div>
                       </div>
                     )}
+
+                    <div className="col-span-3 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-2 min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
+                        <span className="flex items-center gap-1">
+                          <CalendarDays size={11} />
+                          {rec.hari.length === 0 ? 'Setiap Hari' : rec.hari.join(', ')}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Volume2 size={11} />
+                          {getNadaBelLabel(rec.nada_bel)}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Radio size={11} />
+                          {rec.target_asrama.length === 0
+                            ? 'Semua TOA'
+                            : rec.target_asrama.map((a) => (a === '__umum__' ? 'TOA Umum' : a)).join(', ')}
+                        </span>
+                      </div>
+
+                      {rec.teks_panggilan && rec.mode_suara !== 'bell_only' && (
+                        <p className="text-xs text-gray-500 dark:text-gray-400 italic line-clamp-2 mt-1.5">
+                          &ldquo;{rec.teks_panggilan}&rdquo;
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        {rec.kirim_toa && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                            TOA
+                          </span>
+                        )}
+                        {rec.kirim_push && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                            Notif ({rec.target_roles.length} peran)
+                          </span>
+                        )}
+                        {rec.ikuti_mode_libur && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400">
+                            Diam saat libur
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -827,8 +829,8 @@ export default function BellRutinPage() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs pt-2 border-t border-gray-100 dark:border-gray-700 items-start">
-                  <div className="min-w-0">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3 text-xs pt-2 border-t border-gray-100 dark:border-gray-700 items-start">
+                  <div className="min-w-0 col-span-2 md:col-span-1">
                     <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 block mb-1 whitespace-nowrap">
                       Pengingat Sebelum (menit)
                     </label>
@@ -847,7 +849,7 @@ export default function BellRutinPage() {
                     <span className="hidden md:block text-[11px] font-bold text-transparent select-none mb-1" aria-hidden="true">
                       &nbsp;
                     </span>
-                    <label className="flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-700/60 text-[11px] font-semibold text-gray-700 dark:text-gray-200 cursor-pointer whitespace-nowrap">
+                    <label className="flex items-center justify-center gap-1.5 h-9 px-2 md:px-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-700/60 text-[10.5px] sm:text-[11px] font-semibold text-gray-700 dark:text-gray-200 cursor-pointer whitespace-nowrap">
                       <input
                         type="checkbox"
                         disabled={!canManage}
@@ -862,7 +864,7 @@ export default function BellRutinPage() {
                     <span className="hidden md:block text-[11px] font-bold text-transparent select-none mb-1" aria-hidden="true">
                       &nbsp;
                     </span>
-                    <label className="flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-700/60 text-[11px] font-semibold text-gray-700 dark:text-gray-200 cursor-pointer whitespace-nowrap">
+                    <label className="flex items-center justify-center gap-1.5 h-9 px-2 md:px-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-700/60 text-[10.5px] sm:text-[11px] font-semibold text-gray-700 dark:text-gray-200 cursor-pointer whitespace-nowrap">
                       <input
                         type="checkbox"
                         disabled={!canManage}
@@ -873,7 +875,7 @@ export default function BellRutinPage() {
                       <span>Bell saat jam selesai</span>
                     </label>
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 col-span-2 md:col-span-1">
                     <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 block mb-1 whitespace-nowrap">Mode Suara</label>
                     <select
                       disabled={!canManage}
@@ -1361,13 +1363,13 @@ export default function BellRutinPage() {
                   placeholder="Contoh: Perhatian. Pelajaran jam pertama dimulai..."
                   className="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                 />
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-start">
-                  <div>
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 items-start">
+                  <div className="min-w-0">
                     <label className="block text-[10px] font-bold text-gray-500 mb-1">Bahasa</label>
                     <select
                       value={form.bahasa}
                       onChange={(e) => setForm({ ...form, bahasa: e.target.value as BahasaBell })}
-                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                      className="w-full px-2 sm:px-2.5 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                     >
                       <option value="id">Indonesia</option>
                       <option value="ar">Arab</option>
@@ -1375,20 +1377,20 @@ export default function BellRutinPage() {
                       <option value="en">Inggris</option>
                     </select>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[10px] font-bold text-gray-500 mb-1">Suara</label>
                     <select
                       value={form.jenis_suara}
                       onChange={(e) => setForm({ ...form, jenis_suara: e.target.value as JenisSuaraBell })}
-                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                      className="w-full px-2 sm:px-2.5 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                     >
                       <option value="pria">Pria</option>
                       <option value="wanita">Wanita</option>
                       <option value="auto">Otomatis</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-1">
+                  <div className="min-w-0">
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1 whitespace-nowrap">
                       Ulang TTS ({form.pengulangan}×)
                     </label>
                     <input
@@ -1399,11 +1401,11 @@ export default function BellRutinPage() {
                       onChange={(e) => setForm({ ...form, pengulangan: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })}
                       title="Jumlah pengulangan pembacaan TTS (1–5 kali)"
                       placeholder="1–5"
-                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                      className="w-full px-2 sm:px-2.5 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                     />
-                    <span className="block text-[10px] text-gray-400 mt-0.5">Jumlah ulang (1–5×)</span>
+                    <span className="block text-[9.5px] sm:text-[10px] text-gray-400 mt-0.5 leading-tight">Jumlah ulang (1–5×)</span>
                   </div>
-                  <div>
+                  <div className="col-span-3 sm:col-span-1 min-w-0">
                     <label className="block text-[10px] font-bold text-gray-500 mb-1">
                       Vol {Math.round(form.volume * 100)}%
                     </label>
@@ -1414,7 +1416,7 @@ export default function BellRutinPage() {
                       step={0.05}
                       value={form.volume}
                       onChange={(e) => setForm({ ...form, volume: Number(e.target.value) })}
-                      className="w-full mt-2 accent-orange-500"
+                      className="w-full mt-1 sm:mt-2 accent-orange-500"
                     />
                   </div>
                 </div>
