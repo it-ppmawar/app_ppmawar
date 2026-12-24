@@ -568,7 +568,7 @@ export default function BellRutinPage() {
             <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 mb-2.5 flex items-center gap-1.5">
               <Volume2 size={13} className="text-orange-500" /> Dengar Contoh Nada Lonceng
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
               {NADA_BEL_OPTIONS.filter((n) => n.id !== 'tanpa_bel').map((opt) => (
                 <button
                   key={opt.id}
@@ -827,9 +827,9 @@ export default function BellRutinPage() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-gray-100 dark:border-gray-700">
-                  <div>
-                    <label className="font-bold text-gray-500 dark:text-gray-400 block mb-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs pt-2 border-t border-gray-100 dark:border-gray-700 items-start">
+                  <div className="min-w-0">
+                    <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 block mb-1 whitespace-nowrap">
                       Pengingat Sebelum (menit)
                     </label>
                     <input
@@ -839,54 +839,64 @@ export default function BellRutinPage() {
                       disabled={!canManage}
                       value={cfg.sebelum_menit}
                       onChange={(e) => updateType({ sebelum_menit: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })}
-                      className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
+                      className="w-full h-9 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
                     />
-                    <span className="text-[10px] text-gray-400">0 = nonaktif</span>
+                    <span className="block text-[10px] text-gray-400 mt-0.5">0 = nonaktif</span>
                   </div>
-                  <label className="flex items-center gap-2 font-semibold text-gray-700 dark:text-gray-200 cursor-pointer pt-5">
-                    <input
-                      type="checkbox"
-                      disabled={!canManage}
-                      checked={cfg.mulai}
-                      onChange={(e) => updateType({ mulai: e.target.checked })}
-                      className="rounded text-orange-500"
-                    />
-                    Bell saat jam mulai
-                  </label>
-                  <label className="flex items-center gap-2 font-semibold text-gray-700 dark:text-gray-200 cursor-pointer pt-5">
-                    <input
-                      type="checkbox"
-                      disabled={!canManage}
-                      checked={cfg.selesai}
-                      onChange={(e) => updateType({ selesai: e.target.checked })}
-                      className="rounded text-orange-500"
-                    />
-                    Bell saat jam selesai
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <label className="font-bold text-gray-500 dark:text-gray-400 block mb-1">Mode Suara</label>
+                  <div className="min-w-0">
+                    <span className="hidden md:block text-[11px] font-bold text-transparent select-none mb-1" aria-hidden="true">
+                      &nbsp;
+                    </span>
+                    <label className="flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-700/60 text-[11px] font-semibold text-gray-700 dark:text-gray-200 cursor-pointer whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        disabled={!canManage}
+                        checked={cfg.mulai}
+                        onChange={(e) => updateType({ mulai: e.target.checked })}
+                        className="rounded text-orange-500 shrink-0"
+                      />
+                      <span>Bell saat jam mulai</span>
+                    </label>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="hidden md:block text-[11px] font-bold text-transparent select-none mb-1" aria-hidden="true">
+                      &nbsp;
+                    </span>
+                    <label className="flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50/70 dark:bg-gray-700/60 text-[11px] font-semibold text-gray-700 dark:text-gray-200 cursor-pointer whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        disabled={!canManage}
+                        checked={cfg.selesai}
+                        onChange={(e) => updateType({ selesai: e.target.checked })}
+                        className="rounded text-orange-500 shrink-0"
+                      />
+                      <span>Bell saat jam selesai</span>
+                    </label>
+                  </div>
+                  <div className="min-w-0">
+                    <label className="text-[11px] font-bold text-gray-500 dark:text-gray-400 block mb-1 whitespace-nowrap">Mode Suara</label>
                     <select
                       disabled={!canManage}
                       value={cfg.mode_suara}
                       onChange={(e) => updateType({ mode_suara: e.target.value as ModeSuaraId })}
-                      className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
+                      className="w-full min-w-0 h-9 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
                     >
                       {MODE_SUARA_OPTIONS.map((m) => (
                         <option key={m.id} value={m.id}>{m.label}</option>
                       ))}
                     </select>
                   </div>
-                  <div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="min-w-0">
                     <label className="font-bold text-gray-500 dark:text-gray-400 block mb-1">Nada Bell Masuk</label>
                     <div className="flex gap-1.5">
                       <select
                         disabled={!canManage}
                         value={cfg.nada_bel_mulai}
                         onChange={(e) => updateType({ nada_bel_mulai: e.target.value as NadaBelId })}
-                        className="flex-1 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
+                        className="flex-1 min-w-0 h-9 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
                       >
                         {NADA_BEL_OPTIONS.map((n) => (
                           <option key={n.id} value={n.id}>{n.label}</option>
@@ -895,20 +905,21 @@ export default function BellRutinPage() {
                       <button
                         type="button"
                         onClick={() => handlePreviewChime(cfg.nada_bel_mulai, `${key}_m`)}
-                        className="px-2.5 rounded-xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-700"
+                        className="px-2.5 h-9 rounded-xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-700 shrink-0"
+                        title="Dengarkan nada bell masuk"
                       >
                         <Play size={13} />
                       </button>
                     </div>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-gray-500 dark:text-gray-400 block mb-1">Nada Bell Sebelum</label>
                     <div className="flex gap-1.5">
                       <select
                         disabled={!canManage}
                         value={cfg.nada_bel_sebelum}
                         onChange={(e) => updateType({ nada_bel_sebelum: e.target.value as NadaBelId })}
-                        className="flex-1 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
+                        className="flex-1 min-w-0 h-9 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
                       >
                         {NADA_BEL_OPTIONS.map((n) => (
                           <option key={n.id} value={n.id}>{n.label}</option>
@@ -917,20 +928,21 @@ export default function BellRutinPage() {
                       <button
                         type="button"
                         onClick={() => handlePreviewChime(cfg.nada_bel_sebelum, `${key}_b`)}
-                        className="px-2.5 rounded-xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-700"
+                        className="px-2.5 h-9 rounded-xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-700 shrink-0"
+                        title="Dengarkan nada bell sebelum"
                       >
                         <Play size={13} />
                       </button>
                     </div>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="font-bold text-gray-500 dark:text-gray-400 block mb-1">Nada Bell Selesai</label>
                     <div className="flex gap-1.5">
                       <select
                         disabled={!canManage}
                         value={cfg.nada_bel_selesai}
                         onChange={(e) => updateType({ nada_bel_selesai: e.target.value as NadaBelId })}
-                        className="flex-1 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
+                        className="flex-1 min-w-0 h-9 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
                       >
                         {NADA_BEL_OPTIONS.map((n) => (
                           <option key={n.id} value={n.id}>{n.label}</option>
@@ -939,7 +951,8 @@ export default function BellRutinPage() {
                       <button
                         type="button"
                         onClick={() => handlePreviewChime(cfg.nada_bel_selesai, `${key}_s`)}
-                        className="px-2.5 rounded-xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-700"
+                        className="px-2.5 h-9 rounded-xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-700 shrink-0"
+                        title="Dengarkan nada bell selesai"
                       >
                         <Play size={13} />
                       </button>
@@ -1278,7 +1291,7 @@ export default function BellRutinPage() {
               <p className="font-bold text-gray-500 mb-1.5">
                 Hari Aktif (kosongkan semua = Setiap Hari)
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
                 {HARI_BELL.map((d) => (
                   <button
                     key={d}
@@ -1344,37 +1357,52 @@ export default function BellRutinPage() {
                   placeholder="Contoh: Perhatian. Pelajaran jam pertama dimulai..."
                   className="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                 />
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <select
-                    value={form.bahasa}
-                    onChange={(e) => setForm({ ...form, bahasa: e.target.value as BahasaBell })}
-                    className="px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
-                  >
-                    <option value="id">Indonesia</option>
-                    <option value="ar">Arab</option>
-                    <option value="jv">Jawa</option>
-                    <option value="en">Inggris</option>
-                  </select>
-                  <select
-                    value={form.jenis_suara}
-                    onChange={(e) => setForm({ ...form, jenis_suara: e.target.value as JenisSuaraBell })}
-                    className="px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
-                  >
-                    <option value="pria">Pria</option>
-                    <option value="wanita">Wanita</option>
-                    <option value="auto">Otomatis</option>
-                  </select>
-                  <input
-                    type="number"
-                    min={1}
-                    max={5}
-                    value={form.pengulangan}
-                    onChange={(e) => setForm({ ...form, pengulangan: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })}
-                    title="Jumlah pengulangan TTS"
-                    className="px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
-                  />
-                  <div className="flex flex-col justify-center">
-                    <span className="text-[10px] text-gray-400">Vol {Math.round(form.volume * 100)}%</span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-start">
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Bahasa</label>
+                    <select
+                      value={form.bahasa}
+                      onChange={(e) => setForm({ ...form, bahasa: e.target.value as BahasaBell })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                    >
+                      <option value="id">Indonesia</option>
+                      <option value="ar">Arab</option>
+                      <option value="jv">Jawa</option>
+                      <option value="en">Inggris</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">Suara</label>
+                    <select
+                      value={form.jenis_suara}
+                      onChange={(e) => setForm({ ...form, jenis_suara: e.target.value as JenisSuaraBell })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                    >
+                      <option value="pria">Pria</option>
+                      <option value="wanita">Wanita</option>
+                      <option value="auto">Otomatis</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">
+                      Ulang TTS ({form.pengulangan}×)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={form.pengulangan}
+                      onChange={(e) => setForm({ ...form, pengulangan: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })}
+                      title="Jumlah pengulangan pembacaan TTS (1–5 kali)"
+                      placeholder="1–5"
+                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                    />
+                    <span className="block text-[10px] text-gray-400 mt-0.5">Jumlah ulang (1–5×)</span>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 mb-1">
+                      Vol {Math.round(form.volume * 100)}%
+                    </label>
                     <input
                       type="range"
                       min={0.1}
@@ -1382,7 +1410,7 @@ export default function BellRutinPage() {
                       step={0.05}
                       value={form.volume}
                       onChange={(e) => setForm({ ...form, volume: Number(e.target.value) })}
-                      className="accent-orange-500"
+                      className="w-full mt-2 accent-orange-500"
                     />
                   </div>
                 </div>
@@ -1392,7 +1420,7 @@ export default function BellRutinPage() {
             {/* Target Asrama */}
             <div className="text-xs space-y-1.5">
               <p className="font-bold text-gray-500">Target Perangkat TOA</p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setForm({ ...form, target_asrama: [] })}
@@ -1464,7 +1492,7 @@ export default function BellRutinPage() {
                 </label>
               </div>
               {form.kirim_push && (
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
                   {BELL_TARGET_ROLE_OPTIONS.map((r) => (
                     <button
                       key={r.id}
@@ -1549,7 +1577,7 @@ export default function BellRutinPage() {
                   </select>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
                   {BELL_TARGET_ROLE_OPTIONS.map((r) => (
                     <button
                       key={r.id}
