@@ -164,24 +164,26 @@ export default function HijriCalendarSettingsCard({
 
   return (
     <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-600 space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-2">
-        <div className="text-center sm:text-left">
-          <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
-            <Moon size={22} className="text-emerald-600 shrink-0" />
-            <span>Kalender Hijriyah &amp; Waktu Maghrib Otomatis</span>
-          </h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            Pergantian tanggal Hijriyah otomatis berlangsung tepat setelah waktu Maghrib sesuai koordinat{' '}
-            <code className="font-mono text-emerald-700 dark:text-emerald-300">lat_pesantren</code> /{' '}
-            <code className="font-mono text-emerald-700 dark:text-emerald-300">lng_pesantren</code>.
-          </p>
-        </div>
-        <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 text-center sm:text-right shrink-0">
+      <div className="text-center sm:text-left">
+        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
+          <Moon size={22} className="text-emerald-600 shrink-0" />
+          <span>Kalender Hijriyah &amp; Waktu Maghrib Otomatis</span>
+        </h2>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+          Pergantian tanggal Hijriyah otomatis berlangsung tepat setelah waktu Maghrib sesuai koordinat{' '}
+          <code className="font-mono text-emerald-700 dark:text-emerald-300">lat_pesantren</code> /{' '}
+          <code className="font-mono text-emerald-700 dark:text-emerald-300">lng_pesantren</code>.
+        </p>
+      </div>
+
+      {/* Dua kartu sejajar presisi: Maghrib Hari Ini & Status Tanggal Hijriyah Saat Ini */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+        <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 flex flex-col items-center justify-center text-center gap-1">
           <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
             Maghrib Hari Ini ({todayStr})
           </div>
-          <div className="text-lg font-black text-emerald-800 dark:text-emerald-200 flex items-center justify-center sm:justify-end gap-1.5">
-            <Clock size={16} />
+          <div className="text-xl font-black text-emerald-800 dark:text-emerald-200 flex items-center justify-center gap-1.5">
+            <Clock size={18} />
             {maghribLive.timeStr} WIB
           </div>
           <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
@@ -190,34 +192,44 @@ export default function HijriCalendarSettingsCard({
               : `Fallback manual${maghribLive.error ? ` — ${maghribLive.error}` : ''}`}
           </div>
         </div>
-      </div>
 
-      {/* Ringkasan status saat ini */}
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/80 dark:border-emerald-800/60 space-y-1.5 text-center md:text-left">
-        <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-          Status Tanggal Hijriyah Saat Ini ({liveNow.jamWib} WIB — {liveNow.waktuLabel})
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-1.5 md:gap-4">
-          <div className="text-base font-black text-gray-900 dark:text-white md:text-left md:justify-self-start md:whitespace-nowrap">
-            {liveNow.formattedMalamLatin} · {liveNow.hariLabelPesantren}
+        {/* Ringkasan status saat ini — 3 baris rapi */}
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex flex-col justify-between gap-2 text-center">
+          {/* Baris 1: Judul & waktu saat ini */}
+          <div className="text-[11px] sm:text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+            Status Tanggal Hijriyah Saat Ini ({liveNow.jamWib} WIB | {liveNow.waktuLabel})
           </div>
-          <div className="text-xs md:text-sm text-gray-600 dark:text-gray-300 font-medium text-center md:justify-self-center md:whitespace-nowrap" dir="rtl">
-            {liveNow.formattedFullArab}
+
+          {/* Baris 2: Kiri Latin, Kanan Arab Hijriyah (lebih tebal) */}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap sm:items-center sm:justify-between gap-1 sm:gap-x-3 sm:gap-y-0.5">
+            <div className="text-xs sm:text-[13px] font-medium text-gray-700 dark:text-gray-200 sm:text-left lg:whitespace-nowrap">
+              {liveNow.formattedMalamLatin} · {liveNow.hariLabelPesantren}
+            </div>
+            <div
+              className="text-base font-bold text-gray-900 dark:text-white leading-snug sm:text-right lg:whitespace-nowrap"
+              dir="rtl"
+              style={{ fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif' }}
+            >
+              {liveNow.formattedFullArab}
+            </div>
           </div>
-          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 dark:bg-gray-800 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 justify-self-center md:justify-self-end whitespace-nowrap">
+
+          {/* Baris 3: Sumber rata tengah */}
+          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/80 dark:bg-gray-800 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 self-center whitespace-nowrap">
             Sumber: {liveNow.sumberKalender === 'anchor' ? SUMBER_LABELS[liveNow.anchorSumber || 'manual'] || 'Anchor Resmi' : 'Ummul Qura + Offset'}
           </span>
         </div>
       </div>
 
       {/* Parameter Maghrib & Offset */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col justify-between gap-3">
+      <div className="space-y-4">
+        {/* Baris 1 tersendiri: Hitung Maghrib Otomatis penuh kiri-kanan */}
+        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <label className="block text-sm font-bold text-gray-700 dark:text-gray-200">Hitung Maghrib Otomatis</label>
             <p className="text-[11px] text-gray-500 mt-0.5">Sinkron dengan koordinat pesantren di atas</p>
           </div>
-          <div className="flex items-center gap-2.5 pt-0.5">
+          <div className="flex items-center gap-2.5 shrink-0">
             <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input
                 type="checkbox"
@@ -233,51 +245,54 @@ export default function HijriCalendarSettingsCard({
           </div>
         </div>
 
-        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700">
-          <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
-            Koreksi Ihtiyath Maghrib (Menit)
-          </label>
-          <input
-            type="number"
-            min={-15}
-            max={15}
-            value={hijriIhtiyathMenit}
-            onChange={(e) => onChange({ hijri_ihtiyath_maghrib_menit: parseInt(e.target.value, 10) || 0 })}
-            className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-3 py-2 rounded-lg text-sm font-bold"
-          />
-          <p className="text-[10px] text-gray-500 mt-1">Default Kemenag: +2 menit</p>
-        </div>
+        {/* Baris 2 tersendiri: 3 kartu parameter berdampingan penuh kiri-kanan */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col justify-between">
+            <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
+              Koreksi Ihtiyath Maghrib (Menit)
+            </label>
+            <input
+              type="number"
+              min={-15}
+              max={15}
+              value={hijriIhtiyathMenit}
+              onChange={(e) => onChange({ hijri_ihtiyath_maghrib_menit: parseInt(e.target.value, 10) || 0 })}
+              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-3 py-2 rounded-lg text-sm font-bold"
+            />
+            <p className="text-[10px] text-gray-500 mt-1">Default Kemenag: +2 menit</p>
+          </div>
 
-        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700">
-          <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
-            Jam Maghrib Fallback (WIB)
-          </label>
-          <input
-            type="text"
-            value={hijriMaghribFallback}
-            onChange={(e) => onChange({ hijri_maghrib_fallback: e.target.value })}
-            placeholder="18:00"
-            className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-3 py-2 rounded-lg text-sm font-bold"
-          />
-          <p className="text-[10px] text-gray-500 mt-1">Dipakai jika koordinat kosong/mode manual</p>
-        </div>
+          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col justify-between">
+            <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
+              Jam Maghrib Fallback (WIB)
+            </label>
+            <input
+              type="text"
+              value={hijriMaghribFallback}
+              onChange={(e) => onChange({ hijri_maghrib_fallback: e.target.value })}
+              placeholder="18:00"
+              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-3 py-2 rounded-lg text-sm font-bold"
+            />
+            <p className="text-[10px] text-gray-500 mt-1">Dipakai jika koordinat kosong/mode manual</p>
+          </div>
 
-        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700">
-          <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
-            Offset Fallback Ummul Qura (Hari)
-          </label>
-          <select
-            value={hijriOffsetHari}
-            onChange={(e) => onChange({ hijri_offset_hari: parseInt(e.target.value, 10) || 0 })}
-            className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-3 py-2 rounded-lg text-sm font-bold"
-          >
-            <option value={-2}>-2 hari</option>
-            <option value={-1}>-1 hari</option>
-            <option value={0}>0 hari (standar)</option>
-            <option value={1}>+1 hari</option>
-            <option value={2}>+2 hari</option>
-          </select>
-          <p className="text-[10px] text-gray-500 mt-1">Hanya aktif jika anchor bulan belum diisi</p>
+          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col justify-between">
+            <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
+              Offset Fallback Ummul Qura (Hari)
+            </label>
+            <select
+              value={hijriOffsetHari}
+              onChange={(e) => onChange({ hijri_offset_hari: parseInt(e.target.value, 10) || 0 })}
+              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-3 py-2 rounded-lg text-sm font-bold"
+            >
+              <option value={-2}>-2 hari</option>
+              <option value={-1}>-1 hari</option>
+              <option value={0}>0 hari (standar)</option>
+              <option value={1}>+1 hari</option>
+              <option value={2}>+2 hari</option>
+            </select>
+            <p className="text-[10px] text-gray-500 mt-1">Hanya aktif jika anchor bulan belum diisi</p>
+          </div>
         </div>
       </div>
 
