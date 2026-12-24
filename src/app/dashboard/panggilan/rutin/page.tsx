@@ -30,19 +30,29 @@ import {
 import {
   ALL_BELL_TARGET_ROLES,
   BahasaBell,
+  BELL_BAHASA_OPTIONS,
   BELL_TARGET_ROLE_OPTIONS,
   BellAutoSyncConfig,
+  BellDefaultKind,
   BellRoutineRecord,
+  BellScheduleTipe,
   BellTargetRole,
   DEFAULT_BELL_AUTO_SYNC_CONFIG,
+  getBellBahasaLabel,
+  getBellDefaultTexts,
+  getBellRoutineDefaultText,
   getNadaBelLabel,
   HARI_BELL,
+  isAnyDefaultRoutineText,
   JenisSuaraBell,
   MODE_SUARA_OPTIONS,
   ModeSuaraId,
   NADA_BEL_OPTIONS,
   NadaBelId,
   playBellChimeWeb,
+  playBellTtsPreviewWeb,
+  renderBellTemplate,
+  stopBellTtsPreviewWeb,
 } from '@/lib/panggilan/bellChimes';
 
 interface ImportCandidate {
@@ -103,7 +113,7 @@ const DEFAULT_FORM: Omit<BellRoutineRecord, 'id'> = {
   ikuti_mode_libur: true,
   mode_suara: 'bell_and_tts',
   nada_bel: 'madrasah_klasik',
-  teks_panggilan: 'Perhatian. Waktu pelajaran dimulai. Mohon seluruh santri menuju kelas masing-masing.',
+  teks_panggilan: getBellRoutineDefaultText('id', 'masuk'),
   bahasa: 'id',
   jenis_suara: 'pria',
   pengulangan: 1,
@@ -116,6 +126,12 @@ const DEFAULT_FORM: Omit<BellRoutineRecord, 'id'> = {
   urutan: 0,
 };
 
+const DEFAULT_KIND_OPTIONS: Array<{ id: BellDefaultKind; label: string }> = [
+  { id: 'masuk', label: 'Masuk' },
+  { id: 'selesai', label: 'Selesai' },
+  { id: 'pengingat', label: 'Pengingat' },
+];
+
 export default function BellRutinPage() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
@@ -126,6 +142,7 @@ export default function BellRutinPage() {
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [previewingNada, setPreviewingNada] = useState<string | null>(null);
+  const [previewingTts, setPreviewingTts] = useState<string | null>(null);
 
   const [routines, setRoutines] = useState<BellRoutineRecord[]>([]);
   const [autoSync, setAutoSync] = useState<BellAutoSyncConfig>(DEFAULT_BELL_AUTO_SYNC_CONFIG);
@@ -147,6 +164,7 @@ export default function BellRutinPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<Omit<BellRoutineRecord, 'id'>>(DEFAULT_FORM);
+  const [formDefaultKind, setFormDefaultKind] = useState<BellDefaultKind>('masuk');
 
   // Import Modal
   const [showImport, setShowImport] = useState(false);
@@ -156,6 +174,8 @@ export default function BellRutinPage() {
   const [selectedImportKeys, setSelectedImportKeys] = useState<string[]>([]);
   const [importModeSuara, setImportModeSuara] = useState<ModeSuaraId>('bell_and_tts');
   const [importOverrideNada, setImportOverrideNada] = useState<string>('');
+  const [importBahasa, setImportBahasa] = useState<BahasaBell>('id');
+  const [importJenisSuara, setImportJenisSuara] = useState<JenisSuaraBell>('pria');
   const [importTargetRoles, setImportTargetRoles] = useState<BellTargetRole[]>([...ALL_BELL_TARGET_ROLES]);
 
   const showSuccess = (msg: string) => {
@@ -214,6 +234,10 @@ export default function BellRutinPage() {
       .catch(() => router.replace('/dashboard'));
   }, [router, fetchAll]);
 
+  useEffect(() => {
+    return () => stopBellTtsPreviewWeb();
+  }, []);
+
   const handlePreviewChime = async (nada: NadaBelId, key?: string) => {
     const k = key || nada;
     if (previewingNada) return;
@@ -225,8 +249,54 @@ export default function BellRutinPage() {
     }
   };
 
+  const handlePreviewTts = async (
+    params: {
+      text: string;
+      bahasa?: BahasaBell;
+      jenisSuara?: JenisSuaraBell;
+      nadaBel?: NadaBelId;
+      modeSuara?: ModeSuaraId;
+      volume?: number;
+      rate?: number;
+    },
+    key: string
+  ) => {
+    if (previewingTts === key) {
+      stopBellTtsPreviewWeb();
+      setPreviewingTts(null);
+      return;
+    }
+    setPreviewingTts(key);
+    try {
+      await playBellTtsPreviewWeb(params);
+    } finally {
+      setPreviewingTts((prev) => (prev === key ? null : prev));
+    }
+  };
+
+  const applyAutoSyncLanguageDefaults = (bahasa: BahasaBell, onlyType?: BellScheduleTipe) => {
+    if (onlyType) {
+      const defaults = getBellDefaultTexts(onlyType, bahasa);
+      setAutoSync((p) => ({
+        ...p,
+        [onlyType]: { ...p[onlyType], ...defaults },
+      }));
+      showSuccess(`Format default ${getBellBahasaLabel(bahasa)} dimuat untuk ${onlyType === 'madin' ? 'Madin' : onlyType === 'quran' ? "Al-Qur'an" : 'Kegiatan'}.`);
+      return;
+    }
+    setAutoSync((p) => ({
+      ...p,
+      bahasa,
+      madin: { ...p.madin, ...getBellDefaultTexts('madin', bahasa) },
+      quran: { ...p.quran, ...getBellDefaultTexts('quran', bahasa) },
+      kegiatan: { ...p.kegiatan, ...getBellDefaultTexts('kegiatan', bahasa) },
+    }));
+    showSuccess(`Format default ${getBellBahasaLabel(bahasa)} diterapkan ke Madin, Al-Qur'an & Kegiatan.`);
+  };
+
   const openCreateForm = () => {
     setEditingId(null);
+    setFormDefaultKind('masuk');
     setForm({ ...DEFAULT_FORM, hari: [], target_asrama: [], target_roles: [...ALL_BELL_TARGET_ROLES] });
     setShowForm(true);
   };
@@ -353,7 +423,7 @@ export default function BellRutinPage() {
     setImportLoading(true);
     setErrorMsg('');
     try {
-      const res = await fetch(`/api/panggilan/rutin/import-jadwal?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`/api/panggilan/rutin/import-jadwal?bahasa=${encodeURIComponent(importBahasa)}&t=${Date.now()}`, { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok || !json.success) {
         setErrorMsg(json.error || 'Gagal membaca jadwal');
@@ -385,6 +455,8 @@ export default function BellRutinPage() {
           keys: selectedImportKeys,
           mode_suara: importModeSuara,
           nada_bel: importOverrideNada || null,
+          bahasa: importBahasa,
+          jenis_suara: importJenisSuara,
           target_roles: importTargetRoles,
         }),
       });
@@ -563,27 +635,73 @@ export default function BellRutinPage() {
             </div>
           )}
 
-          {/* Quick Nada Bel Preview Strip */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl p-4 border border-gray-100 dark:border-gray-700 shadow-sm">
-            <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 mb-2.5 flex items-center gap-1.5">
-              <Volume2 size={13} className="text-orange-500" /> Dengar Contoh Nada Lonceng
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {NADA_BEL_OPTIONS.filter((n) => n.id !== 'tanpa_bel').map((opt) => (
-                <button
-                  key={opt.id}
-                  onClick={() => handlePreviewChime(opt.id, `strip_${opt.id}`)}
-                  disabled={previewingNada === `strip_${opt.id}`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-gray-50 dark:bg-gray-700 hover:bg-orange-50 dark:hover:bg-orange-900/30 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 transition-colors"
-                >
-                  {previewingNada === `strip_${opt.id}` ? (
-                    <Loader2 size={12} className="animate-spin text-orange-500" />
-                  ) : (
-                    <Play size={12} className="text-orange-500" />
-                  )}
-                  {opt.label}
-                </button>
-              ))}
+          {/* Quick Nada Bel & Language Default Preview Strip */}
+          <div className="bg-white dark:bg-gray-800 rounded-2xl p-4 border border-gray-100 dark:border-gray-700 shadow-sm space-y-3">
+            <div>
+              <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 mb-2.5 flex items-center gap-1.5">
+                <Volume2 size={13} className="text-orange-500" /> Dengar Contoh Nada Lonceng
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {NADA_BEL_OPTIONS.filter((n) => n.id !== 'tanpa_bel').map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => handlePreviewChime(opt.id, `strip_${opt.id}`)}
+                    disabled={previewingNada === `strip_${opt.id}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-gray-50 dark:bg-gray-700 hover:bg-orange-50 dark:hover:bg-orange-900/30 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 transition-colors"
+                  >
+                    {previewingNada === `strip_${opt.id}` ? (
+                      <Loader2 size={12} className="animate-spin text-orange-500" />
+                    ) : (
+                      <Play size={12} className="text-orange-500" />
+                    )}
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-gray-100 dark:border-gray-700">
+              <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 mb-2.5 flex items-center gap-1.5">
+                <Volume2 size={13} className="text-orange-500" /> Dengar Contoh Format Default Bahasa
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {BELL_BAHASA_OPTIONS.map((lang) => {
+                  const key = `strip_lang_${lang.id}`;
+                  const active = previewingTts === key;
+                  return (
+                    <button
+                      key={lang.id}
+                      type="button"
+                      onClick={() =>
+                        handlePreviewTts(
+                          {
+                            text: getBellRoutineDefaultText(lang.id, 'masuk'),
+                            bahasa: lang.id,
+                            jenisSuara: 'pria',
+                            nadaBel: 'chime_default',
+                            modeSuara: 'bell_and_tts',
+                            volume: 0.9,
+                          },
+                          key
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                        active
+                          ? 'bg-orange-500 text-white border-orange-500'
+                          : 'bg-gray-50 dark:bg-gray-700 hover:bg-orange-50 dark:hover:bg-orange-900/30 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-600'
+                      }`}
+                      title={`Dengarkan format default ${lang.fullLabel}`}
+                    >
+                      {active ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Play size={12} className="text-orange-500" />
+                      )}
+                      {lang.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -743,20 +861,15 @@ export default function BellRutinPage() {
       {activeTab === 'autosync' && (
         <div className="space-y-4">
           <div className="bg-white dark:bg-gray-800 rounded-2xl p-5 border border-gray-100 dark:border-gray-700 shadow-sm space-y-4">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="font-black text-base text-gray-900 dark:text-gray-100 flex items-center gap-2">
-                  <Sparkles size={18} className="text-orange-500" />
-                  Sinkron Otomatis Jadwal Madin, Qur&apos;an & Kegiatan
-                </h2>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                  Setiap kali admin mengubah jadwal di menu Jadwal, bell madrasah & alarm lokal APK TOA otomatis ikut menyesuaikan (jam sama digabung jadi 1 bell, anti-spam).
-                </p>
-              </div>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 items-start">
+              <h2 className="col-start-1 row-start-1 font-black text-base text-gray-900 dark:text-gray-100 flex items-center gap-2 min-w-0">
+                <Sparkles size={18} className="text-orange-500 shrink-0" />
+                <span>Sinkron Otomatis Jadwal Madin, Qur&apos;an & Kegiatan</span>
+              </h2>
               <button
                 disabled={!canManage}
                 onClick={() => setAutoSync((p) => ({ ...p, aktif: !p.aktif }))}
-                className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                className={`col-start-2 row-start-1 relative w-12 h-7 rounded-full transition-colors shrink-0 ${
                   autoSync.aktif ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600'
                 }`}
               >
@@ -766,6 +879,9 @@ export default function BellRutinPage() {
                   }`}
                 />
               </button>
+              <p className="col-span-2 row-start-2 text-xs text-gray-500 dark:text-gray-400">
+                Setiap kali admin mengubah jadwal di menu Jadwal, bell madrasah & alarm lokal APK TOA otomatis ikut menyesuaikan (jam sama digabung jadi 1 bell, anti-spam).
+              </p>
             </div>
 
             <div className="flex flex-wrap gap-3 pt-2 border-t border-gray-100 dark:border-gray-700 text-xs">
@@ -964,39 +1080,80 @@ export default function BellRutinPage() {
 
                 {cfg.mode_suara !== 'bell_only' && (
                   <div className="space-y-2 text-xs pt-2 border-t border-gray-100 dark:border-gray-700">
-                    <p className="text-[10px] text-gray-400">
-                      Placeholder: <code>{'{label_tipe}'}</code>, <code>{'{tipe}'}</code>, <code>{'{jam}'}</code>, <code>{'{menit}'}</code>, <code>{'{kelas_list}'}</code>, <code>{'{jumlah_kelas}'}</code>
-                    </p>
-                    <div>
-                      <label className="font-semibold text-gray-500 block mb-0.5">Teks Pengingat Sebelum</label>
-                      <textarea
-                        rows={2}
-                        disabled={!canManage}
-                        value={cfg.teks_sebelum}
-                        onChange={(e) => updateType({ teks_sebelum: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
-                      />
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <p className="text-[10px] text-gray-400">
+                        Placeholder: <code>{'{label_tipe}'}</code>, <code>{'{tipe}'}</code>, <code>{'{jam}'}</code>, <code>{'{menit}'}</code>, <code>{'{kelas_list}'}</code>, <code>{'{jumlah_kelas}'}</code>
+                      </p>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => applyAutoSyncLanguageDefaults(autoSync.bahasa, key)}
+                          className="self-start sm:self-auto px-2.5 py-1 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-700 text-[10px] font-bold whitespace-nowrap hover:bg-orange-100 dark:hover:bg-orange-900/50 transition-colors"
+                        >
+                          Muat Default ({getBellBahasaLabel(autoSync.bahasa)})
+                        </button>
+                      )}
                     </div>
-                    <div>
-                      <label className="font-semibold text-gray-500 block mb-0.5">Teks Bell Masuk</label>
-                      <textarea
-                        rows={2}
-                        disabled={!canManage}
-                        value={cfg.teks_mulai}
-                        onChange={(e) => updateType({ teks_mulai: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold text-gray-500 block mb-0.5">Teks Bell Selesai</label>
-                      <textarea
-                        rows={2}
-                        disabled={!canManage}
-                        value={cfg.teks_selesai}
-                        onChange={(e) => updateType({ teks_selesai: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
-                      />
-                    </div>
+                    {([
+                      { field: 'teks_sebelum' as const, label: 'Teks Pengingat Sebelum', nada: cfg.nada_bel_sebelum },
+                      { field: 'teks_mulai' as const, label: 'Teks Bell Masuk', nada: cfg.nada_bel_mulai },
+                      { field: 'teks_selesai' as const, label: 'Teks Bell Selesai', nada: cfg.nada_bel_selesai },
+                    ]).map(({ field, label, nada }) => {
+                      const previewKey = `auto_${key}_${field}`;
+                      const isPlaying = previewingTts === previewKey;
+                      const previewText = renderBellTemplate(
+                        cfg[field],
+                        {
+                          tipe: key,
+                          jam: '07:00',
+                          menit: cfg.sebelum_menit || 5,
+                          kelasList: ['Ula A', 'Wustho B'],
+                          jumlahKelas: 2,
+                        },
+                        autoSync.bahasa
+                      );
+                      return (
+                        <div key={field}>
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <label className="font-semibold text-gray-500">{label}</label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handlePreviewTts(
+                                  {
+                                    text: previewText,
+                                    bahasa: autoSync.bahasa,
+                                    jenisSuara: autoSync.jenis_suara,
+                                    nadaBel: nada,
+                                    modeSuara: cfg.mode_suara,
+                                    volume: autoSync.volume,
+                                    rate: autoSync.rate,
+                                  },
+                                  previewKey
+                                )
+                              }
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
+                                isPlaying
+                                  ? 'bg-orange-500 text-white border-orange-500'
+                                  : 'bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border-orange-200 dark:border-orange-700'
+                              }`}
+                              title={`Dengarkan contoh ${label.toLowerCase()} (${getBellBahasaLabel(autoSync.bahasa)})`}
+                            >
+                              {isPlaying ? <Loader2 size={10} className="animate-spin" /> : <Play size={10} />}
+                              {isPlaying ? 'Stop' : 'Tes'}
+                            </button>
+                          </div>
+                          <textarea
+                            dir="auto"
+                            rows={2}
+                            disabled={!canManage}
+                            value={cfg[field]}
+                            onChange={(e) => updateType({ [field]: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1009,36 +1166,35 @@ export default function BellRutinPage() {
               <Settings2 size={16} className="text-orange-500" /> Target TOA & Notifikasi (Sinkron Otomatis)
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="font-bold text-gray-500 block mb-1">Bahasa TTS</label>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="min-w-0">
+                <label className="font-bold text-gray-500 block mb-1 whitespace-nowrap">Bahasa TTS</label>
                 <select
                   disabled={!canManage}
                   value={autoSync.bahasa}
                   onChange={(e) => setAutoSync((p) => ({ ...p, bahasa: e.target.value as BahasaBell }))}
-                  className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                  className="w-full px-2 sm:px-2.5 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                 >
-                  <option value="id">Indonesia</option>
-                  <option value="ar">Arab</option>
-                  <option value="jv">Jawa</option>
-                  <option value="en">Inggris</option>
+                  {BELL_BAHASA_OPTIONS.map((lang) => (
+                    <option key={lang.id} value={lang.id}>{lang.label}</option>
+                  ))}
                 </select>
               </div>
-              <div>
-                <label className="font-bold text-gray-500 block mb-1">Suara</label>
+              <div className="min-w-0">
+                <label className="font-bold text-gray-500 block mb-1 whitespace-nowrap">Suara</label>
                 <select
                   disabled={!canManage}
                   value={autoSync.jenis_suara}
                   onChange={(e) => setAutoSync((p) => ({ ...p, jenis_suara: e.target.value as JenisSuaraBell }))}
-                  className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                  className="w-full px-2 sm:px-2.5 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                 >
                   <option value="pria">Pria</option>
                   <option value="wanita">Wanita</option>
                   <option value="auto">Otomatis</option>
                 </select>
               </div>
-              <div>
-                <label className="font-bold text-gray-500 block mb-1">Ulang ({autoSync.pengulangan}x)</label>
+              <div className="min-w-0">
+                <label className="font-bold text-gray-500 block mb-1 whitespace-nowrap">Ulang ({autoSync.pengulangan}x)</label>
                 <input
                   type="number"
                   min={1}
@@ -1046,7 +1202,7 @@ export default function BellRutinPage() {
                   disabled={!canManage}
                   value={autoSync.pengulangan}
                   onChange={(e) => setAutoSync((p) => ({ ...p, pengulangan: Math.max(1, Math.min(5, Number(e.target.value) || 1)) }))}
-                  className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                  className="w-full px-2 sm:px-2.5 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                 />
               </div>
             </div>
@@ -1088,6 +1244,64 @@ export default function BellRutinPage() {
                   onChange={(e) => setAutoSync((p) => ({ ...p, volume: Number(e.target.value) }))}
                   className="flex-1 min-w-0 accent-orange-500"
                 />
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-gray-100 dark:border-gray-700 space-y-2">
+              <p className="font-bold text-gray-500">Format Default Bahasa (Tes Suara & Terapkan Semua Kartu):</p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {BELL_BAHASA_OPTIONS.map((lang) => {
+                  const previewKey = `auto_lang_default_${lang.id}`;
+                  const isPlaying = previewingTts === previewKey;
+                  const sampleText = renderBellTemplate(
+                    getBellDefaultTexts('madin', lang.id).teks_mulai,
+                    { tipe: 'madin', jam: '07:00', menit: 5, kelasList: ['Ula A'], jumlahKelas: 1 },
+                    lang.id
+                  );
+                  return (
+                    <div
+                      key={lang.id}
+                      className={`inline-flex items-center rounded-xl border overflow-hidden ${
+                        autoSync.bahasa === lang.id
+                          ? 'border-orange-400 bg-orange-50/70 dark:bg-orange-900/20'
+                          : 'border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/60'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePreviewTts(
+                            {
+                              text: sampleText,
+                              bahasa: lang.id,
+                              jenisSuara: autoSync.jenis_suara,
+                              nadaBel: autoSync.madin.nada_bel_mulai,
+                              modeSuara: 'bell_and_tts',
+                              volume: autoSync.volume,
+                              rate: autoSync.rate,
+                            },
+                            previewKey
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-gray-700 dark:text-gray-200 hover:bg-orange-100/70 dark:hover:bg-orange-900/40 transition-colors"
+                        title={`Dengarkan format default ${lang.fullLabel}`}
+                      >
+                        {isPlaying ? <Loader2 size={11} className="animate-spin text-orange-500" /> : <Play size={11} className="text-orange-500" />}
+                        {lang.label}
+                      </button>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => applyAutoSyncLanguageDefaults(lang.id)}
+                          className="px-2 py-1.5 text-[10px] font-bold border-l border-gray-200 dark:border-gray-600 text-orange-600 dark:text-orange-300 hover:bg-orange-500 hover:text-white transition-colors"
+                          title={`Terapkan format default ${lang.fullLabel} ke kartu Madin, Al-Qur'an & Kegiatan`}
+                        >
+                          Pakai
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -1355,8 +1569,89 @@ export default function BellRutinPage() {
 
             {form.mode_suara !== 'bell_only' && (
               <div className="space-y-2 text-xs">
-                <label className="font-bold text-gray-500 block">Teks Pengumuman Suara (TTS)</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-bold text-gray-500">Teks Pengumuman Suara (TTS)</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handlePreviewTts(
+                        {
+                          text: form.teks_panggilan.trim() || getBellRoutineDefaultText(form.bahasa, formDefaultKind),
+                          bahasa: form.bahasa,
+                          jenisSuara: form.jenis_suara,
+                          nadaBel: form.nada_bel,
+                          modeSuara: form.mode_suara,
+                          volume: form.volume,
+                          rate: form.rate,
+                        },
+                        'modal_tts_preview'
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                      previewingTts === 'modal_tts_preview'
+                        ? 'bg-orange-500 text-white border-orange-500'
+                        : 'bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border-orange-200 dark:border-orange-700'
+                    }`}
+                  >
+                    {previewingTts === 'modal_tts_preview' ? (
+                      <Loader2 size={11} className="animate-spin" />
+                    ) : (
+                      <Play size={11} />
+                    )}
+                    {previewingTts === 'modal_tts_preview' ? 'Stop' : 'Dengar Contoh'}
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 p-2.5 rounded-xl bg-gray-50 dark:bg-gray-900/40 border border-gray-200/70 dark:border-gray-700">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {DEFAULT_KIND_OPTIONS.map((k) => (
+                      <button
+                        key={k.id}
+                        type="button"
+                        onClick={() => {
+                          setFormDefaultKind(k.id);
+                          setForm((prev) => ({
+                            ...prev,
+                            teks_panggilan: getBellRoutineDefaultText(prev.bahasa, k.id),
+                          }));
+                        }}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
+                          formDefaultKind === k.id
+                            ? 'bg-gray-800 dark:bg-gray-200 text-white dark:text-gray-900 border-transparent'
+                            : 'bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-300 border-gray-200 dark:border-gray-600'
+                        }`}
+                      >
+                        {k.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {BELL_BAHASA_OPTIONS.map((lang) => (
+                      <button
+                        key={lang.id}
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            bahasa: lang.id,
+                            teks_panggilan: getBellRoutineDefaultText(lang.id, formDefaultKind),
+                          }))
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                          form.bahasa === lang.id
+                            ? 'bg-orange-500 text-white border-orange-500'
+                            : 'bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-600'
+                        }`}
+                        title={`Isi format default ${lang.fullLabel} (${formDefaultKind})`}
+                      >
+                        Default {lang.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <textarea
+                  dir="auto"
                   rows={3}
                   value={form.teks_panggilan}
                   onChange={(e) => setForm({ ...form, teks_panggilan: e.target.value })}
@@ -1368,13 +1663,22 @@ export default function BellRutinPage() {
                     <label className="block text-[10px] font-bold text-gray-500 mb-1">Bahasa</label>
                     <select
                       value={form.bahasa}
-                      onChange={(e) => setForm({ ...form, bahasa: e.target.value as BahasaBell })}
+                      onChange={(e) => {
+                        const nextBahasa = e.target.value as BahasaBell;
+                        setForm((prev) => ({
+                          ...prev,
+                          bahasa: nextBahasa,
+                          teks_panggilan:
+                            !editingId || isAnyDefaultRoutineText(prev.teks_panggilan)
+                              ? getBellRoutineDefaultText(nextBahasa, formDefaultKind)
+                              : prev.teks_panggilan,
+                        }));
+                      }}
                       className="w-full px-2 sm:px-2.5 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                     >
-                      <option value="id">Indonesia</option>
-                      <option value="ar">Arab</option>
-                      <option value="jv">Jawa</option>
-                      <option value="en">Inggris</option>
+                      {BELL_BAHASA_OPTIONS.map((lang) => (
+                        <option key={lang.id} value={lang.id}>{lang.label}</option>
+                      ))}
                     </select>
                   </div>
                   <div className="min-w-0">
@@ -1561,11 +1865,11 @@ export default function BellRutinPage() {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="grid grid-cols-2 gap-2 sm:gap-2.5 text-xs">
                   <select
                     value={importModeSuara}
                     onChange={(e) => setImportModeSuara(e.target.value as ModeSuaraId)}
-                    className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                    className="w-full min-w-0 px-2 sm:px-3 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                   >
                     {MODE_SUARA_OPTIONS.map((m) => (
                       <option key={m.id} value={m.id}>{m.label}</option>
@@ -1574,13 +1878,65 @@ export default function BellRutinPage() {
                   <select
                     value={importOverrideNada}
                     onChange={(e) => setImportOverrideNada(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                    className="w-full min-w-0 px-2 sm:px-3 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                   >
                     <option value="">Nada: Sesuai Rekomendasi</option>
                     {NADA_BEL_OPTIONS.map((n) => (
                       <option key={n.id} value={n.id}>{n.label}</option>
                     ))}
                   </select>
+                </div>
+
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 text-xs">
+                  <select
+                    value={importBahasa}
+                    onChange={(e) => setImportBahasa(e.target.value as BahasaBell)}
+                    className="w-full min-w-0 px-2 sm:px-3 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                    title="Bahasa format default saat impor"
+                  >
+                    {BELL_BAHASA_OPTIONS.map((lang) => (
+                      <option key={lang.id} value={lang.id}>Bahasa: {lang.label}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={importJenisSuara}
+                    onChange={(e) => setImportJenisSuara(e.target.value as JenisSuaraBell)}
+                    className="w-full min-w-0 px-2 sm:px-3 py-2 text-[11px] sm:text-xs rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
+                    title="Jenis suara TTS saat impor"
+                  >
+                    <option value="pria">Suara: Pria</option>
+                    <option value="wanita">Suara: Wanita</option>
+                    <option value="auto">Suara: Otomatis</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handlePreviewTts(
+                        {
+                          text: getBellRoutineDefaultText(importBahasa, 'masuk'),
+                          bahasa: importBahasa,
+                          jenisSuara: importJenisSuara,
+                          nadaBel: (importOverrideNada as NadaBelId) || 'chime_default',
+                          modeSuara: importModeSuara,
+                          volume: 0.9,
+                        },
+                        'import_tts_preview'
+                      )
+                    }
+                    className={`px-3 py-2 rounded-xl border font-bold text-[11px] inline-flex items-center gap-1 shrink-0 transition-colors ${
+                      previewingTts === 'import_tts_preview'
+                        ? 'bg-orange-500 text-white border-orange-500'
+                        : 'bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 border-orange-200 dark:border-orange-700'
+                    }`}
+                    title={`Dengarkan format default ${getBellBahasaLabel(importBahasa)}`}
+                  >
+                    {previewingTts === 'import_tts_preview' ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Play size={12} />
+                    )}
+                    Tes
+                  </button>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">

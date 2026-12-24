@@ -31,7 +31,9 @@ export async function GET(request: Request) {
     }
 
     await ensurePanggilanRutinDB();
-    const candidates = await getUniqueImportCandidates();
+    const url = new URL(request.url);
+    const bahasa = sanitizeBahasa(url.searchParams.get('bahasa') || 'id');
+    const candidates = await getUniqueImportCandidates(bahasa);
 
     const [existingRows] = await pool.execute<RowDataPacket[]>(
       `SELECT jam, label FROM panggilan_rutin`
@@ -87,7 +89,7 @@ export async function POST(request: Request) {
     const kirimPush = body.kirim_push !== false;
     const ikutiModeLibur = body.ikuti_mode_libur !== false;
 
-    const allCandidates = await getUniqueImportCandidates();
+    const allCandidates = await getUniqueImportCandidates(bahasa);
     const candidateMap = new Map(allCandidates.map((c) => [c.key, c]));
 
     const [existingRows] = await pool.execute<RowDataPacket[]>(

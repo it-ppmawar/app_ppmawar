@@ -6,6 +6,9 @@ import {
   BellAutoSyncConfig,
   BellRoutineRecord,
   BellTargetRole,
+  getBellDefaultTexts,
+  getBellTipeLabel,
+  getBellTipeShort,
   getWibParts,
   hhmmToMinutes,
   JenisSuaraBell,
@@ -13,6 +16,7 @@ import {
   ModeSuaraId,
   NadaBelId,
   normalizeAsramaName,
+  renderBellTemplate,
 } from './bellChimes';
 import {
   ensurePanggilanRutinDB,
@@ -59,47 +63,9 @@ export interface ImportedScheduleCandidate {
   suggested_nada: NadaBelId;
 }
 
-function getTipeLabel(tipe: 'madin' | 'quran' | 'kegiatan'): string {
-  if (tipe === 'madin') return 'Madrasah Diniyah';
-  if (tipe === 'quran') return "Al-Qur'an";
-  return 'Kegiatan Asrama';
-}
-
-function getTipeShort(tipe: 'madin' | 'quran' | 'kegiatan'): string {
-  if (tipe === 'madin') return 'Madin';
-  if (tipe === 'quran') return "Qur'an";
-  return 'Kegiatan';
-}
-
 function buildEpochMsWib(tanggal: string, jam: string): number {
   const parsed = Date.parse(`${tanggal}T${jam}:00+07:00`);
   return Number.isNaN(parsed) ? Date.now() : parsed;
-}
-
-function renderAutoText(
-  template: string,
-  vars: {
-    tipe: 'madin' | 'quran' | 'kegiatan';
-    jam: string;
-    menit: number;
-    kelasList: string[];
-    jumlahKelas: number;
-  }
-): string {
-  const trimmed = String(template || '').trim();
-  if (!trimmed) return '';
-  const sampleKelas =
-    vars.kelasList.length <= 3
-      ? vars.kelasList.join(', ')
-      : `${vars.kelasList.slice(0, 3).join(', ')} dan lainnya`;
-  return trimmed
-    .replace(/\{tipe\}/g, getTipeShort(vars.tipe))
-    .replace(/\{label_tipe\}/g, getTipeLabel(vars.tipe))
-    .replace(/\{jam\}/g, vars.jam)
-    .replace(/\{menit\}/g, String(vars.menit))
-    .replace(/\{kelas_list\}/g, sampleKelas || 'semua kelas')
-    .replace(/\{jumlah_kelas\}/g, String(vars.jumlahKelas))
-    .trim();
 }
 
 interface RawScheduleSlot {
@@ -191,7 +157,9 @@ async function fetchRawSchedulesForDay(hariDb: string): Promise<RawScheduleSlot[
  * Mengambil seluruh daftar jam unik dari jadwal_madin, jadwal_quran, dan jadwal_kegiatan
  * untuk fitur tombol "Impor Jam Unik" di halaman kelola Bell Madrasah.
  */
-export async function getUniqueImportCandidates(): Promise<ImportedScheduleCandidate[]> {
+export async function getUniqueImportCandidates(
+  bahasa: BahasaBell = 'id'
+): Promise<ImportedScheduleCandidate[]> {
   const groupMap = new Map<
     string,
     {
@@ -269,17 +237,26 @@ export async function getUniqueImportCandidates(): Promise<ImportedScheduleCandi
         (a, b) => dayOrder.indexOf(a) - dayOrder.indexOf(b)
       );
       const kelasList = Array.from(g.kelasSet).sort((a, b) => a.localeCompare(b, 'id'));
-      const shortTipe = getTipeShort(g.tipe);
-      const labelTipe = getTipeLabel(g.tipe);
+      const shortTipe = getBellTipeShort(g.tipe, 'id');
+      const labelTipe = getBellTipeLabel(g.tipe, 'id');
       const isStart = g.event === 'mulai';
 
       const suggested_label = isStart
         ? `Bell Masuk ${shortTipe} (${g.jam})`
         : `Bell Selesai ${shortTipe} (${g.jam})`;
 
-      const suggested_text = isStart
-        ? `Perhatian. Waktu ${labelTipe} pukul ${g.jam} telah dimulai. Mohon seluruh santri dan asatidz menuju kelas.`
-        : `Perhatian. Waktu ${labelTipe} pukul ${g.jam} telah selesai. Terima kasih.`;
+      const defaultTemplates = getBellDefaultTexts(g.tipe, bahasa);
+      const suggested_text = renderBellTemplate(
+        isStart ? defaultTemplates.teks_mulai : defaultTemplates.teks_selesai,
+        {
+          tipe: g.tipe,
+          jam: g.jam,
+          menit: 0,
+          kelasList,
+          jumlahKelas: kelasList.length,
+        },
+        bahasa
+      );
 
       const suggested_nada: NadaBelId = isStart
         ? (g.tipe === 'madin' ? 'madrasah_klasik' : g.tipe === 'quran' ? 'chime_default' : 'genta_pesantren')
@@ -401,7 +378,7 @@ export async function resolveBellEntriesForDate(
         }
       }
 
-      const shortTipe = getTipeShort(tipe);
+      const shortTipe = getBellTipeShort(tipe, 'id');
       for (const g of byEventJam.values()) {
         if (autoConfig.lewati_jika_ada_kustom && customTimes.has(g.jam)) {
           continue;
@@ -431,13 +408,17 @@ export async function resolveBellEntriesForDate(
         const teks =
           cfg.mode_suara === 'bell_only'
             ? ''
-            : renderAutoText(rawTemplate, {
-                tipe,
-                jam: g.event === 'sebelum' ? g.refJam : g.jam,
-                menit: cfg.sebelum_menit,
-                kelasList,
-                jumlahKelas: kelasList.length,
-              });
+            : renderBellTemplate(
+                rawTemplate,
+                {
+                  tipe,
+                  jam: g.event === 'sebelum' ? g.refJam : g.jam,
+                  menit: cfg.sebelum_menit,
+                  kelasList,
+                  jumlahKelas: kelasList.length,
+                },
+                autoConfig.bahasa
+              );
 
         autoEntries.push({
           rutin_key: `auto_${tipe}_${g.event}_${g.jam.replace(':', '')}`,

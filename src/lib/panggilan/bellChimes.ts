@@ -106,6 +106,210 @@ export const ALL_BELL_TARGET_ROLES: BellTargetRole[] = [
   'staff',
 ];
 
+export const BELL_BAHASA_OPTIONS: Array<{
+  id: BahasaBell;
+  label: string;
+  fullLabel: string;
+  voiceLang: string;
+}> = [
+  { id: 'id', label: 'Indonesia', fullLabel: 'Indonesia Baku', voiceLang: 'id-ID' },
+  { id: 'ar', label: 'Arab', fullLabel: 'Arab Fasih', voiceLang: 'ar-SA' },
+  { id: 'jv', label: 'Jawa', fullLabel: 'Jawa Halus', voiceLang: 'jv-ID' },
+  { id: 'en', label: 'Inggris', fullLabel: 'Inggris Native', voiceLang: 'en-US' },
+];
+
+export function getBellBahasaInfo(bahasa?: string | null) {
+  return BELL_BAHASA_OPTIONS.find((b) => b.id === bahasa) || BELL_BAHASA_OPTIONS[0];
+}
+
+export function getBellBahasaLabel(bahasa?: string | null): string {
+  return getBellBahasaInfo(bahasa).label;
+}
+
+export type BellScheduleTipe = 'madin' | 'quran' | 'kegiatan';
+export type BellDefaultKind = 'masuk' | 'selesai' | 'pengingat';
+
+export function getBellTipeLabel(tipe: BellScheduleTipe, bahasa: BahasaBell = 'id'): string {
+  if (bahasa === 'ar') {
+    if (tipe === 'madin') return 'المدرسة الدينية';
+    if (tipe === 'quran') return 'القرآن الكريم';
+    return 'نشاط السكن';
+  }
+  if (bahasa === 'en') {
+    if (tipe === 'madin') return 'Islamic School (Madin)';
+    if (tipe === 'quran') return "Al-Qur'an";
+    return 'Dormitory Activity';
+  }
+  if (tipe === 'madin') return 'Madrasah Diniyah';
+  if (tipe === 'quran') return "Al-Qur'an";
+  return 'Kegiatan Asrama';
+}
+
+export function getBellTipeShort(tipe: BellScheduleTipe, bahasa: BahasaBell = 'id'): string {
+  if (bahasa === 'ar') {
+    if (tipe === 'madin') return 'الدينية';
+    if (tipe === 'quran') return 'القرآن';
+    return 'النشاط';
+  }
+  if (bahasa === 'en') {
+    if (tipe === 'madin') return 'Madin';
+    if (tipe === 'quran') return "Qur'an";
+    return 'Activity';
+  }
+  if (tipe === 'madin') return 'Madin';
+  if (tipe === 'quran') return "Qur'an";
+  return 'Kegiatan';
+}
+
+export const BELL_DEFAULT_TEXTS: Record<
+  BahasaBell,
+  Record<BellScheduleTipe, { teks_sebelum: string; teks_mulai: string; teks_selesai: string }>
+> = {
+  id: {
+    madin: {
+      teks_sebelum: 'Perhatian. {menit} menit lagi pelajaran {label_tipe} akan dimulai pukul {jam}. Mohon seluruh santri dan asatidz bersiap menuju kelas.',
+      teks_mulai: 'Perhatian. Waktu pelajaran {label_tipe} pukul {jam} telah dimulai. Selamat belajar dan mengajar.',
+      teks_selesai: 'Perhatian. Waktu pelajaran {label_tipe} pukul {jam} telah selesai. Terima kasih.',
+    },
+    quran: {
+      teks_sebelum: 'Perhatian. {menit} menit lagi kegiatan {label_tipe} akan dimulai pukul {jam}. Harap seluruh santri segera menuju majelis Al-Quran.',
+      teks_mulai: 'Perhatian. Waktu kegiatan {label_tipe} pukul {jam} telah dimulai.',
+      teks_selesai: 'Perhatian. Waktu kegiatan {label_tipe} pukul {jam} telah selesai. Terima kasih.',
+    },
+    kegiatan: {
+      teks_sebelum: 'Perhatian. {menit} menit lagi kegiatan asrama pukul {jam} akan dimulai.',
+      teks_mulai: 'Perhatian. Waktu kegiatan asrama pukul {jam} telah dimulai.',
+      teks_selesai: 'Perhatian. Waktu kegiatan asrama pukul {jam} telah selesai.',
+    },
+  },
+  ar: {
+    madin: {
+      teks_sebelum: 'انتباه. بعد {menit} دقائق ستبدأ حصة {label_tipe} في الساعة {jam}. يُرجى من جميع الطلاب والأساتذة الاستعداد والتوجه إلى الفصول.',
+      teks_mulai: 'انتباه. حان الآن وقت حصة {label_tipe} في الساعة {jam}. نتمنى لكم التوفيق في التعلم والتعليم.',
+      teks_selesai: 'انتباه. انتهى الآن وقت حصة {label_tipe} في الساعة {jam}. شكراً لكم.',
+    },
+    quran: {
+      teks_sebelum: 'انتباه. بعد {menit} دقائق سيبدأ نشاط {label_tipe} في الساعة {jam}. يُرجى من جميع الطلاب التوجه إلى مجلس القرآن الكريم.',
+      teks_mulai: 'انتباه. حان الآن وقت نشاط {label_tipe} في الساعة {jam}.',
+      teks_selesai: 'انتباه. انتهى الآن وقت نشاط {label_tipe} في الساعة {jam}. شكراً لكم.',
+    },
+    kegiatan: {
+      teks_sebelum: 'انتباه. بعد {menit} دقائق سيبدأ {label_tipe} في الساعة {jam}. يُرجى من جميع الطلاب الاستعداد.',
+      teks_mulai: 'انتباه. حان الآن وقت {label_tipe} في الساعة {jam}.',
+      teks_selesai: 'انتباه. انتهى الآن وقت {label_tipe} في الساعة {jam}. شكراً لكم.',
+    },
+  },
+  jv: {
+    madin: {
+      teks_sebelum: 'Nyuwun kawigatosan. {menit} menit malih wulangan {label_tipe} badhe kawiwitan tabuh {jam}. Sedaya santri lan asatidz kasuwun siyaga dhateng kelas.',
+      teks_mulai: 'Nyuwun kawigatosan. Wekdal wulangan {label_tipe} tabuh {jam} sampun kawiwitan. Sugeng sinau lan mulang.',
+      teks_selesai: 'Nyuwun kawigatosan. Wekdal wulangan {label_tipe} tabuh {jam} sampun purna. Matur nuwun.',
+    },
+    quran: {
+      teks_sebelum: 'Nyuwun kawigatosan. {menit} menit malih kagiyatan {label_tipe} badhe kawiwitan tabuh {jam}. Sedaya santri kasuwun enggal tumuju majelis Al-Quran.',
+      teks_mulai: 'Nyuwun kawigatosan. Wekdal kagiyatan {label_tipe} tabuh {jam} sampun kawiwitan.',
+      teks_selesai: 'Nyuwun kawigatosan. Wekdal kagiyatan {label_tipe} tabuh {jam} sampun purna. Matur nuwun.',
+    },
+    kegiatan: {
+      teks_sebelum: 'Nyuwun kawigatosan. {menit} menit malih kagiyatan asrama tabuh {jam} badhe kawiwitan.',
+      teks_mulai: 'Nyuwun kawigatosan. Wekdal kagiyatan asrama tabuh {jam} sampun kawiwitan.',
+      teks_selesai: 'Nyuwun kawigatosan. Wekdal kagiyatan asrama tabuh {jam} sampun purna. Matur nuwun.',
+    },
+  },
+  en: {
+    madin: {
+      teks_sebelum: 'Attention please. {label_tipe} class will begin in {menit} minutes at {jam}. All students and teachers please get ready and head to your classrooms.',
+      teks_mulai: 'Attention please. It is now {jam}, time for {label_tipe} class to begin. Have a productive lesson.',
+      teks_selesai: 'Attention please. It is now {jam}, {label_tipe} class has ended. Thank you.',
+    },
+    quran: {
+      teks_sebelum: 'Attention please. The {label_tipe} session will begin in {menit} minutes at {jam}. All students please proceed to the Al-Quran hall.',
+      teks_mulai: 'Attention please. It is now {jam}, time for the {label_tipe} session to begin.',
+      teks_selesai: 'Attention please. It is now {jam}, the {label_tipe} session has ended. Thank you.',
+    },
+    kegiatan: {
+      teks_sebelum: 'Attention please. {label_tipe} will begin in {menit} minutes at {jam}. Please get ready.',
+      teks_mulai: 'Attention please. It is now {jam}, time for {label_tipe} to begin.',
+      teks_selesai: 'Attention please. It is now {jam}, {label_tipe} has ended. Thank you.',
+    },
+  },
+};
+
+export const BELL_ROUTINE_DEFAULT_TEXTS: Record<BahasaBell, Record<BellDefaultKind, string>> = {
+  id: {
+    masuk: 'Perhatian. Waktu pelajaran dimulai. Mohon seluruh santri menuju kelas masing-masing.',
+    selesai: 'Perhatian. Waktu pelajaran telah selesai. Terima kasih.',
+    pengingat: 'Perhatian. Lima menit lagi waktu kegiatan akan dimulai. Mohon seluruh santri bersiap.',
+  },
+  ar: {
+    masuk: 'انتباه. حان الآن وقت الحصة الدراسية. يُرجى من جميع الطلاب التوجه إلى فصولهم.',
+    selesai: 'انتباه. انتهى الآن وقت الحصة الدراسية. شكراً لكم.',
+    pengingat: 'انتباه. بعد خمس دقائق سيبدأ النشاط. يُرجى من جميع الطلاب الاستعداد.',
+  },
+  jv: {
+    masuk: 'Nyuwun kawigatosan. Wekdal wulangan sampun kawiwitan. Sedaya santri kasuwun tumuju kelas piyambak-piyambak.',
+    selesai: 'Nyuwun kawigatosan. Wekdal wulangan sampun purna. Matur nuwun.',
+    pengingat: 'Nyuwun kawigatosan. Gangsal menit malih kagiyatan badhe kawiwitan. Sedaya santri kasuwun siyaga.',
+  },
+  en: {
+    masuk: 'Attention please. Class is now starting. All students please head to your classrooms.',
+    selesai: 'Attention please. Class has ended. Thank you.',
+    pengingat: 'Attention please. The activity will start in five minutes. All students please get ready.',
+  },
+};
+
+export function getBellDefaultTexts(tipe: BellScheduleTipe, bahasa: BahasaBell = 'id') {
+  const dict = BELL_DEFAULT_TEXTS[bahasa] || BELL_DEFAULT_TEXTS.id;
+  return { ...dict[tipe] };
+}
+
+export function getBellRoutineDefaultText(
+  bahasa: BahasaBell = 'id',
+  kind: BellDefaultKind = 'masuk'
+): string {
+  const dict = BELL_ROUTINE_DEFAULT_TEXTS[bahasa] || BELL_ROUTINE_DEFAULT_TEXTS.id;
+  return dict[kind];
+}
+
+export function isAnyDefaultRoutineText(text: string): boolean {
+  const normalized = String(text || '').trim();
+  if (!normalized) return true;
+  return Object.values(BELL_ROUTINE_DEFAULT_TEXTS).some((group) =>
+    Object.values(group).some((t) => t.trim() === normalized)
+  );
+}
+
+export function renderBellTemplate(
+  template: string,
+  vars: {
+    tipe: BellScheduleTipe;
+    jam: string;
+    menit: number;
+    kelasList: string[];
+    jumlahKelas: number;
+  },
+  bahasa: BahasaBell = 'id'
+): string {
+  const trimmed = String(template || '').trim();
+  if (!trimmed) return '';
+  const allFallback =
+    bahasa === 'ar' ? 'جميع الفصول' : bahasa === 'en' ? 'all classes' : bahasa === 'jv' ? 'sedaya kelas' : 'semua kelas';
+  const moreSuffix =
+    bahasa === 'ar' ? ' وغيرها' : bahasa === 'en' ? ' and others' : bahasa === 'jv' ? ' lan sanesipun' : ' dan lainnya';
+  const sampleKelas =
+    vars.kelasList.length <= 3
+      ? vars.kelasList.join(', ')
+      : `${vars.kelasList.slice(0, 3).join(', ')}${moreSuffix}`;
+  return trimmed
+    .replace(/\{tipe\}/g, getBellTipeShort(vars.tipe, bahasa))
+    .replace(/\{label_tipe\}/g, getBellTipeLabel(vars.tipe, bahasa))
+    .replace(/\{jam\}/g, vars.jam)
+    .replace(/\{menit\}/g, String(vars.menit))
+    .replace(/\{kelas_list\}/g, sampleKelas || allFallback)
+    .replace(/\{jumlah_kelas\}/g, String(vars.jumlahKelas))
+    .trim();
+}
+
 export const BELL_AUTO_SYNC_SETTING_KEY = 'bell_auto_sync_config';
 export const BELL_SCHEDULE_VERSION_KEY = 'bell_schedule_version';
 
@@ -177,9 +381,7 @@ export const DEFAULT_BELL_AUTO_SYNC_CONFIG: BellAutoSyncConfig = {
     nada_bel_mulai: 'madrasah_klasik',
     nada_bel_selesai: 'ding_dong',
     mode_suara: 'bell_and_tts',
-    teks_sebelum: 'Perhatian. {menit} menit lagi pelajaran {label_tipe} akan dimulai pukul {jam}. Mohon seluruh santri dan asatidz bersiap menuju kelas.',
-    teks_mulai: 'Perhatian. Waktu pelajaran {label_tipe} pukul {jam} telah dimulai. Selamat belajar dan mengajar.',
-    teks_selesai: 'Perhatian. Waktu pelajaran {label_tipe} pukul {jam} telah selesai. Terima kasih.',
+    ...BELL_DEFAULT_TEXTS.id.madin,
   },
   quran: {
     aktif: true,
@@ -190,9 +392,7 @@ export const DEFAULT_BELL_AUTO_SYNC_CONFIG: BellAutoSyncConfig = {
     nada_bel_mulai: 'chime_default',
     nada_bel_selesai: 'ding_dong',
     mode_suara: 'bell_and_tts',
-    teks_sebelum: 'Perhatian. {menit} menit lagi kegiatan {label_tipe} akan dimulai pukul {jam}. Harap seluruh santri segera menuju majelis Al-Quran.',
-    teks_mulai: 'Perhatian. Waktu kegiatan {label_tipe} pukul {jam} telah dimulai.',
-    teks_selesai: 'Perhatian. Waktu kegiatan {label_tipe} pukul {jam} telah selesai. Terima kasih.',
+    ...BELL_DEFAULT_TEXTS.id.quran,
   },
   kegiatan: {
     aktif: false,
@@ -203,9 +403,7 @@ export const DEFAULT_BELL_AUTO_SYNC_CONFIG: BellAutoSyncConfig = {
     nada_bel_mulai: 'genta_pesantren',
     nada_bel_selesai: 'ding_dong',
     mode_suara: 'bell_and_tts',
-    teks_sebelum: 'Perhatian. {menit} menit lagi kegiatan asrama pukul {jam} akan dimulai.',
-    teks_mulai: 'Perhatian. Waktu kegiatan asrama pukul {jam} telah dimulai.',
-    teks_selesai: 'Perhatian. Waktu kegiatan asrama pukul {jam} telah selesai.',
+    ...BELL_DEFAULT_TEXTS.id.kegiatan,
   },
   bahasa: 'id',
   jenis_suara: 'pria',
@@ -565,6 +763,137 @@ export async function playBellChimeWeb(
       setTimeout(() => {
         ctx.close().catch(() => {});
       }, 250);
+    }
+  }
+}
+
+let activePreviewCtx: AudioContext | null = null;
+let activePreviewSource: AudioBufferSourceNode | null = null;
+
+export function stopBellTtsPreviewWeb(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (activePreviewSource) {
+      activePreviewSource.onended = null;
+      activePreviewSource.stop();
+      activePreviewSource = null;
+    }
+  } catch { /* ignore */ }
+  try {
+    if (activePreviewCtx) {
+      activePreviewCtx.close().catch(() => {});
+      activePreviewCtx = null;
+    }
+  } catch { /* ignore */ }
+  try {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  } catch { /* ignore */ }
+}
+
+/**
+ * Preview audio bell (opsional nada lonceng + TTS via `/api/tts` dan fallback `speechSynthesis`),
+ * meniru alur preview di halaman Format Panggilan & Panggilan Santri.
+ */
+export async function playBellTtsPreviewWeb(params: {
+  text: string;
+  bahasa?: BahasaBell;
+  jenisSuara?: JenisSuaraBell;
+  nadaBel?: NadaBelId;
+  modeSuara?: ModeSuaraId;
+  volume?: number;
+  rate?: number;
+}): Promise<void> {
+  if (typeof window === 'undefined') return;
+  stopBellTtsPreviewWeb();
+
+  const bahasa: BahasaBell = params.bahasa || 'id';
+  const jenisSuara: JenisSuaraBell = params.jenisSuara || 'pria';
+  const modeSuara: ModeSuaraId = params.modeSuara || 'bell_and_tts';
+  const nadaBel: NadaBelId = params.nadaBel || 'chime_default';
+  const volume = Math.min(Math.max(Number(params.volume ?? 0.9), 0.05), 1);
+  const rate = Math.min(Math.max(Number(params.rate ?? 0.9), 0.5), 1.5);
+  const textToPlay = String(params.text || '').trim();
+
+  if (modeSuara !== 'tts_only' && nadaBel !== 'tanpa_bel') {
+    await playBellChimeWeb(nadaBel, volume);
+  }
+  if (modeSuara === 'bell_only' || !textToPlay) return;
+
+  const isArabicScript = /[\u0600-\u06FF]/.test(textToPlay);
+  const targetLang = isArabicScript ? 'ar' : (bahasa === 'ar' || bahasa === 'en' || bahasa === 'jv') ? bahasa : 'id';
+
+  try {
+    const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}`;
+    const res = await fetch(ttsUrl);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const arrayBuffer = await res.arrayBuffer();
+
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) throw new Error('No AudioContext');
+    const ctx = new AudioCtx();
+    activePreviewCtx = ctx;
+    if (ctx.state === 'suspended') await ctx.resume();
+
+    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+    if (activePreviewCtx !== ctx) return; // Dibatalkan oleh klik preview baru
+
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = audioBuffer;
+    source.playbackRate.value = rate;
+    if (jenisSuara === 'wanita') {
+      source.detune.value = 200;
+    } else if (jenisSuara === 'pria') {
+      source.detune.value = -180;
+    }
+    gain.gain.value = volume;
+
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    activePreviewSource = source;
+
+    await new Promise<void>((resolve) => {
+      source.onended = () => {
+        if (activePreviewSource === source) activePreviewSource = null;
+        if (activePreviewCtx === ctx) {
+          activePreviewCtx = null;
+          ctx.close().catch(() => {});
+        }
+        resolve();
+      };
+      source.start(0);
+    });
+  } catch {
+    if ('speechSynthesis' in window) {
+      await new Promise<void>((resolve) => {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.resume();
+        const utter = new SpeechSynthesisUtterance(textToPlay);
+        utter.rate = Math.min(Math.max(rate, 0.7), 1.2);
+        utter.volume = volume;
+        utter.lang = getBellBahasaInfo(targetLang).voiceLang;
+        utter.pitch = jenisSuara === 'wanita' ? 1.15 : jenisSuara === 'pria' ? 0.85 : 1.0;
+
+        const voices = window.speechSynthesis.getVoices();
+        const maleKw = ['andika', 'male', 'man', 'laki', 'idm', 'wavenet-b', 'wavenet-d', 'standard-b', 'standard-d'];
+        const femaleKw = ['female', 'woman', 'perempuan', 'wanita', 'wavenet-a', 'wavenet-c', 'wavenet-e', 'wavenet-f', 'standard-a', 'standard-c', 'standard-e', 'standard-f', 'zira', 'yuna', 'kyoko'];
+        const candidates = voices.filter((v) => v.lang.toLowerCase().startsWith(targetLang));
+        if (candidates.length > 0) {
+          if (jenisSuara === 'wanita') {
+            const femaleVoice = candidates.find((v) => femaleKw.some((kw) => v.name.toLowerCase().includes(kw)));
+            if (femaleVoice) utter.voice = femaleVoice;
+          } else if (jenisSuara === 'pria') {
+            const maleVoice = candidates.find((v) => maleKw.some((kw) => v.name.toLowerCase().includes(kw)));
+            if (maleVoice) utter.voice = maleVoice;
+          }
+        }
+
+        utter.onend = () => resolve();
+        utter.onerror = () => resolve();
+        window.speechSynthesis.speak(utter);
+      });
     }
   }
 }
