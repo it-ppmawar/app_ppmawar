@@ -483,7 +483,7 @@ export default function BellRutinPage() {
             </button>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] font-bold">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold">
             <span className="px-2.5 py-1 rounded-full bg-white/20 flex items-center gap-1">
               <Clock size={12} /> {nowWib.hari || '-'}, {nowWib.jam || '--:--'} WIB
             </span>
@@ -1007,7 +1007,7 @@ export default function BellRutinPage() {
               <Settings2 size={16} className="text-orange-500" /> Target TOA & Notifikasi (Sinkron Otomatis)
             </h3>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="font-bold text-gray-500 block mb-1">Bahasa TTS</label>
                 <select
@@ -1047,8 +1047,35 @@ export default function BellRutinPage() {
                   className="w-full px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
                 />
               </div>
-              <div>
-                <label className="font-bold text-gray-500 block mb-1">Volume ({Math.round(autoSync.volume * 100)}%)</label>
+            </div>
+
+            <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-4">
+              <div className="flex flex-wrap items-center gap-4 shrink-0">
+                <label className="flex items-center gap-2 font-bold text-gray-700 dark:text-gray-200 cursor-pointer whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={autoSync.kirim_toa}
+                    onChange={(e) => setAutoSync((p) => ({ ...p, kirim_toa: e.target.checked }))}
+                    className="rounded text-orange-500 shrink-0"
+                  />
+                  Bunyikan di APK / Web TOA
+                </label>
+                <label className="flex items-center gap-2 font-bold text-gray-700 dark:text-gray-200 cursor-pointer whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={autoSync.kirim_push}
+                    onChange={(e) => setAutoSync((p) => ({ ...p, kirim_push: e.target.checked }))}
+                    className="rounded text-orange-500 shrink-0"
+                  />
+                  Kirim Notifikasi Web Push & Banner
+                </label>
+              </div>
+              <div className="flex items-center gap-2.5 flex-1 min-w-[180px]">
+                <label className="font-bold text-gray-500 whitespace-nowrap shrink-0">
+                  Volume ({Math.round(autoSync.volume * 100)}%)
+                </label>
                 <input
                   type="range"
                   min={0.1}
@@ -1057,37 +1084,14 @@ export default function BellRutinPage() {
                   disabled={!canManage}
                   value={autoSync.volume}
                   onChange={(e) => setAutoSync((p) => ({ ...p, volume: Number(e.target.value) }))}
-                  className="w-full mt-2 accent-orange-500"
+                  className="flex-1 min-w-0 accent-orange-500"
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-4">
-              <label className="flex items-center gap-2 font-bold text-gray-700 dark:text-gray-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  disabled={!canManage}
-                  checked={autoSync.kirim_toa}
-                  onChange={(e) => setAutoSync((p) => ({ ...p, kirim_toa: e.target.checked }))}
-                  className="rounded text-orange-500"
-                />
-                Bunyikan di APK / Web TOA
-              </label>
-              <label className="flex items-center gap-2 font-bold text-gray-700 dark:text-gray-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  disabled={!canManage}
-                  checked={autoSync.kirim_push}
-                  onChange={(e) => setAutoSync((p) => ({ ...p, kirim_push: e.target.checked }))}
-                  className="rounded text-orange-500"
-                />
-                Kirim Notifikasi Web Push & Banner
-              </label>
-            </div>
-
             <div>
               <p className="font-bold text-gray-500 mb-1.5">Penerima Notifikasi Aplikasi:</p>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 {BELL_TARGET_ROLE_OPTIONS.map((r) => {
                   const checked = autoSync.target_roles.includes(r.id);
                   return (
@@ -1113,7 +1117,7 @@ export default function BellRutinPage() {
               <p className="font-bold text-gray-500 mb-1.5">
                 Target Perangkat TOA (kosongkan semua = seluruh asrama):
               </p>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   disabled={!canManage}
