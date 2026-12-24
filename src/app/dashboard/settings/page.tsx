@@ -846,7 +846,7 @@ export default function SettingsPage() {
             <Settings size={32} />
             Pengaturan Sistem
           </h1>
-          <p className="text-slate-300 mt-2 text-sm max-w-xl">
+          <p className="text-slate-300 mt-2 text-sm">
             Kontrol absensi otomatis dan preferensi sistem lainnya. 
             Sangat berguna untuk mengantisipasi libur panjang atau masa ujian.
           </p>
