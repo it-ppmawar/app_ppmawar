@@ -4,8 +4,8 @@
         <shape android:shape="rectangle">
             <solid android:color="@color/border_subtle" />
             <corners
-                android:bottomLeftRadius="18dp"
-                android:bottomRightRadius="18dp" />
+                android:bottomLeftRadius="16dp"
+                android:bottomRightRadius="16dp" />
         </shape>
     </item>
     <item android:bottom="1dp">
@@ -16,8 +16,8 @@
                 android:centerColor="#FF1F2937"
                 android:endColor="#FF111827" />
             <corners
-                android:bottomLeftRadius="17dp"
-                android:bottomRightRadius="17dp" />
+                android:bottomLeftRadius="15dp"
+                android:bottomRightRadius="15dp" />
         </shape>
     </item>
 </layer-list>

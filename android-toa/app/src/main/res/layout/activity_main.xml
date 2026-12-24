@@ -7,30 +7,30 @@
     android:background="@color/bg_deep"
     android:orientation="vertical">
 
-    <!-- Top Header -->
+    <!-- Top Header (presisi 1:1 dengan Dashboard: h=56dp, radius=16dp, px=12dp, logo=46dp, btn=44dp) -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="56dp"
         android:background="@drawable/bg_topbar"
         android:elevation="4dp"
         android:gravity="center_vertical"
-        android:minHeight="52dp"
+        android:minHeight="56dp"
         android:orientation="horizontal"
         android:paddingStart="12dp"
         android:paddingEnd="12dp"
-        android:paddingTop="4dp"
-        android:paddingBottom="5dp">
+        android:paddingTop="0dp"
+        android:paddingBottom="0dp">
 
         <FrameLayout
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
             android:background="@drawable/bg_octagon_logo">
 
             <ImageView
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:contentDescription="@string/app_name"
-                android:padding="6dp"
+                android:padding="5dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_ppma_emblem" />
         </FrameLayout>
@@ -53,7 +53,7 @@
                 android:maxLines="1"
                 android:text="Sistem TOA — PPMA"
                 android:textColor="@color/text_on_topbar"
-                android:textSize="14.5sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -63,23 +63,24 @@
                 android:layout_marginTop="2dp"
                 android:background="@drawable/bg_topbar_pill_amber"
                 android:includeFontPadding="false"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp"
                 android:text="Mati"
                 android:textColor="@color/topbar_pill_amber_text"
-                android:textSize="9.5sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
         <ImageButton
             android:id="@+id/btnThemeToggle"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="2dp"
             android:background="@drawable/bg_octagon_button"
             android:contentDescription="Ganti mode terang atau gelap"
-            android:padding="10dp"
+            android:padding="12dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_sun" />
     </LinearLayout>
@@ -971,35 +972,35 @@
                 android:layout_marginTop="14dp"
                 android:layout_marginBottom="8dp"
                 android:gravity="center"
-                android:text="Device ID: - · v1.1.4"
+                android:text="Device ID: - · v1.1.5"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
-    <!-- Bottom Bar -->
+    <!-- Bottom Bar (presisi 1:1 dengan Dashboard: h=62dp, radius=24dp, btn=44dp) -->
     <LinearLayout
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="62dp"
         android:background="@drawable/bg_bottombar"
         android:elevation="6dp"
         android:gravity="center_vertical"
-        android:minHeight="50dp"
+        android:minHeight="62dp"
         android:orientation="horizontal"
         android:paddingStart="12dp"
         android:paddingEnd="12dp"
-        android:paddingTop="4dp"
-        android:paddingBottom="4dp">
+        android:paddingTop="0dp"
+        android:paddingBottom="0dp">
 
         <ImageButton
             android:id="@+id/btnLogout"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="@drawable/bg_octagon_button_bottom"
             android:contentDescription="Keluar akun"
-            android:padding="10dp"
+            android:padding="11dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_logout" />
 
@@ -1022,7 +1023,7 @@
                 android:maxLines="1"
                 android:text="Petugas TOA"
                 android:textColor="@color/text_primary"
-                android:textSize="11.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -1036,13 +1037,13 @@
                 android:maxLines="1"
                 android:text="Petugas Panggilan"
                 android:textColor="@color/text_secondary"
-                android:textSize="10sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <FrameLayout
             android:id="@+id/wifiBadgeContainer"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="@drawable/bg_octagon_button_bottom"
             android:clickable="true"
             android:contentDescription="Status koneksi jaringan"
