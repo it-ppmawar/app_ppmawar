@@ -906,12 +906,12 @@ export default function SettingsPage() {
           {/* 1. Status Auto-Alpha Guru & Pembina */}
           <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-              <div>
+              <div className="flex-1 min-w-0">
                 <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
                   <Users size={20} className="text-blue-500" />
                   Status Auto-Alpha Guru & Pembina (Pengajar)
                 </h3>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-lg">
+                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                   Jika diaktifkan, sistem akan otomatis mencatat status &quot;Alpha&quot; untuk Guru/Pembina yang memiliki jadwal pada hari sebelumnya namun belum melakukan presensi setelah melewati waktu toleransi. Berlaku per-kategori sesuai pilihan di bawah.
                 </p>
               </div>
@@ -1008,12 +1008,12 @@ export default function SettingsPage() {
           {/* 2. Status Auto-Alpha Santri & Murid */}
           <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-              <div>
+              <div className="flex-1 min-w-0">
                 <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
                   <GraduationCap size={20} className="text-emerald-500" />
                   Status Auto-Alpha Santri & Murid (Kehadiran Siswa)
                 </h3>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-lg">
+                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                   Jika diaktifkan, sistem akan otomatis mencatat status &quot;Alpha&quot; bagi seluruh Santri/Murid pada jadwal yang belum memiliki absensi sama sekali setelah batas waktu toleransi. Jika dinonaktifkan, santri <strong>tidak akan otomatis dialpakan</strong> meskipun guru/pembina belum mengisi absen.
                 </p>
               </div>
@@ -1157,11 +1157,11 @@ export default function SettingsPage() {
           </div>
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700">
-            <div>
+            <div className="flex-1 min-w-0">
               <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
                 🏖️ Mode Libur Pesantren (Day Off / Libur Mendadak)
               </h3>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-lg">
+              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                 Jika diaktifkan, seluruh proses pencatatan alpa otomatis (Auto-Alpa) dan pengiriman notifikasi pengingat WA dijeda sementara selama masa liburan.
               </p>
             </div>
@@ -1325,12 +1325,12 @@ export default function SettingsPage() {
             </div>
           </div>
           
-          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
+          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
+            <div className="flex-1 min-w-0">
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300">Batas Jarak Radius (Meter)</label>
-              <p className="text-xs text-gray-500 mt-1 max-w-sm">Jarak maksimal Guru dari titik pesantren agar diizinkan menekan tombol Absen.</p>
+              <p className="text-xs text-gray-500 mt-1">Jarak maksimal Guru dari titik pesantren agar diizinkan menekan tombol Absen.</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <input 
                 type="number" 
                 min="10" 
@@ -1343,14 +1343,14 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
+          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
+            <div className="flex-1 min-w-0">
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300">Kunci Lokasi GPS pada Scan Kamera (QR &amp; Face AI)</label>
-              <p className="text-xs text-gray-500 mt-1 max-w-md">
+              <p className="text-xs text-gray-500 mt-1">
                 Wajibkan perangkat yang digunakan untuk scan kamera terverifikasi berada di dalam radius pesantren saat memindai kartu atau wajah santri.
               </p>
             </div>
-            <div>
+            <div className="shrink-0">
               <label className="relative inline-flex items-center cursor-pointer">
                 <input 
                   type="checkbox" 
@@ -1363,14 +1363,14 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
+          <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
+            <div className="flex-1 min-w-0">
               <label className="block text-sm font-bold text-gray-700 dark:text-gray-300">Catat Absensi Kamar Otomatis Saat Scan (QR &amp; Face AI)</label>
-              <p className="text-xs text-gray-500 mt-1 max-w-md">
+              <p className="text-xs text-gray-500 mt-1">
                 Jika nonaktif (disarankan), scan hanya mencatat pada jadwal yang sedang aktif saja dan menolak scan di luar jadwal. Aktifkan bila ingin setiap scan santri otomatis ikut tercatat di absensi kamar harian.
               </p>
             </div>
-            <div>
+            <div className="shrink-0">
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
@@ -2307,7 +2307,7 @@ export default function SettingsPage() {
           Periode Akademik &amp; Ketentuan Semester
         </h2>
 
-        <p className="text-sm text-gray-500 dark:text-gray-400 max-w-2xl">
+        <p className="text-sm text-gray-500 dark:text-gray-400">
           Atur semester dan tahun ajaran aktif yang menjadi <strong>default</strong> di seluruh halaman Penilaian, Raport, &amp; Siaran WA Guru, sekaligus tentukan rentang tanggal periode semester untuk perhitungan <strong>Rekapitulasi Presensi &amp; Kedisiplinan</strong> pada Raport.
         </p>
 
