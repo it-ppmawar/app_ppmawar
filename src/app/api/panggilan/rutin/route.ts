@@ -27,6 +27,7 @@ import {
   mapRowToBellRoutine,
 } from '@/lib/panggilan/ensurePanggilanRutinDB';
 import { resolveBellEntriesForDate } from '@/lib/panggilan/bellScheduler';
+import { checkServerTextFilter } from '@/lib/panggilan/textFilterServer';
 
 export const dynamic = 'force-dynamic';
 
@@ -172,6 +173,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Pilih nada bel atau isi teks pengumuman' }, { status: 400 });
     }
 
+    const filterCheck = await checkServerTextFilter([label, teksPanggilan]);
+    if (filterCheck.blocked) {
+      return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
+    }
+
     const hari = sanitizeHariList(body.hari);
     const targetAsrama = sanitizeStringList(body.target_asrama);
     const targetRoles = body.target_roles !== undefined
@@ -269,6 +275,11 @@ export async function PUT(request: Request) {
     }
     if (modeSuara === 'bell_and_tts' && !teksPanggilan && nadaBel === 'tanpa_bel') {
       return NextResponse.json({ error: 'Pilih nada bel atau isi teks pengumuman' }, { status: 400 });
+    }
+
+    const filterCheck = await checkServerTextFilter([label, teksPanggilan]);
+    if (filterCheck.blocked) {
+      return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
     }
 
     const hari = sanitizeHariList(body.hari);

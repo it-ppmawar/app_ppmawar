@@ -18,6 +18,7 @@ import {
 } from '@/lib/panggilan/bellChimes';
 import { ensurePanggilanRutinDB, mapRowToBellRoutine } from '@/lib/panggilan/ensurePanggilanRutinDB';
 import { dispatchBellEntry, ResolvedBellEntry } from '@/lib/panggilan/bellScheduler';
+import { checkServerTextFilter } from '@/lib/panggilan/textFilterServer';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,6 +93,11 @@ export async function POST(request: Request) {
           ? sanitizeTargetRoles(body.target_roles)
           : [...ALL_BELL_TARGET_ROLES],
       };
+    }
+
+    const filterCheck = await checkServerTextFilter([entry.label, entry.teks_panggilan]);
+    if (filterCheck.blocked) {
+      return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
     }
 
     const res = await dispatchBellEntry(entry, {

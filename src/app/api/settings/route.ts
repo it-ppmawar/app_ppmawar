@@ -9,6 +9,11 @@ import {
   sanitizeJamTerlarangConfig,
   validateJamTerlarangConfig,
 } from '@/lib/panggilan/jamTerlarang';
+import {
+  FILTER_UCAPAN_SETTING_KEY,
+  sanitizeFilterUcapanConfig,
+} from '@/lib/panggilan/textFilter';
+import { invalidateFilterUcapanCache } from '@/lib/panggilan/textFilterServer';
 
 const PUBLIC_SETTING_KEYS = [
   'mode_libur',
@@ -24,6 +29,7 @@ const PUBLIC_SETTING_KEYS = [
   'hijri_maghrib_fallback',
   'hijri_offset_hari',
   JAM_TERLARANG_SETTING_KEY,
+  FILTER_UCAPAN_SETTING_KEY,
   ...SEMESTER_SETTING_KEYS,
 ] as const;
 
@@ -129,6 +135,7 @@ export async function PUT(request: Request) {
       jeda_panggilan_pengurus,
       radius_panggilan_wali,
       jam_terlarang_panggilan,
+      filter_ucapan_tts,
       // Telegram Bot settings
       telegram_bot_token,
       telegram_notification_mode,
@@ -201,6 +208,15 @@ export async function PUT(request: Request) {
         .query('ALTER TABLE pengaturan_absensi_otomatis MODIFY nilai TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
         .catch(() => {});
       await upsertSetting(JAM_TERLARANG_SETTING_KEY, JSON.stringify(sanitizedJam));
+    }
+
+    if (filter_ucapan_tts !== undefined) {
+      const sanitizedFilter = sanitizeFilterUcapanConfig(filter_ucapan_tts);
+      await pool
+        .query('ALTER TABLE pengaturan_absensi_otomatis MODIFY nilai TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
+        .catch(() => {});
+      await upsertSetting(FILTER_UCAPAN_SETTING_KEY, JSON.stringify(sanitizedFilter));
+      invalidateFilterUcapanCache();
     }
 
     if (wa_scheduler_api_key !== undefined) {

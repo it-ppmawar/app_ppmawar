@@ -15,6 +15,12 @@ import {
   getSamplePreviewValues,
   renderPanggilanTemplate,
 } from '@/lib/panggilan/formatTemplate';
+import {
+  checkTextFilter,
+  DEFAULT_FILTER_UCAPAN_CONFIG,
+  FilterUcapanConfig,
+  sanitizeFilterUcapanConfig,
+} from '@/lib/panggilan/textFilter';
 import { Megaphone, Search, Send, Clock, CheckCircle2, Mic2, X, ChevronDown, RefreshCw, ExternalLink, BookOpen, User, Home, AlertCircle, Loader2, History, Trash2, Volume2, Filter, Wifi, Radio, Server, Wrench, MapPin, Navigation, ShieldAlert, BellRing } from 'lucide-react';
 
 interface Santri {
@@ -138,6 +144,7 @@ export default function PanggilanSantriPage() {
   const [jamTerlarangConfig, setJamTerlarangConfig] = useState<JamTerlarangConfig>(DEFAULT_JAM_TERLARANG_CONFIG);
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
   const [jamTerlarangStatus, setJamTerlarangStatus] = useState<JamTerlarangCheckResult | null>(null);
+  const [filterConfig, setFilterConfig] = useState<FilterUcapanConfig>(DEFAULT_FILTER_UCAPAN_CONFIG);
 
   // GPS / Geofence state
   const [pesantrenLoc, setPesantrenLoc] = useState<{ lat: number; lng: number; radius: number; wajib: boolean } | null>(null);
@@ -227,6 +234,9 @@ export default function PanggilanSantriPage() {
         }
         if (d.data.jam_terlarang_panggilan) {
           setJamTerlarangConfig(sanitizeJamTerlarangConfig(d.data.jam_terlarang_panggilan));
+        }
+        if (d.data.filter_ucapan_tts) {
+          setFilterConfig(sanitizeFilterUcapanConfig(d.data.filter_ucapan_tts));
         }
       }
     }).catch(() => {});
@@ -403,6 +413,13 @@ export default function PanggilanSantriPage() {
       return;
     }
 
+    // Cek filter ucapan tidak pantas (client-side, server tetap memvalidasi ulang)
+    const liveCheck = checkTextFilter([teksPanggilan, tujuan, pemanggil], filterConfig);
+    if (liveCheck.blocked) {
+      setErrorMsg(liveCheck.pesan);
+      return;
+    }
+
     // Validasi geofence untuk wali/alumni
     if (isWaliUser && pesantrenLoc?.wajib) {
       if (lokasiStatus === 'loading') {
@@ -514,12 +531,28 @@ export default function PanggilanSantriPage() {
     const isArabicScript = /[\u0600-\u06FF]/.test(textToPlay);
     const targetLang = isArabicScript ? 'ar' : (lang === 'ar' || lang === 'en' || lang === 'jv') ? lang : 'id';
 
+    const previewFilter = checkTextFilter(textToPlay, filterConfig);
+    if (previewFilter.blocked) {
+      setErrorMsg(previewFilter.pesan);
+      return;
+    }
+
     setIsPlayingPreview(true);
 
     try {
       const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}`;
       const res = await fetch(ttsUrl);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        if (res.status === 400) {
+          const errJson = await res.json().catch(() => null);
+          if (errJson?.filtered) {
+            setErrorMsg(errJson.error || 'Teks mengandung kata yang tidak pantas.');
+            setIsPlayingPreview(false);
+            return;
+          }
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
       const arrayBuffer = await res.arrayBuffer();
 
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -1102,6 +1135,16 @@ export default function PanggilanSantriPage() {
                 ? 'Anda dapat langsung mengetik teks bebas atau mengedit teks dari format sebelum mengirim ke TOA.'
                 : 'Anda dapat mengedit teks secara langsung sebelum mengirim.'}
             </p>
+            {(() => {
+              const liveWarn = checkTextFilter([teksPanggilan, tujuan, pemanggil], filterConfig);
+              if (!liveWarn.blocked) return null;
+              return (
+                <div className="mt-2 flex items-start gap-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-900/25 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 font-semibold">
+                  <ShieldAlert size={15} className="shrink-0 mt-0.5" />
+                  <span>{liveWarn.pesan}</span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Pengulangan */}
@@ -1175,6 +1218,7 @@ export default function PanggilanSantriPage() {
               !teksPanggilan.trim() ||
               cooldownSisa > 0 ||
               isBlockedByJamTerlarang ||
+              checkTextFilter([teksPanggilan, tujuan, pemanggil], filterConfig).blocked ||
               (pesantrenLoc?.wajib && isWaliUser &&
                 lokasiStatus !== 'success')
             }

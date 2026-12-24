@@ -827,7 +827,17 @@ export async function playBellTtsPreviewWeb(params: {
   try {
     const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}`;
     const res = await fetch(ttsUrl);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      if (res.status === 400) {
+        const errJson = await res.json().catch(() => null);
+        if (errJson?.filtered) {
+          throw Object.assign(new Error(errJson.error || 'Teks ditolak oleh filter ucapan.'), {
+            isFiltered: true,
+          });
+        }
+      }
+      throw new Error(`HTTP ${res.status}`);
+    }
     const arrayBuffer = await res.arrayBuffer();
 
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -865,7 +875,10 @@ export async function playBellTtsPreviewWeb(params: {
       };
       source.start(0);
     });
-  } catch {
+  } catch (err: any) {
+    if (err?.isFiltered) {
+      throw err;
+    }
     if ('speechSynthesis' in window) {
       await new Promise<void>((resolve) => {
         window.speechSynthesis.cancel();

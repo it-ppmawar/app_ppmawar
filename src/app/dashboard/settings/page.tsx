@@ -18,6 +18,17 @@ import {
   sanitizeJamTerlarangConfig,
   validateJamTerlarangConfig,
 } from '@/lib/panggilan/jamTerlarang';
+import {
+  checkTextFilter,
+  DEFAULT_BAD_WORDS_BY_LANG,
+  DEFAULT_FILTER_UCAPAN_CONFIG,
+  FILTER_LANG_LABELS,
+  FilterUcapanConfig,
+  FilterUcapanLangKey,
+  formatFilterWordList,
+  parseFilterWordList,
+  sanitizeFilterUcapanConfig,
+} from '@/lib/panggilan/textFilter';
 import { Settings, Power, Clock, Save, AlertTriangle, CheckCircle, Bell, RefreshCw, Calendar, Building2, Database, ChevronDown, ChevronUp, MessageSquare, Sheet, ExternalLink, Loader2, Megaphone, BookOpen, Users, MapPin, ShieldAlert, Send, GraduationCap, Plus, Trash2, RotateCcw } from 'lucide-react';
 import HijriCalendarSettingsCard from '@/components/settings/HijriCalendarSettingsCard';
 
@@ -113,6 +124,7 @@ export default function SettingsPage() {
     jeda_panggilan_pengurus: 2,
     radius_panggilan_wali: true,
     jam_terlarang_panggilan: DEFAULT_JAM_TERLARANG_CONFIG as JamTerlarangConfig,
+    filter_ucapan_tts: DEFAULT_FILTER_UCAPAN_CONFIG as FilterUcapanConfig,
     // Telegram Bot settings
     telegram_bot_token: '',
     telegram_bot_username: 'ppma_notif_bot',
@@ -130,6 +142,9 @@ export default function SettingsPage() {
   const [testWaResult, setTestWaResult] = useState<{ success?: boolean; message?: string } | null>(null);
   const [jamClockOffsetMs, setJamClockOffsetMs] = useState(0);
   const [jamPreviewNowMs, setJamPreviewNowMs] = useState<number | null>(null);
+  const [filterTestText, setFilterTestText] = useState('');
+  const [filterCustomDraft, setFilterCustomDraft] = useState('');
+  const [filterWhitelistDraft, setFilterWhitelistDraft] = useState('');
   const settingsCardRef = useRef<HTMLDivElement>(null);
   const settingsSubmitRowRef = useRef<HTMLDivElement>(null);
   const [isSettingsCardVisible, setIsSettingsCardVisible] = useState(false);
@@ -301,6 +316,7 @@ export default function SettingsPage() {
           jeda_panggilan_pengurus: isNaN(parseInt(json.data.jeda_panggilan_pengurus)) ? 2 : parseInt(json.data.jeda_panggilan_pengurus),
           radius_panggilan_wali: json.data.radius_panggilan_wali !== '0',
           jam_terlarang_panggilan: sanitizeJamTerlarangConfig(json.data.jam_terlarang_panggilan),
+          filter_ucapan_tts: sanitizeFilterUcapanConfig(json.data.filter_ucapan_tts),
           // Telegram Bot settings
           telegram_bot_token: json.data.telegram_bot_token || '',
           telegram_bot_username: json.data.telegram_bot_username || 'ppma_notif_bot',
@@ -313,6 +329,9 @@ export default function SettingsPage() {
           telegram_auto_notif_wali: json.data.telegram_auto_notif_wali !== '0',
         });
         // Periode Akademik Aktif & Ketentuan Tanggal Semester
+        const loadedFilter = sanitizeFilterUcapanConfig(json.data.filter_ucapan_tts);
+        setFilterCustomDraft(formatFilterWordList(loadedFilter.kata_terlarang_tambahan));
+        setFilterWhitelistDraft(formatFilterWordList(loadedFilter.kata_pengecualian));
         if (json.data.semester_aktif) setSemesterAktif(json.data.semester_aktif);
         if (json.data.tahun_ajaran_aktif) setTahunAjaranAktif(json.data.tahun_ajaran_aktif);
         if (
@@ -511,6 +530,13 @@ export default function SettingsPage() {
 
   const handleClearJamSlotDays = (slotId: string) => {
     handleUpdateJamSlot(slotId, { hari: [] });
+  };
+
+  const updateFilterUcapan = (updater: (prev: FilterUcapanConfig) => FilterUcapanConfig) => {
+    setSettings(prev => ({
+      ...prev,
+      filter_ucapan_tts: updater(prev.filter_ucapan_tts),
+    }));
   };
 
   useEffect(() => {
@@ -2234,6 +2260,199 @@ export default function SettingsPage() {
                     </span>
                   </div>
                 )}
+              </div>
+            );
+          })()}
+
+          {/* Pengaturan Filter Ucapan & Kata Tidak Pantas (TOA / TTS) */}
+          {(() => {
+            const filterCfg = settings.filter_ucapan_tts;
+            const activeLangCount = FILTER_LANG_LABELS.filter(l => filterCfg.saring_bahasa[l.id]).length;
+            const filterTestResult = filterTestText.trim()
+              ? checkTextFilter(filterTestText, filterCfg)
+              : null;
+
+            return (
+              <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 sm:p-6 shadow-sm space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                      <ShieldAlert size={20} />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-extrabold text-gray-900 dark:text-white flex flex-wrap items-center gap-2">
+                        Filter Ucapan & Kata Tidak Pantas (TOA / TTS)
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 whitespace-nowrap">
+                          Mode: Tolak Penuh (Block)
+                        </span>
+                      </h3>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        Menyaring cacian dan kata tidak pantas di seluruh jalur Panggilan Santri, Format Panggilan, Jadwal Bell, dan audio TTS agar tidak disiarkan lewat TOA maupun tercatat di riwayat.
+                      </p>
+                    </div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0 self-start">
+                    <input
+                      type="checkbox"
+                      checked={filterCfg.aktif}
+                      onChange={e => updateFilterUcapan(prev => ({ ...prev, aktif: e.target.checked }))}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
+                    <span className="ml-2 text-xs font-bold text-gray-700 dark:text-gray-200 whitespace-nowrap">
+                      {filterCfg.aktif ? 'Aktif' : 'Nonaktif'}
+                    </span>
+                  </label>
+                </div>
+
+                {/* Ringkasan & Sumber Daftar Kata Bawaan */}
+                <div className="space-y-3 pt-2 border-t border-gray-100 dark:border-gray-700">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs font-bold text-gray-700 dark:text-gray-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={filterCfg.gunakan_daftar_bawaan}
+                        onChange={e =>
+                          updateFilterUcapan(prev => ({ ...prev, gunakan_daftar_bawaan: e.target.checked }))
+                        }
+                        className="rounded text-amber-500"
+                      />
+                      <span>Gunakan Daftar Kata Bawaan Sistem</span>
+                    </label>
+                    <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 text-[11px] font-bold">
+                      <span className="px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 whitespace-nowrap">
+                        {filterCfg.gunakan_daftar_bawaan ? `${activeLangCount}/4 bahasa aktif` : 'Daftar bawaan mati'}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 whitespace-nowrap">
+                        +{filterCfg.kata_terlarang_tambahan.length} tambahan
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+                        {filterCfg.kata_pengecualian.length} pengecualian
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {FILTER_LANG_LABELS.map(lang => {
+                      const checked = filterCfg.saring_bahasa[lang.id];
+                      return (
+                        <button
+                          key={lang.id}
+                          type="button"
+                          disabled={!filterCfg.gunakan_daftar_bawaan}
+                          onClick={() =>
+                            updateFilterUcapan(prev => ({
+                              ...prev,
+                              saring_bahasa: {
+                                ...prev.saring_bahasa,
+                                [lang.id]: !prev.saring_bahasa[lang.id as FilterUcapanLangKey],
+                              },
+                            }))
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer disabled:opacity-45 ${
+                            checked && filterCfg.gunakan_daftar_bawaan
+                              ? 'bg-amber-500 text-white border-amber-500'
+                              : 'bg-gray-50 dark:bg-gray-700 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-600'
+                          }`}
+                        >
+                          {lang.label} ({DEFAULT_BAD_WORDS_BY_LANG[lang.id].length})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Daftar Tambahan & Pengecualian Admin */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-gray-700 dark:text-gray-200 block">
+                      Kata / Frasa Terlarang Tambahan
+                    </label>
+                    <textarea
+                      dir="auto"
+                      rows={4}
+                      value={filterCustomDraft}
+                      onChange={e => {
+                        const raw = e.target.value;
+                        setFilterCustomDraft(raw);
+                        updateFilterUcapan(prev => ({
+                          ...prev,
+                          kata_terlarang_tambahan: parseFilterWordList(raw),
+                        }));
+                      }}
+                      placeholder={'Satu kata/frasa per baris atau pisahkan dengan koma\nContoh:\nkata kasar lain\nfrasa tidak pantas'}
+                      className="w-full px-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/60 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    />
+                    <p className="text-[11px] text-gray-400">
+                      Mendukung bahasa Indonesia, Jawa, Arab, dan Inggris. Variasi huruf angka/spasi palsu ikut tersaring otomatis.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-gray-700 dark:text-gray-200 block">
+                      Kata / Frasa Pengecualian (Whitelist)
+                    </label>
+                    <textarea
+                      dir="auto"
+                      rows={4}
+                      value={filterWhitelistDraft}
+                      onChange={e => {
+                        const raw = e.target.value;
+                        setFilterWhitelistDraft(raw);
+                        updateFilterUcapan(prev => ({
+                          ...prev,
+                          kata_pengecualian: parseFilterWordList(raw),
+                        }));
+                      }}
+                      placeholder={'Satu kata/frasa per baris atau pisahkan dengan koma\nContoh:\nnama desa tertentu\nnama santri'}
+                      className="w-full px-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/60 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    />
+                    <p className="text-[11px] text-gray-400">
+                      Gunakan bila ada istilah, nama tempat, atau nama santri normal yang tidak sengaja ikut terblokir.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Uji Saringan Langsung */}
+                <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 space-y-2 text-xs">
+                  <label className="font-bold text-gray-700 dark:text-gray-200 block">
+                    Uji Saringan Langsung (tidak memutar suara / tidak masuk riwayat)
+                  </label>
+                  <input
+                    dir="auto"
+                    type="text"
+                    value={filterTestText}
+                    onChange={e => setFilterTestText(e.target.value)}
+                    placeholder="Ketik kalimat untuk menguji apakah lolos atau ditolak..."
+                    className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                  {filterTestResult && (
+                    <div
+                      className={`px-3 py-2 rounded-lg border font-semibold flex items-start gap-2 ${
+                        filterTestResult.blocked
+                          ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                          : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                      }`}
+                    >
+                      {filterTestResult.blocked ? (
+                        <>
+                          <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                          <span>
+                            Ditolak ({filterTestResult.maskedWords.join(', ')}) — sumber: {filterTestResult.matchedSources.join(', ')}.
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle size={14} className="shrink-0 mt-0.5" />
+                          <span>Lolos saringan — aman disiarkan melalui TOA / TTS.</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <p className="text-[11px] text-gray-400">
+                    Klik &quot;Simpan Semua Pengaturan&quot; agar perubahan daftar kata langsung berlaku di seluruh aplikasi.
+                  </p>
+                </div>
               </div>
             );
           })()}

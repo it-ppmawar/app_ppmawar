@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/jwt';
 import { RowDataPacket } from 'mysql2';
 import { injectPemanggilIntoTemplate } from '@/lib/panggilan/formatTemplate';
+import { checkServerTextFilter } from '@/lib/panggilan/textFilterServer';
 
 const PEMANGGIL_MIGRATION_KEY = 'format_panggilan_pemanggil_v1';
 let pemanggilMigrationChecked = false;
@@ -82,6 +83,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'nama dan template wajib diisi' }, { status: 400 });
     }
 
+    const filterCheck = await checkServerTextFilter([nama, template]);
+    if (filterCheck.blocked) {
+      return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
+    }
+
     const [result]: any = await pool.execute(
       'INSERT INTO format_panggilan (nama, bahasa, jenis_suara, template, urutan) VALUES (?, ?, ?, ?, ?)',
       [nama, bahasa || 'id', jenis_suara || 'auto', template, urutan || 0]
@@ -106,6 +112,11 @@ export async function PUT(request: Request) {
 
     const { id, nama, bahasa, jenis_suara, template, urutan, aktif } = await request.json();
     if (!id) return NextResponse.json({ error: 'ID diperlukan' }, { status: 400 });
+
+    const filterCheck = await checkServerTextFilter([nama, template]);
+    if (filterCheck.blocked) {
+      return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
+    }
 
     await pool.execute(
       'UPDATE format_panggilan SET nama=?, bahasa=?, jenis_suara=?, template=?, urutan=?, aktif=? WHERE id=?',

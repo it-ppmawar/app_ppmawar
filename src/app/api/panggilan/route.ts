@@ -12,6 +12,7 @@ import {
 } from '@/lib/panggilan/jamTerlarang';
 import { sendPanggilanPushToPetugas } from '@/lib/panggilan/sendPanggilanPush';
 import { resolveAsrama } from '@/lib/auth/resolveAsrama';
+import { checkServerTextFilter } from '@/lib/panggilan/textFilterServer';
 
 const ALLOWED_ROLES = ['admin', 'staff', 'pengasuh', 'pengurus_asrama', 'wali_murid', 'wali_alumni', 'petugas_panggilan', 'petugas_panggilan_umum', 'petugas'];
 
@@ -178,6 +179,18 @@ export async function POST(request: Request) {
     const cleanTeks = typeof teks_panggilan === 'string' ? teks_panggilan.trim() : '';
     if (!cleanTeks) {
       return NextResponse.json({ error: 'Teks panggilan wajib diisi' }, { status: 400 });
+    }
+
+    const filterCheck = await checkServerTextFilter([cleanTeks, tujuan, body.pemanggil]);
+    if (filterCheck.blocked) {
+      return NextResponse.json(
+        {
+          error: filterCheck.pesan,
+          filtered: true,
+          matched_masked: filterCheck.maskedWords,
+        },
+        { status: 400 }
+      );
     }
 
     // Ambil bahasa & jenis_suara dari format (jika format_id diisi), dengan fallback dari request

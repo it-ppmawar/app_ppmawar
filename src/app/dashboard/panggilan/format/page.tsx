@@ -192,7 +192,16 @@ export default function FormatPanggilanPage() {
     try {
       const ttsUrl = `/api/tts?text=${encodeURIComponent(preview)}&lang=${encodeURIComponent(targetLang)}`;
       const res = await fetch(ttsUrl);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        if (res.status === 400) {
+          const errJson = await res.json().catch(() => null);
+          if (errJson?.filtered) {
+            setErrorMsg(errJson.error || 'Teks mengandung kata yang tidak pantas.');
+            return;
+          }
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
       const arrayBuffer = await res.arrayBuffer();
 
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;

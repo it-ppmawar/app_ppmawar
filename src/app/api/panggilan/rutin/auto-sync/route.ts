@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/auth/jwt';
 import { getRequestToken } from '@/lib/auth/requestToken';
 import { sanitizeBellAutoSyncConfig } from '@/lib/panggilan/bellChimes';
+import { checkServerTextFilter } from '@/lib/panggilan/textFilterServer';
 import {
   ensurePanggilanRutinDB,
   getBellAutoSyncConfig,
@@ -40,6 +41,20 @@ export async function PUT(request: Request) {
     await ensurePanggilanRutinDB();
     const body = await request.json().catch(() => ({}));
     const config = sanitizeBellAutoSyncConfig(body);
+    const filterCheck = await checkServerTextFilter([
+      config.madin.teks_sebelum,
+      config.madin.teks_mulai,
+      config.madin.teks_selesai,
+      config.quran.teks_sebelum,
+      config.quran.teks_mulai,
+      config.quran.teks_selesai,
+      config.kegiatan.teks_sebelum,
+      config.kegiatan.teks_mulai,
+      config.kegiatan.teks_selesai,
+    ]);
+    if (filterCheck.blocked) {
+      return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
+    }
     await saveBellAutoSyncConfig(config);
     const version = await getBellScheduleVersion();
 

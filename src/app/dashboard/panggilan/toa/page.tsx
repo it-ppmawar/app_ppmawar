@@ -186,7 +186,16 @@ async function playTTS(
   try {
     const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}`;
     const response = await fetch(ttsUrl);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      if (response.status === 400) {
+        const errJson = await response.json().catch(() => null);
+        if (errJson?.filtered) {
+          console.warn('[playTTS] Ditolak oleh filter ucapan:', errJson.error);
+          return;
+        }
+      }
+      throw new Error(`HTTP ${response.status}`);
+    }
     const arrayBuffer = await response.arrayBuffer();
 
     const ctx = getAudioContext();

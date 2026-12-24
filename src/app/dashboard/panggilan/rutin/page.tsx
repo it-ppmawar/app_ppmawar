@@ -269,6 +269,10 @@ export default function BellRutinPage() {
     setPreviewingTts(key);
     try {
       await playBellTtsPreviewWeb(params);
+    } catch (err: any) {
+      if (err?.isFiltered) {
+        setErrorMsg(err.message || 'Teks mengandung kata yang tidak pantas.');
+      }
     } finally {
       setPreviewingTts((prev) => (prev === key ? null : prev));
     }

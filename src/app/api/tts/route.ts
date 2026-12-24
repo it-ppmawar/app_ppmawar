@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { checkServerTextFilter } from '@/lib/panggilan/textFilterServer';
 
 function splitTextIntoChunks(text: string, maxLength = 180): string[] {
   const clean = text.trim().replace(/\s+/g, ' ');
@@ -44,6 +45,18 @@ export async function GET(req: NextRequest) {
 
   if (!text.trim()) {
     return NextResponse.json({ error: 'Text is required' }, { status: 400 });
+  }
+
+  const filterCheck = await checkServerTextFilter(text);
+  if (filterCheck.blocked) {
+    return NextResponse.json(
+      {
+        error: filterCheck.pesan,
+        filtered: true,
+        matched_masked: filterCheck.maskedWords,
+      },
+      { status: 400 }
+    );
   }
 
   const chunks = splitTextIntoChunks(text, 180);
