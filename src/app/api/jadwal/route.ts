@@ -246,6 +246,8 @@ export async function PUT(request: Request) {
     if (updates.length > 0) {
       params.push(...ids);
       await pool.execute(query, params);
+      const { bumpBellScheduleVersion } = await import('@/lib/panggilan/ensurePanggilanRutinDB');
+      await bumpBellScheduleVersion().catch(() => {});
     }
 
     return NextResponse.json({ success: true, message: 'Jadwal berhasil diperbarui' });
@@ -296,6 +298,9 @@ export async function POST(request: Request) {
       }
     }
 
+    const { bumpBellScheduleVersion } = await import('@/lib/panggilan/ensurePanggilanRutinDB');
+    await bumpBellScheduleVersion().catch(() => {});
+
     return NextResponse.json({
       success: true,
       message: hariList.length > 1
@@ -338,6 +343,8 @@ export async function DELETE(request: Request) {
     }
 
     await pool.execute(query, [id]);
+    const { bumpBellScheduleVersion } = await import('@/lib/panggilan/ensurePanggilanRutinDB');
+    await bumpBellScheduleVersion().catch(() => {});
 
     return NextResponse.json({ success: true, message: 'Jadwal berhasil dihapus' });
   } catch (error: any) {

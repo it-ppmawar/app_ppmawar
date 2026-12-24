@@ -3,7 +3,13 @@ const next = require('next');
 const cron = require('node-cron');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { execSync } = require('child_process');
+
+// Secret internal in-process untuk endpoint cron bell madrasah
+if (!process.env.BELL_INTERNAL_SECRET) {
+  process.env.BELL_INTERNAL_SECRET = crypto.randomBytes(24).toString('hex');
+}
 
 
 // Load environment variables manually for the custom server
@@ -25,6 +31,32 @@ app.prepare().then(() => {
 
   // Middleware (Hanya gunakan jika membuat API custom murni Express)
   // Jangan gunakan express.json() secara global karena akan merusak Next.js API Routes (App Router)
+
+  // --- BELL / PANGGILAN RUTIN MADRASAH (setiap 1 menit WIB) ---
+  let bellTickRunning = false;
+  cron.schedule('* * * * *', async () => {
+    if (bellTickRunning) return;
+    bellTickRunning = true;
+    try {
+      const fetchUrl = `http://127.0.0.1:${port}/api/panggilan/rutin/tick`;
+      const res = await fetch(fetchUrl, {
+        method: 'POST',
+        headers: {
+          'x-bell-secret': process.env.BELL_INTERNAL_SECRET || process.env.CRON_SECRET || '',
+        },
+      });
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        if (json && json.due_count > 0) {
+          console.log(`[CRON BELL] ${json.jam} WIB — ${json.due_count} jadwal dipicu.`);
+        }
+      }
+    } catch (err) {
+      console.error('[CRON BELL] Error:', err.message);
+    } finally {
+      bellTickRunning = false;
+    }
+  }, { timezone: 'Asia/Jakarta' });
 
   // --- AUTO-ALPHA GURU & SANTRI (pukul 23:00 WIB) ---
   // Jalankan setiap malam pukul 23:00 untuk mencatat Alpha otomatis bagi jadwal yang sudah lewat

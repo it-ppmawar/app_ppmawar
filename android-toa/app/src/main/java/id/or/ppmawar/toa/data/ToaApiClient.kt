@@ -94,7 +94,7 @@ object ToaApiClient {
         token: String,
         deviceId: String,
         asrama: String
-    ): Result<List<PanggilanItem>> {
+    ): Result<PollResult> {
         return runCatching {
             val url = "${ToaPrefs.normalizeUrl(serverUrl)}/api/panggilan/toa/poll"
             val payload = JSONObject().apply {
@@ -104,7 +104,7 @@ object ToaApiClient {
             val req = Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
-                .header("User-Agent", "PpMawarTOA-Android/1.1")
+                .header("User-Agent", "PpMawarTOA-Android/1.2")
                 .post(payload.toString().toRequestBody(JSON_MEDIA))
                 .build()
 
@@ -121,7 +121,49 @@ object ToaApiClient {
                     val obj = arr.optJSONObject(i) ?: continue
                     items.add(parsePanggilan(obj))
                 }
-                items
+                val bellVersion = json.optString("bell_schedule_version", "")
+                PollResult(items = items, bellScheduleVersion = bellVersion)
+            }
+        }
+    }
+
+    fun fetchBellSchedule(
+        serverUrl: String,
+        token: String,
+        asrama: String
+    ): Result<BellSyncResponse> {
+        return runCatching {
+            val uriBuilder = Uri.parse("${ToaPrefs.normalizeUrl(serverUrl)}/api/panggilan/rutin/sync")
+                .buildUpon()
+            if (asrama.isNotBlank()) {
+                uriBuilder.appendQueryParameter("asrama", asrama)
+            }
+            val req = Request.Builder()
+                .url(uriBuilder.build().toString())
+                .header("Authorization", "Bearer $token")
+                .header("User-Agent", "PpMawarTOA-Android/1.2")
+                .get()
+                .build()
+
+            apiClient.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val json = parseJsonObject(raw)
+                if (!res.isSuccessful || !json.optBoolean("success", false)) {
+                    val err = json.optString("error", "Sync bell gagal (HTTP ${res.code})")
+                    throw ApiHttpException(res.code, err)
+                }
+                val arr = json.optJSONArray("items") ?: JSONArray()
+                val items = ArrayList<BellScheduleItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    items.add(parseBellScheduleItem(obj))
+                }
+                BellSyncResponse(
+                    scheduleVersion = json.optString("schedule_version", "1"),
+                    serverTimeMs = json.optLong("server_time_ms", System.currentTimeMillis()),
+                    modeLibur = json.optBoolean("mode_libur", false),
+                    items = items
+                )
             }
         }
     }
@@ -250,6 +292,8 @@ object ToaApiClient {
     }
 
     fun parsePanggilan(obj: JSONObject): PanggilanItem {
+        val volRaw = if (obj.isNull("volume")) -1f else obj.optString("volume", "-1").toFloatOrNull() ?: -1f
+        val rateRaw = if (obj.isNull("rate")) -1f else obj.optString("rate", "-1").toFloatOrNull() ?: -1f
         return PanggilanItem(
             id = obj.optInt("id", -1),
             santriNama = obj.optString("santri_nama", "Panggilan"),
@@ -263,7 +307,34 @@ object ToaApiClient {
             jenisSuara = obj.optString("jenis_suara", "pria").ifBlank { "pria" },
             status = obj.optString("status", "pending"),
             jamPanggilan = obj.optString("jam_panggilan", ""),
-            namaPemanggil = if (obj.isNull("nama_pemanggil")) "" else obj.optString("nama_pemanggil", "")
+            namaPemanggil = if (obj.isNull("nama_pemanggil")) "" else obj.optString("nama_pemanggil", ""),
+            tipePanggilan = if (obj.isNull("tipe_panggilan")) "santri" else obj.optString("tipe_panggilan", "santri").ifBlank { "santri" },
+            nadaBel = if (obj.isNull("nada_bel")) "chime_default" else obj.optString("nada_bel", "chime_default").ifBlank { "chime_default" },
+            modeSuara = if (obj.isNull("mode_suara")) "bell_and_tts" else obj.optString("mode_suara", "bell_and_tts").ifBlank { "bell_and_tts" },
+            volume = volRaw,
+            rate = rateRaw,
+            rutinKey = if (obj.isNull("rutin_key")) "" else obj.optString("rutin_key", "")
+        )
+    }
+
+    fun parseBellScheduleItem(obj: JSONObject): BellScheduleItem {
+        val volRaw = if (obj.isNull("volume")) 1.0f else obj.optString("volume", "1.0").toFloatOrNull() ?: 1.0f
+        val rateRaw = if (obj.isNull("rate")) 0.88f else obj.optString("rate", "0.88").toFloatOrNull() ?: 0.88f
+        return BellScheduleItem(
+            rutinKey = obj.optString("rutin_key", ""),
+            label = obj.optString("label", "Bell Madrasah"),
+            sumber = obj.optString("sumber", "custom"),
+            tanggal = obj.optString("tanggal", ""),
+            jam = obj.optString("jam", ""),
+            triggerEpochMs = obj.optLong("trigger_epoch_ms", 0L),
+            modeSuara = obj.optString("mode_suara", "bell_and_tts").ifBlank { "bell_and_tts" },
+            nadaBel = obj.optString("nada_bel", "chime_default").ifBlank { "chime_default" },
+            teksPanggilan = if (obj.isNull("teks_panggilan")) "" else obj.optString("teks_panggilan", ""),
+            bahasa = obj.optString("bahasa", "id").ifBlank { "id" },
+            jenisSuara = obj.optString("jenis_suara", "pria").ifBlank { "pria" },
+            pengulangan = obj.optInt("pengulangan", 1).coerceIn(1, 5),
+            volume = volRaw.coerceIn(0f, 1f),
+            rate = rateRaw.coerceIn(0.6f, 1.3f)
         )
     }
 

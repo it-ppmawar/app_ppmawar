@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
+import { ensurePanggilanRutinDB } from '@/lib/panggilan/ensurePanggilanRutinDB';
 
 export async function GET() {
   try {
@@ -132,10 +133,12 @@ export async function GET() {
       `);
     }
 
+    await ensurePanggilanRutinDB();
+
     return NextResponse.json({
       success: true,
-      message: 'Tabel panggilan_santri, format_panggilan, dan panggilan_devices berhasil dibuat/diperbarui.',
-      tables: ['panggilan_santri', 'format_panggilan', 'panggilan_devices'],
+      message: 'Tabel panggilan_santri, format_panggilan, panggilan_devices, panggilan_rutin, dan panggilan_rutin_log berhasil dibuat/diperbarui.',
+      tables: ['panggilan_santri', 'format_panggilan', 'panggilan_devices', 'panggilan_rutin', 'panggilan_rutin_log'],
       default_formats: 11,
       languages: ['Indonesia Baku', 'Arab Fasih', 'Jawa Halus', 'Inggris Native'],
       voice_options: ['Pria', 'Wanita', 'Auto'],

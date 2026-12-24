@@ -19,6 +19,11 @@ import {
   getSamplePreviewValues,
   renderPanggilanTemplate,
 } from '@/lib/panggilan/formatTemplate';
+import {
+  NadaBelId,
+  playBellChimeWeb,
+  sanitizeNadaBel,
+} from '@/lib/panggilan/bellChimes';
 
 interface Panggilan {
   id: number;
@@ -31,8 +36,12 @@ interface Panggilan {
   pengulangan?: number;
   bahasa?: string;          // 'id' | 'ar' | 'jv' | 'en'
   jenis_suara?: string;     // 'pria' | 'wanita' | 'auto'
-  volume?: number;
-  rate?: number;
+  tipe_panggilan?: string;  // 'santri' | 'pengumuman' | 'bell_rutin' | 'bell_auto'
+  nada_bel?: string;
+  mode_suara?: string;      // 'bell_and_tts' | 'bell_only' | 'tts_only'
+  rutin_key?: string;
+  volume?: number | string;
+  rate?: number | string;
   status?: string;
 }
 
@@ -343,16 +352,33 @@ class AudioQueue {
     const reqBahasa = p.bahasa || 'id';
     const reqJenis  = p.jenis_suara || 'pria'; // Selalu sinkron dari sender (Pria Murni)
 
-    const vol  = p.volume ?? ((window as any).__toa_volume ?? 1.0);
-    const rate = p.rate   ?? ((window as any).__toa_rate   ?? 0.88);
+    const parsedVol = p.volume !== undefined && p.volume !== null ? Number(p.volume) : NaN;
+    const parsedRate = p.rate !== undefined && p.rate !== null ? Number(p.rate) : NaN;
+    const vol  = Number.isFinite(parsedVol) && parsedVol >= 0 ? parsedVol : ((window as any).__toa_volume ?? 1.0);
+    const rate = Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : ((window as any).__toa_rate ?? 0.88);
     const useChime = (window as any).__toa_chime !== false;
 
-    if (useChime && vol > 0) {
-      await playAttentionChime(vol);
+    const isBell = Boolean(p.tipe_panggilan && p.tipe_panggilan.startsWith('bell'));
+    const modeSuara = p.mode_suara || 'bell_and_tts';
+    const rawNada: NadaBelId = sanitizeNadaBel(p.nada_bel || 'chime_default');
+    const teksBersih = String(p.teks_panggilan || '').trim();
+
+    if (modeSuara === 'bell_only') {
+      if (vol > 0) {
+        const bellNada: NadaBelId = rawNada === 'tanpa_bel' ? 'chime_default' : rawNada;
+        await playBellChimeWeb(bellNada, vol, getAudioContext());
+      }
+      return;
     }
 
+    if (modeSuara !== 'tts_only' && rawNada !== 'tanpa_bel' && (isBell || useChime) && vol > 0) {
+      await playBellChimeWeb(rawNada, vol, getAudioContext());
+    }
+
+    if (!teksBersih) return;
+
     for (let i = 0; i < repeat; i++) {
-      await playTTS(p.teks_panggilan, reqBahasa, reqJenis, vol, rate);
+      await playTTS(teksBersih, reqBahasa, reqJenis, vol, rate);
       if (i < repeat - 1) {
         await new Promise(r => setTimeout(r, 800));
       }

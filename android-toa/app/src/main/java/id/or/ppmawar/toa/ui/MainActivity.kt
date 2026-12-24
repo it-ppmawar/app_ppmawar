@@ -256,6 +256,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnRefreshLogs.setOnClickListener {
             fetchTodayCalls()
+            if (ToaForegroundService.isRunning && prefs.serviceEnabled) {
+                sendServiceAction(ToaForegroundService.ACTION_SYNC_BELLS)
+            }
         }
 
         binding.btnCopyLogs.setOnClickListener {
@@ -264,6 +267,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("PpMawar TOA v${BuildConfig.VERSION_NAME} (${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE})")
                 appendLine("DeviceID: ${prefs.deviceId} | Asrama: ${prefs.selectedAsrama.ifBlank { "Semua" }}")
                 appendLine("Status: ${snap.connectionStatus} | Poll: ${snap.lastPollTime} | MediaSession: ${snap.mediaSessionActive} | Doze: ${snap.dozeActive}")
+                appendLine("Bell: ${snap.nextBellTime.ifBlank { "-" }} ${snap.nextBellLabel} (${snap.todayBellCount} hari ini, sync ${snap.lastBellSyncTime})")
                 appendLine("ExactAlarm: ${WatchdogReceiver.canUseExactAlarm(this@MainActivity)} | AggressiveDoze: ${prefs.aggressiveDozeMode}")
                 appendLine("---")
                 snap.diagnosticLogs.forEach { appendLine(it) }
@@ -328,7 +332,8 @@ class MainActivity : AppCompatActivity() {
                 binding.heroBadge.setBackgroundResource(R.drawable.bg_circle_emerald)
                 binding.tvHeroTitle.text = if (call != null) "Menyiarkan Panggilan..." else "Siaga TOA Aktif 24 Jam"
                 val btNote = if (snap.btKeepAliveActive) "Bluetooth Keep-Alive aktif." else "Menunggu panggilan masuk."
-                binding.tvHeroDesc.text = "Terhubung ke server (${prefs.selectedAsrama.ifBlank { "Semua Asrama" }}). $btNote"
+                val bellNote = if (snap.nextBellTime.isNotBlank()) " Bell berikutnya: ${snap.nextBellTime} (${snap.nextBellLabel})." else ""
+                binding.tvHeroDesc.text = "Terhubung ke server (${prefs.selectedAsrama.ifBlank { "Semua Asrama" }}). $btNote$bellNote"
                 binding.btnToggleService.text = "Hentikan Siaga TOA"
                 binding.btnToggleService.backgroundTintList =
                     ContextCompat.getColorStateList(this, R.color.status_red)
@@ -378,7 +383,8 @@ class MainActivity : AppCompatActivity() {
 
         val msLabel = if (snap.mediaSessionActive) "Aktif" else "Mati"
         val dozeLabel = if (snap.dozeActive) "Tidur" else "Bangun"
-        binding.tvDiagSummary.text = "Poll: ${snap.lastPollTime} · MediaSession: $msLabel · Doze: $dozeLabel"
+        val bellSummary = if (snap.nextBellTime.isNotBlank()) " · Bell: ${snap.nextBellTime} (${snap.todayBellCount}/hr)" else " · Bell: ${snap.todayBellCount}/hr"
+        binding.tvDiagSummary.text = "Poll: ${snap.lastPollTime} · MediaSession: $msLabel · Doze: $dozeLabel$bellSummary"
         binding.tvDiagLogs.text = if (snap.diagnosticLogs.isEmpty()) {
             "Belum ada aktivitas."
         } else {

@@ -43,12 +43,17 @@ class ToaAudioPlayer(private val context: Context) {
     fun playPanggilan(item: PanggilanItem, prefs: ToaPrefs) {
         skipFlag.set(false)
         val text = item.teksPanggilan.trim()
-        if (text.isBlank()) return
+        val isBell = item.tipePanggilan.startsWith("bell")
+        val modeSuara = item.modeSuara.ifBlank { "bell_and_tts" }
+        val nadaBel = item.nadaBel.ifBlank { "chime_default" }
+        val isBellOnly = modeSuara == "bell_only"
 
-        val volume = prefs.volume.coerceIn(0f, 1f)
+        if (!isBellOnly && text.isBlank() && nadaBel == "tanpa_bel") return
+
+        val volume = (if (item.volume >= 0f) item.volume else prefs.volume).coerceIn(0f, 1f)
         if (volume <= 0f) return
 
-        val rate = prefs.speechRate.coerceIn(0.6f, 1.3f)
+        val rate = (if (item.rate > 0f) item.rate else prefs.speechRate).coerceIn(0.6f, 1.3f)
         val repeat = item.pengulangan.coerceIn(1, 5)
         val useAlarmStream = prefs.useAlarmStream
         val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
@@ -80,8 +85,21 @@ class ToaAudioPlayer(private val context: Context) {
 
         requestFocus(useAlarmStream)
         try {
-            if (prefs.ringChime && !skipFlag.get()) {
-                ChimePlayer.playAttentionChime(volume, useAlarmStream)
+            val shouldPlayChime = when {
+                isBellOnly -> true
+                modeSuara == "tts_only" -> false
+                nadaBel == "tanpa_bel" -> false
+                isBell -> true
+                else -> prefs.ringChime
+            }
+
+            if (shouldPlayChime && !skipFlag.get()) {
+                val effectiveNada = if (isBellOnly && nadaBel == "tanpa_bel") "chime_default" else nadaBel
+                ChimePlayer.playChime(effectiveNada, volume, useAlarmStream)
+            }
+
+            if (isBellOnly || text.isBlank()) {
+                return
             }
 
             for (i in 0 until repeat) {

@@ -3,6 +3,7 @@ import pool from '@/lib/db';
 import { verifyToken } from '@/lib/auth/jwt';
 import { getRequestToken } from '@/lib/auth/requestToken';
 import { resolveAsrama } from '@/lib/auth/resolveAsrama';
+import { getBellScheduleVersion } from '@/lib/panggilan/ensurePanggilanRutinDB';
 import { RowDataPacket } from 'mysql2';
 
 export const dynamic = 'force-dynamic';
@@ -164,10 +165,13 @@ export async function POST(request: Request) {
 
     await connection.commit();
 
+    const bellScheduleVersion = await getBellScheduleVersion();
+
     return NextResponse.json({
       success: true,
       server_time: new Date().toISOString(),
       asrama: targetAsrama || 'semua',
+      bell_schedule_version: bellScheduleVersion,
       count: claimed.length,
       data: claimed,
     });

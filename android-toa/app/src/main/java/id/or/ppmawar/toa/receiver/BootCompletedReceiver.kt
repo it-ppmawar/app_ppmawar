@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import id.or.ppmawar.toa.data.ToaPrefs
+import id.or.ppmawar.toa.service.BellAlarmScheduler
 import id.or.ppmawar.toa.service.ToaForegroundService
 
 class BootCompletedReceiver : BroadcastReceiver() {
@@ -22,6 +23,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
         if (!prefs.isLoggedIn() || !prefs.serviceEnabled || !prefs.autoStartOnBoot) return
 
         WatchdogReceiver.schedulePeriodic(context)
+        BellAlarmScheduler.scheduleNext(context, prefs)
         WatchdogReceiver.startServiceSafely(context, ToaForegroundService.ACTION_ENSURE_ALIVE)
     }
 }

@@ -27,6 +27,7 @@ self.addEventListener('push', (event) => {
 
   const actions = data.actions || [];
   const isPanggilan = notifData.type === 'panggilan_santri';
+  const isBell = notifData.type === 'bell_madrasah';
 
   const options = {
     body: data.body || 'Ada pembaruan absensi.',
@@ -36,11 +37,13 @@ self.addEventListener('push', (event) => {
     badge: data.badge || '/icon-192-v2.png',
     vibrate: data.vibrate || (isPanggilan
       ? [600, 200, 600, 200, 600, 350, 600, 200, 600, 200, 800]
-      : [200, 100, 200, 100, 200, 100, 200]),
+      : isBell
+        ? [250, 120, 250, 120, 400]
+        : [200, 100, 200, 100, 200, 100, 200]),
     data: notifData,
-    requireInteraction: data.requireInteraction !== false,
+    requireInteraction: isBell ? Boolean(data.requireInteraction) : data.requireInteraction !== false,
     tag: data.tag || notifData.tag || notifData.type || 'general',
-    renotify: Boolean(data.renotify || isPanggilan),
+    renotify: Boolean(data.renotify || isPanggilan || isBell),
     silent: false,
     actions: actions,
   };
@@ -105,6 +108,8 @@ self.addEventListener('notificationclick', (event) => {
       targetUrl = notifData.quickUrl;
     } else if (action === 'open_toa' && (notifData.toaUrl || notifData.url)) {
       targetUrl = notifData.toaUrl || notifData.url;
+    } else if (action === 'open_bell' && notifData.url) {
+      targetUrl = notifData.url;
     } else if (action === 'open_rekap' && notifData.rekapUrl) {
       targetUrl = notifData.rekapUrl;
     } else if (action === 'open_nilai' && notifData.nilaiUrl) {

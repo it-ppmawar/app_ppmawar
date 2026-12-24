@@ -130,6 +130,18 @@ class ToaPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_AGGRESSIVE_DOZE_MODE, true)
         set(value) = prefs.edit().putBoolean(KEY_AGGRESSIVE_DOZE_MODE, value).apply()
 
+    var bellScheduleVersion: String
+        get() = prefs.getString(KEY_BELL_VERSION, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_BELL_VERSION, value).apply()
+
+    var cachedBellSchedulesJson: String
+        get() = prefs.getString(KEY_BELL_CACHE_JSON, "[]") ?: "[]"
+        set(value) = prefs.edit().putString(KEY_BELL_CACHE_JSON, value).apply()
+
+    var lastBellSyncMs: Long
+        get() = prefs.getLong(KEY_LAST_BELL_SYNC_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_BELL_SYNC_MS, value).apply()
+
     var isDarkMode: Boolean
         get() = prefs.getBoolean(KEY_DARK_MODE, true)
         set(value) = prefs.edit().putBoolean(KEY_DARK_MODE, value).apply()
@@ -142,6 +154,10 @@ class ToaPrefs(context: Context) {
             .remove(KEY_USER_JSON)
             .remove(KEY_SELECTED_ASRAMA)
             .remove(KEY_ASRAMA_LIST)
+            .remove(KEY_BELL_VERSION)
+            .remove(KEY_BELL_CACHE_JSON)
+            .remove(KEY_LAST_BELL_SYNC_MS)
+            .remove(KEY_PROCESSED_RUTIN_KEYS)
             .putBoolean(KEY_SERVICE_ENABLED, false)
             .apply()
     }
@@ -187,6 +203,30 @@ class ToaPrefs(context: Context) {
     @Synchronized
     fun getPendingAcks(): List<Int> = loadIntList(KEY_PENDING_ACKS)
 
+    @Synchronized
+    fun hasProcessedRutinKey(key: String): Boolean {
+        val clean = key.trim()
+        if (clean.isBlank()) return false
+        return loadStringList(KEY_PROCESSED_RUTIN_KEYS).contains(clean)
+    }
+
+    @Synchronized
+    fun markProcessedRutinKey(key: String) {
+        val clean = key.trim()
+        if (clean.isBlank()) return
+        val list = loadStringList(KEY_PROCESSED_RUTIN_KEYS).toMutableList()
+        list.remove(clean)
+        list.add(clean)
+        val trimmed = if (list.size > MAX_PROCESSED_IDS) list.takeLast(MAX_PROCESSED_IDS) else list
+        prefs.edit().putString(KEY_PROCESSED_RUTIN_KEYS, trimmed.joinToString("\n")).apply()
+    }
+
+    private fun loadStringList(key: String): List<String> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\n").map { it.trim() }.filter { it.isNotBlank() }
+    }
+
     private fun loadIntList(key: String): List<Int> {
         val raw = prefs.getString(key, null) ?: return emptyList()
         if (raw.isBlank()) return emptyList()
@@ -221,6 +261,10 @@ class ToaPrefs(context: Context) {
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_PROCESSED_IDS = "processed_ids"
         private const val KEY_PENDING_ACKS = "pending_acks"
+        private const val KEY_BELL_VERSION = "bell_schedule_version"
+        private const val KEY_BELL_CACHE_JSON = "bell_schedule_cache_json"
+        private const val KEY_LAST_BELL_SYNC_MS = "last_bell_sync_ms"
+        private const val KEY_PROCESSED_RUTIN_KEYS = "processed_rutin_keys"
 
         fun normalizeUrl(raw: String): String {
             val cleaned = raw.trim().trimEnd('/')

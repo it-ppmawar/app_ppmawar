@@ -77,6 +77,7 @@ class ToaForegroundService : Service() {
     private val retryCount = AtomicInteger(0)
     private val lastSseActivityMs = AtomicLong(0L)
     private val queuedOrPlayingIds = ConcurrentHashMap.newKeySet<Int>()
+    private val bellSyncInFlight = AtomicBoolean(false)
 
     private val explicitlyStopped = AtomicBoolean(false)
     private val networkCallbackRegistered = AtomicBoolean(false)
@@ -207,6 +208,37 @@ class ToaForegroundService : Service() {
                 return if (prefs.serviceEnabled) START_STICKY else START_NOT_STICKY
             }
 
+            ACTION_TRIGGER_LOCAL_BELL -> {
+                if (!prefs.serviceEnabled || !prefs.isLoggedIn()) {
+                    stopServiceCleanly()
+                    return START_NOT_STICKY
+                }
+                explicitlyStopped.set(false)
+                acquireLocks()
+                ensureMediaSessionActive(ToaServiceState.snapshot.value.activeCall)
+                syncKeepAliveState()
+                registerNetworkCallbackIfNeeded()
+                registerPowerReceiverIfNeeded()
+                startPollLoop()
+                WatchdogReceiver.schedulePeriodic(this)
+                if (currentEventSource == null) {
+                    retryCount.set(0)
+                    connectSse()
+                }
+                val rutinKey = intent?.getStringExtra(BellAlarmScheduler.EXTRA_RUTIN_KEY).orEmpty()
+                handleLocalBellTrigger(rutinKey)
+                return START_STICKY
+            }
+
+            ACTION_SYNC_BELLS -> {
+                if (!prefs.serviceEnabled || !prefs.isLoggedIn()) {
+                    stopServiceCleanly()
+                    return START_NOT_STICKY
+                }
+                networkExecutor.execute { syncBellScheduleIfNeeded(force = true, reason = "MANUAL") }
+                return START_STICKY
+            }
+
             ACTION_WAKEUP_TICK -> {
                 if (!prefs.serviceEnabled || !prefs.isLoggedIn()) {
                     stopServiceCleanly()
@@ -244,7 +276,10 @@ class ToaForegroundService : Service() {
                 WatchdogReceiver.schedulePeriodic(this)
                 retryCount.set(0)
                 connectSse()
-                networkExecutor.execute { pollAndMaintain("RECONNECT") }
+                networkExecutor.execute {
+                    pollAndMaintain("RECONNECT")
+                    syncBellScheduleIfNeeded(force = true, reason = "RECONNECT")
+                }
                 updateStandbyNotification()
                 return START_STICKY
             }
@@ -286,7 +321,11 @@ class ToaForegroundService : Service() {
                 }
 
                 connectSse()
-                networkExecutor.execute { pollAndMaintain("START") }
+                BellAlarmScheduler.scheduleNext(this, prefs)
+                networkExecutor.execute {
+                    pollAndMaintain("START")
+                    syncBellScheduleIfNeeded(force = true, reason = "START")
+                }
                 updateStandbyNotification()
                 return START_STICKY
             }
@@ -349,6 +388,7 @@ class ToaForegroundService : Service() {
         explicitlyStopped.set(true)
         prefs.serviceEnabled = false
         WatchdogReceiver.cancelPeriodic(this)
+        BellAlarmScheduler.cancel(this)
         cancelSse()
         reconnectFuture?.cancel(true)
         pollLoopFuture?.cancel(true)
@@ -466,7 +506,8 @@ class ToaForegroundService : Service() {
 
             if (token.isNotBlank()) {
                 ToaApiClient.pollPendingCalls(serverUrl, token, deviceId, asrama)
-                    .onSuccess { items ->
+                    .onSuccess { pollResult ->
+                        val items = pollResult.items
                         val nowStr = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date())
                         val statusNow = ToaServiceState.snapshot.value.connectionStatus
                         ToaServiceState.update {
@@ -487,6 +528,12 @@ class ToaForegroundService : Service() {
                             items.forEach { enqueueIncomingCall(it, "POLL:$source") }
                         } else if (source == "ALARM" || source == "SCREEN_ON" || source == "DOZE_ON") {
                             ToaServiceState.appendLog("Poll[$source] OK (0 antrean)")
+                        }
+                        val remoteVersion = pollResult.bellScheduleVersion
+                        val versionChanged = remoteVersion.isNotBlank() && remoteVersion != prefs.bellScheduleVersion
+                        val staleSync = (System.currentTimeMillis() - prefs.lastBellSyncMs) > 10 * 60_000L
+                        if (versionChanged || staleSync) {
+                            syncBellScheduleIfNeeded(force = versionChanged, reason = if (versionChanged) "VER_CHANGE" else "PERIODIC")
                         }
                     }
                     .onFailure { err ->
@@ -681,8 +728,82 @@ class ToaForegroundService : Service() {
         enqueueIncomingCall(item, "SSE")
     }
 
+    private fun syncBellScheduleIfNeeded(force: Boolean, reason: String) {
+        val token = prefs.authToken
+        if (token.isBlank()) return
+        if (!force && (System.currentTimeMillis() - prefs.lastBellSyncMs) < 5 * 60_000L) return
+        if (!bellSyncInFlight.compareAndSet(false, true)) return
+        try {
+            ToaApiClient.fetchBellSchedule(prefs.serverUrl, token, prefs.selectedAsrama)
+                .onSuccess { resp ->
+                    BellAlarmScheduler.saveSchedules(prefs, resp.items, resp.scheduleVersion)
+                    BellAlarmScheduler.scheduleNext(this, prefs)
+                    val nowStr = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date())
+                    ToaServiceState.update { it.copy(lastBellSyncTime = nowStr) }
+                    ToaServiceState.appendLog("SyncBell[$reason]: ${resp.items.size} jadwal (v${resp.scheduleVersion.takeLast(5)})")
+                }
+                .onFailure { err ->
+                    BellAlarmScheduler.scheduleNext(this, prefs)
+                    if (force) {
+                        ToaServiceState.appendLog("SyncBell[$reason] gagal: ${err.message?.take(35) ?: "error"}")
+                    }
+                }
+        } finally {
+            bellSyncInFlight.set(false)
+        }
+    }
+
+    private fun handleLocalBellTrigger(rutinKey: String) {
+        val bellItem = BellAlarmScheduler.findByKey(prefs, rutinKey)
+        if (bellItem == null) {
+            BellAlarmScheduler.scheduleNext(this, prefs)
+            return
+        }
+        if (prefs.hasProcessedRutinKey(bellItem.rutinKey)) {
+            ToaServiceState.appendLog("Bell lokal dilewati (sudah diputar): ${bellItem.jam}")
+            BellAlarmScheduler.scheduleNext(this, prefs)
+            return
+        }
+
+        prefs.markProcessedRutinKey(bellItem.rutinKey)
+        BellAlarmScheduler.scheduleNext(this, prefs)
+
+        val localPanggilan = PanggilanItem(
+            id = -2,
+            santriNama = bellItem.label,
+            namaAsrama = prefs.selectedAsrama.ifBlank { "Semua Asrama" },
+            teksPanggilan = bellItem.teksPanggilan,
+            tujuan = "Bell ${bellItem.jam} WIB",
+            pengulangan = bellItem.pengulangan,
+            bahasa = bellItem.bahasa,
+            jenisSuara = bellItem.jenisSuara,
+            status = "dibacakan",
+            jamPanggilan = bellItem.jam,
+            namaPemanggil = if (bellItem.sumber == "auto") "Sinkron Jadwal" else "Bell Lokal Tepat Waktu",
+            tipePanggilan = if (bellItem.sumber == "auto") "bell_auto" else "bell_rutin",
+            nadaBel = bellItem.nadaBel,
+            modeSuara = bellItem.modeSuara,
+            volume = bellItem.volume,
+            rate = bellItem.rate,
+            rutinKey = bellItem.rutinKey
+        )
+
+        enqueueIncomingCall(localPanggilan, "LOCAL_ALARM")
+    }
+
     private fun enqueueIncomingCall(item: PanggilanItem, source: String) {
-        if (item.teksPanggilan.isBlank()) return
+        val isBell = item.tipePanggilan.startsWith("bell") || item.modeSuara == "bell_only"
+        val hasPlayableAudio = if (item.modeSuara == "bell_only") true else (item.teksPanggilan.isNotBlank() || (isBell && item.nadaBel != "tanpa_bel"))
+        if (!hasPlayableAudio) return
+
+        // Anti-duplikat antara Alarm lokal :00 dan event server SSE/poll (pakai rutinKey yang identik)
+        if (source != "LOCAL_ALARM" && item.rutinKey.isNotBlank() && prefs.hasProcessedRutinKey(item.rutinKey)) {
+            ToaServiceState.appendLog("Skip duplikat bell #${item.id} (${item.rutinKey.take(18)})")
+            if (item.id > 0) {
+                networkExecutor.execute { ackCallCompleted(item.id) }
+            }
+            return
+        }
 
         if (item.id > 0 && (prefs.hasProcessedId(item.id) || queuedOrPlayingIds.contains(item.id))) {
             networkExecutor.execute { ackCallCompleted(item.id) }
@@ -692,6 +813,9 @@ class ToaForegroundService : Service() {
         if (item.id > 0) {
             queuedOrPlayingIds.add(item.id)
             prefs.markProcessedId(item.id)
+        }
+        if (item.rutinKey.isNotBlank()) {
+            prefs.markProcessedRutinKey(item.rutinKey)
         }
 
         val enriched = if (item.jamPanggilan.isBlank()) {
@@ -1094,6 +1218,8 @@ class ToaForegroundService : Service() {
         const val ACTION_SKIP_CURRENT = "id.or.ppmawar.toa.ACTION_SKIP_CURRENT"
         const val ACTION_ENSURE_ALIVE = "id.or.ppmawar.toa.ACTION_ENSURE_ALIVE"
         const val ACTION_WAKEUP_TICK = "id.or.ppmawar.toa.ACTION_WAKEUP_TICK"
+        const val ACTION_TRIGGER_LOCAL_BELL = "id.or.ppmawar.toa.ACTION_TRIGGER_LOCAL_BELL"
+        const val ACTION_SYNC_BELLS = "id.or.ppmawar.toa.ACTION_SYNC_BELLS"
 
         @Volatile
         var isRunning: Boolean = false

@@ -67,5 +67,10 @@
             android:enabled="true"
             android:exported="false" />
 
+        <receiver
+            android:name=".receiver.BellAlarmReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
     </application>
 </manifest>

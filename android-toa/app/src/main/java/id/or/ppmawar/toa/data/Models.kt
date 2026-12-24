@@ -22,7 +22,42 @@ data class PanggilanItem(
     val jenisSuara: String = "pria",
     val status: String = "pending",
     val jamPanggilan: String = "",
-    val namaPemanggil: String = ""
+    val namaPemanggil: String = "",
+    val tipePanggilan: String = "santri",
+    val nadaBel: String = "chime_default",
+    val modeSuara: String = "bell_and_tts",
+    val volume: Float = -1f,
+    val rate: Float = -1f,
+    val rutinKey: String = ""
+)
+
+data class BellScheduleItem(
+    val rutinKey: String,
+    val label: String,
+    val sumber: String,
+    val tanggal: String,
+    val jam: String,
+    val triggerEpochMs: Long,
+    val modeSuara: String,
+    val nadaBel: String,
+    val teksPanggilan: String,
+    val bahasa: String,
+    val jenisSuara: String,
+    val pengulangan: Int,
+    val volume: Float,
+    val rate: Float
+)
+
+data class BellSyncResponse(
+    val scheduleVersion: String,
+    val serverTimeMs: Long,
+    val modeLibur: Boolean,
+    val items: List<BellScheduleItem>
+)
+
+data class PollResult(
+    val items: List<PanggilanItem>,
+    val bellScheduleVersion: String = ""
 )
 
 data class LoginResult(
@@ -54,5 +89,9 @@ data class ToaServiceSnapshot(
     val screenOff: Boolean = false,
     val dozeActive: Boolean = false,
     val pendingAckCount: Int = 0,
+    val nextBellTime: String = "",
+    val nextBellLabel: String = "",
+    val todayBellCount: Int = 0,
+    val lastBellSyncTime: String = "-",
     val diagnosticLogs: List<String> = emptyList()
 )

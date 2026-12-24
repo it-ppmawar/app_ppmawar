@@ -15,7 +15,7 @@ import {
   getSamplePreviewValues,
   renderPanggilanTemplate,
 } from '@/lib/panggilan/formatTemplate';
-import { Megaphone, Search, Send, Clock, CheckCircle2, Mic2, X, ChevronDown, RefreshCw, ExternalLink, BookOpen, User, Home, AlertCircle, Loader2, History, Trash2, Volume2, Filter, Wifi, Radio, Server, Wrench, MapPin, Navigation, ShieldAlert } from 'lucide-react';
+import { Megaphone, Search, Send, Clock, CheckCircle2, Mic2, X, ChevronDown, RefreshCw, ExternalLink, BookOpen, User, Home, AlertCircle, Loader2, History, Trash2, Volume2, Filter, Wifi, Radio, Server, Wrench, MapPin, Navigation, ShieldAlert, BellRing } from 'lucide-react';
 
 interface Santri {
   murid_id: number;
@@ -49,6 +49,9 @@ interface Panggilan {
   dibacakan_at_iso?: string | null;
   nama_pemanggil: string;
   peran_pemanggil: string;
+  tipe_panggilan?: string;
+  nada_bel?: string;
+  mode_suara?: string;
 }
 
 function formatLocalTimeHHMM(iso?: string | null, fallback?: string): string {
@@ -606,7 +609,7 @@ export default function PanggilanSantriPage() {
           </div>
           {/* Action Links — hanya untuk Admin, Staff, Pengasuh */}
           {canManageTOA && (
-            <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="mt-3 grid grid-cols-3 gap-2">
               <a
                 href="/dashboard/panggilan/toa"
                 target="_blank"
@@ -615,6 +618,13 @@ export default function PanggilanSantriPage() {
               >
                 <ExternalLink size={18} />
                 <span className="text-[11px] leading-tight">Buka Halaman TOA</span>
+              </a>
+              <a
+                href="/dashboard/panggilan/rutin"
+                className="flex flex-col items-center justify-center gap-1.5 bg-white/20 hover:bg-white/30 active:bg-white/40 text-white font-bold px-2 py-3 rounded-xl transition-colors text-center"
+              >
+                <BellRing size={18} />
+                <span className="text-[11px] leading-tight">Jadwal Bell Otomatis</span>
               </a>
               <a
                 href="/dashboard/panggilan/format"
@@ -1240,6 +1250,11 @@ export default function PanggilanSantriPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                       <span className="text-sm font-bold text-gray-800 dark:text-gray-100 truncate">{p.santri_nama}</span>
+                      {(p.peran_pemanggil === 'sistem_bell' || p.tipe_panggilan === 'bell_rutin' || p.tipe_panggilan === 'bell_auto') && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
+                          <BellRing size={10} /> Bell
+                        </span>
+                      )}
                       {statusBadge(p.status)}
                     </div>
                     {(p.nama_kamar || p.nama_asrama) && (
@@ -1247,7 +1262,9 @@ export default function PanggilanSantriPage() {
                         <Home size={10} /> {[p.nama_kamar, p.nama_asrama].filter(Boolean).join(' · ')}
                       </p>
                     )}
-                    <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2 italic">"{p.teks_panggilan}"</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2 italic">
+                      {p.mode_suara === 'bell_only' || !p.teks_panggilan ? '(Bel saja tanpa teks pengumuman)' : `"${p.teks_panggilan}"`}
+                    </p>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <span className="text-[10px] text-gray-400 flex items-center gap-1 tabular-nums">

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect, useCallback } from 'react';
 import CommandPalette from '@/components/CommandPalette';
+import BellToastBanner from '@/components/BellToastBanner';
 import { syncPushSubscriptionToServer } from '@/lib/push/syncPushSubscription';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -1597,6 +1598,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         isDark={isDark}
         onToggleTheme={toggleTheme}
         nomorCs={nomorCs}
+      />
+
+      {/* In-app Banner Toast untuk Bell Madrasah */}
+      <BellToastBanner
+        userRole={user?.role}
+        isPengurusAsrama={Boolean(user?.is_pengurus_asrama || user?.isPengurusAsrama)}
       />
 
     </div>
