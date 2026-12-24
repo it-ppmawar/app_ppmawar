@@ -642,7 +642,14 @@ export default function PanggilanSantriPage() {
           </div>
           {/* Action Links — hanya untuk Admin, Staff, Pengasuh */}
           {canManageTOA && (
-            <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <a
+                href="/dashboard/panggilan/rutin"
+                className="col-span-2 flex items-center justify-center gap-2 bg-white/20 hover:bg-white/30 active:bg-white/40 text-white font-bold px-3 py-2.5 rounded-xl transition-colors text-center"
+              >
+                <BellRing size={17} />
+                <span className="text-xs leading-tight">Jadwal Bell Otomatis</span>
+              </a>
               <a
                 href="/dashboard/panggilan/toa"
                 target="_blank"
@@ -651,13 +658,6 @@ export default function PanggilanSantriPage() {
               >
                 <ExternalLink size={18} />
                 <span className="text-[11px] leading-tight">Buka Halaman TOA</span>
-              </a>
-              <a
-                href="/dashboard/panggilan/rutin"
-                className="flex flex-col items-center justify-center gap-1.5 bg-white/20 hover:bg-white/30 active:bg-white/40 text-white font-bold px-2 py-3 rounded-xl transition-colors text-center"
-              >
-                <BellRing size={18} />
-                <span className="text-[11px] leading-tight">Jadwal Bell Otomatis</span>
               </a>
               <a
                 href="/dashboard/panggilan/format"
