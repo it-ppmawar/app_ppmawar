@@ -937,6 +937,7 @@ export async function playBellTtsPreviewWeb(params: {
   modeSuara?: ModeSuaraId;
   volume?: number;
   rate?: number;
+  prefetchedBuffer?: ArrayBuffer | null;
 }): Promise<void> {
   if (typeof window === 'undefined') return;
   stopBellTtsPreviewWeb();
@@ -958,20 +959,25 @@ export async function playBellTtsPreviewWeb(params: {
   const targetLang = isArabicScript ? 'ar' : (bahasa === 'ar' || bahasa === 'en' || bahasa === 'jv') ? bahasa : 'id';
 
   try {
-    const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}`;
-    const res = await fetch(ttsUrl);
-    if (!res.ok) {
-      if (res.status === 400) {
-        const errJson = await res.json().catch(() => null);
-        if (errJson?.filtered) {
-          throw Object.assign(new Error(errJson.error || 'Teks ditolak oleh filter ucapan.'), {
-            isFiltered: true,
-          });
+    let arrayBuffer: ArrayBuffer;
+    if (params.prefetchedBuffer) {
+      arrayBuffer = params.prefetchedBuffer.slice(0);
+    } else {
+      const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}`;
+      const res = await fetch(ttsUrl);
+      if (!res.ok) {
+        if (res.status === 400) {
+          const errJson = await res.json().catch(() => null);
+          if (errJson?.filtered) {
+            throw Object.assign(new Error(errJson.error || 'Teks ditolak oleh filter ucapan.'), {
+              isFiltered: true,
+            });
+          }
         }
+        throw new Error(`HTTP ${res.status}`);
       }
-      throw new Error(`HTTP ${res.status}`);
+      arrayBuffer = await res.arrayBuffer();
     }
-    const arrayBuffer = await res.arrayBuffer();
 
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) throw new Error('No AudioContext');
@@ -1055,6 +1061,35 @@ export function cancelBellTtsSequencePreviewWeb(): void {
  * Memutar 1 nada lonceng di awal lalu membacakan beberapa segmen bahasa secara berurutan
  * dengan logat masing-masing bahasa.
  */
+async function prefetchPreviewBuffer(
+  text: string,
+  bahasa: BahasaBell
+): Promise<{ buffer: ArrayBuffer | null; filteredError: Error | null }> {
+  const isArabicScript = /[\u0600-\u06FF]/.test(text);
+  const targetLang = isArabicScript ? 'ar' : (bahasa === 'ar' || bahasa === 'en' || bahasa === 'jv') ? bahasa : 'id';
+  try {
+    const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}`;
+    const res = await fetch(ttsUrl);
+    if (!res.ok) {
+      if (res.status === 400) {
+        const errJson = await res.json().catch(() => null);
+        if (errJson?.filtered) {
+          return {
+            buffer: null,
+            filteredError: Object.assign(new Error(errJson.error || 'Teks ditolak oleh filter ucapan.'), {
+              isFiltered: true,
+            }),
+          };
+        }
+      }
+      return { buffer: null, filteredError: null };
+    }
+    return { buffer: await res.arrayBuffer(), filteredError: null };
+  } catch {
+    return { buffer: null, filteredError: null };
+  }
+}
+
 export async function playBellTtsSequencePreviewWeb(params: {
   segments: TtsSegment[];
   jenisSuara?: JenisSuaraBell;
@@ -1072,10 +1107,22 @@ export async function playBellTtsSequencePreviewWeb(params: {
   const nadaBel: NadaBelId = params.nadaBel || 'chime_default';
   const volume = Math.min(Math.max(Number(params.volume ?? 0.9), 0.05), 1);
 
+  // Prefetch seluruh segmen bahasa paralel saat lonceng berbunyi agar jeda antar bahasa nyaris hilang
+  const prefetchPromise =
+    modeSuara !== 'bell_only' && segments.length > 0
+      ? Promise.all(segments.map((s) => prefetchPreviewBuffer(s.teks, s.bahasa)))
+      : null;
+
   if (modeSuara !== 'tts_only' && nadaBel !== 'tanpa_bel') {
     await playBellChimeWeb(nadaBel, volume);
   }
   if (token !== activeSequenceToken || modeSuara === 'bell_only' || segments.length === 0) return;
+
+  const prefetched = prefetchPromise ? await prefetchPromise : [];
+  const filteredHit = prefetched.find((p) => p.filteredError);
+  if (filteredHit?.filteredError) {
+    throw filteredHit.filteredError;
+  }
 
   for (let i = 0; i < segments.length; i++) {
     if (token !== activeSequenceToken) return;
@@ -1087,10 +1134,11 @@ export async function playBellTtsSequencePreviewWeb(params: {
       modeSuara: 'tts_only',
       volume,
       rate: params.rate,
+      prefetchedBuffer: prefetched[i]?.buffer ?? null,
     });
     if (token !== activeSequenceToken) return;
     if (i < segments.length - 1) {
-      await new Promise((r) => setTimeout(r, 650));
+      await new Promise((r) => setTimeout(r, 60));
     }
   }
 }

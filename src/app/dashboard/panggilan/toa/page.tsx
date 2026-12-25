@@ -175,17 +175,12 @@ async function playAttentionChime(volume: number = 1.0): Promise<void> {
 }
 
 // ─── Universal Male Voice TTS Player ──────────────────────────────────────────
-async function playTTS(
+async function prefetchTtsBuffer(
   text: string,
-  lang: string = 'id',
-  jenisSuara: string = 'pria', // Default: Suara Pria Murni
-  volume: number = 1.0,
-  rate: number = 0.88
-): Promise<void> {
+  lang: string = 'id'
+): Promise<{ buffer: ArrayBuffer | null; filtered: boolean }> {
   const isArabic = /[\u0600-\u06FF]/.test(text);
   const targetLang = isArabic ? 'ar' : (lang === 'ar' || lang === 'en' || lang === 'jv') ? lang : 'id';
-
-  // 1. Primary Engine: Server-side TTS Proxy via Web Audio API (+ HTMLAudioElement background fallback)
   try {
     const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}`;
     const response = await fetch(ttsUrl);
@@ -194,12 +189,48 @@ async function playTTS(
         const errJson = await response.json().catch(() => null);
         if (errJson?.filtered) {
           console.warn('[playTTS] Ditolak oleh filter ucapan:', errJson.error);
-          return;
+          return { buffer: null, filtered: true };
         }
       }
-      throw new Error(`HTTP ${response.status}`);
+      return { buffer: null, filtered: false };
     }
-    const arrayBuffer = await response.arrayBuffer();
+    return { buffer: await response.arrayBuffer(), filtered: false };
+  } catch {
+    return { buffer: null, filtered: false };
+  }
+}
+
+async function playTTS(
+  text: string,
+  lang: string = 'id',
+  jenisSuara: string = 'pria', // Default: Suara Pria Murni
+  volume: number = 1.0,
+  rate: number = 0.88,
+  prefetchedBuffer?: ArrayBuffer | null
+): Promise<void> {
+  const isArabic = /[\u0600-\u06FF]/.test(text);
+  const targetLang = isArabic ? 'ar' : (lang === 'ar' || lang === 'en' || lang === 'jv') ? lang : 'id';
+
+  // 1. Primary Engine: Server-side TTS Proxy via Web Audio API (+ HTMLAudioElement background fallback)
+  try {
+    let arrayBuffer: ArrayBuffer;
+    if (prefetchedBuffer) {
+      arrayBuffer = prefetchedBuffer.slice(0);
+    } else {
+      const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}`;
+      const response = await fetch(ttsUrl);
+      if (!response.ok) {
+        if (response.status === 400) {
+          const errJson = await response.json().catch(() => null);
+          if (errJson?.filtered) {
+            console.warn('[playTTS] Ditolak oleh filter ucapan:', errJson.error);
+            return;
+          }
+        }
+        throw new Error(`HTTP ${response.status}`);
+      }
+      arrayBuffer = await response.arrayBuffer();
+    }
 
     const ctx = getAudioContext();
     if (ctx) {
@@ -383,20 +414,52 @@ class AudioQueue {
       return;
     }
 
+    const segments = parseTtsSegments(p.segmen_tts);
     if (modeSuara !== 'tts_only' && rawNada !== 'tanpa_bel' && (isBell || useChime) && vol > 0) {
+      // Prefetch seluruh segmen audio secara paralel saat lonceng berbunyi agar transisi antar bahasa nyaris tanpa jeda
+      const prefetchPromise = segments.length > 1
+        ? Promise.all(segments.map((seg) => prefetchTtsBuffer(seg.teks, seg.bahasa)))
+        : null;
       await playBellChimeWeb(rawNada, vol, getAudioContext());
+      if (segments.length === 0 && !teksBersih) return;
+      const prefetched = prefetchPromise ? await prefetchPromise : null;
+
+      for (let i = 0; i < repeat; i++) {
+        if (segments.length > 1 && prefetched) {
+          for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+            const seg = segments[sIdx];
+            const pf = prefetched[sIdx];
+            if (pf?.filtered) continue;
+            await playTTS(seg.teks, seg.bahasa, reqJenis, vol, rate, pf?.buffer ?? null);
+            if (sIdx < segments.length - 1) {
+              await new Promise(r => setTimeout(r, 60));
+            }
+          }
+        } else {
+          const single = segments[0];
+          await playTTS(single ? single.teks : teksBersih, single ? single.bahasa : reqBahasa, reqJenis, vol, rate);
+        }
+        if (i < repeat - 1) {
+          await new Promise(r => setTimeout(r, 700));
+        }
+      }
+      return;
     }
 
-    const segments = parseTtsSegments(p.segmen_tts);
     if (segments.length === 0 && !teksBersih) return;
+    const prefetched = segments.length > 1
+      ? await Promise.all(segments.map((seg) => prefetchTtsBuffer(seg.teks, seg.bahasa)))
+      : null;
 
     for (let i = 0; i < repeat; i++) {
-      if (segments.length > 1) {
+      if (segments.length > 1 && prefetched) {
         for (let sIdx = 0; sIdx < segments.length; sIdx++) {
           const seg = segments[sIdx];
-          await playTTS(seg.teks, seg.bahasa, reqJenis, vol, rate);
+          const pf = prefetched[sIdx];
+          if (pf?.filtered) continue;
+          await playTTS(seg.teks, seg.bahasa, reqJenis, vol, rate, pf?.buffer ?? null);
           if (sIdx < segments.length - 1) {
-            await new Promise(r => setTimeout(r, 650));
+            await new Promise(r => setTimeout(r, 60));
           }
         }
       } else {
@@ -404,7 +467,7 @@ class AudioQueue {
         await playTTS(single ? single.teks : teksBersih, single ? single.bahasa : reqBahasa, reqJenis, vol, rate);
       }
       if (i < repeat - 1) {
-        await new Promise(r => setTimeout(r, 800));
+        await new Promise(r => setTimeout(r, 700));
       }
     }
   }

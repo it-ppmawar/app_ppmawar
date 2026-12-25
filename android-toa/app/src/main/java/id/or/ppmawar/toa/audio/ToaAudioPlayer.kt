@@ -97,6 +97,35 @@ class ToaAudioPlayer(private val context: Context) {
                 else -> prefs.ringChime
             }
 
+            val prefetchedFiles = Array<File?>(playbackSegments.size) { null }
+            val prefetchedStatus = Array(playbackSegments.size) { TtsDownloadResult.FAILED }
+            val prefetchLatch = CountDownLatch(if (playbackSegments.size > 1) playbackSegments.size else 0)
+
+            if (!isBellOnly && playbackSegments.size > 1 && !skipFlag.get()) {
+                val baseTs = System.currentTimeMillis()
+                playbackSegments.forEachIndexed { idx, seg ->
+                    val segLang = when {
+                        arabicRegex.containsMatchIn(seg.teks) -> "ar"
+                        seg.bahasa in listOf("ar", "en", "jv", "id") -> seg.bahasa
+                        else -> "id"
+                    }
+                    val targetFile = File(appContext.cacheDir, "toa_seg_${baseTs}_$idx.mp3")
+                    prefetchedFiles[idx] = targetFile
+                    Thread {
+                        try {
+                            prefetchedStatus[idx] = ToaApiClient.downloadTtsAudio(
+                                prefs.serverUrl,
+                                seg.teks,
+                                segLang,
+                                targetFile
+                            )
+                        } finally {
+                            prefetchLatch.countDown()
+                        }
+                    }.start()
+                }
+            }
+
             if (shouldPlayChime && !skipFlag.get()) {
                 val effectiveNada = if (isBellOnly && nadaBel == "tanpa_bel") "chime_default" else nadaBel
                 ChimePlayer.playChime(effectiveNada, volume, useAlarmStream)
@@ -106,41 +135,73 @@ class ToaAudioPlayer(private val context: Context) {
                 return
             }
 
-            for (i in 0 until repeat) {
-                if (skipFlag.get()) break
-                for (sIdx in playbackSegments.indices) {
+            if (!isBellOnly && playbackSegments.size > 1 && !skipFlag.get()) {
+                try {
+                    prefetchLatch.await(15, TimeUnit.SECONDS)
+                } catch (_: Exception) {
+                }
+            }
+
+            try {
+                for (i in 0 until repeat) {
                     if (skipFlag.get()) break
-                    val seg = playbackSegments[sIdx]
-                    val segLang = when {
-                        arabicRegex.containsMatchIn(seg.teks) -> "ar"
-                        seg.bahasa in listOf("ar", "en", "jv", "id") -> seg.bahasa
-                        else -> "id"
+                    for (sIdx in playbackSegments.indices) {
+                        if (skipFlag.get()) break
+                        val seg = playbackSegments[sIdx]
+                        val segLang = when {
+                            arabicRegex.containsMatchIn(seg.teks) -> "ar"
+                            seg.bahasa in listOf("ar", "en", "jv", "id") -> seg.bahasa
+                            else -> "id"
+                        }
+                        val preFile = if (playbackSegments.size > 1) prefetchedFiles[sIdx] else null
+                        val preStatus = if (playbackSegments.size > 1) prefetchedStatus[sIdx] else null
+                        val proxyResult = when (preStatus) {
+                            TtsDownloadResult.FILTERED -> TtsDownloadResult.FILTERED
+                            TtsDownloadResult.OK -> playViaServerProxy(
+                                serverUrl = prefs.serverUrl,
+                                text = seg.teks,
+                                lang = segLang,
+                                jenisSuara = effectiveVoice,
+                                volume = volume,
+                                rate = rate,
+                                useAlarmStream = useAlarmStream,
+                                prefetchedFile = preFile
+                            )
+                            else -> playViaServerProxy(
+                                serverUrl = prefs.serverUrl,
+                                text = seg.teks,
+                                lang = segLang,
+                                jenisSuara = effectiveVoice,
+                                volume = volume,
+                                rate = rate,
+                                useAlarmStream = useAlarmStream,
+                                prefetchedFile = null
+                            )
+                        }
+                        if (proxyResult == TtsDownloadResult.FAILED && !skipFlag.get()) {
+                            playViaAndroidTts(
+                                text = seg.teks,
+                                lang = segLang,
+                                jenisSuara = effectiveVoice,
+                                volume = volume,
+                                rate = rate,
+                                useAlarmStream = useAlarmStream
+                            )
+                        }
+                        if (sIdx < playbackSegments.size - 1 && !skipFlag.get()) {
+                            sleepInterruptible(60L)
+                        }
                     }
-                    val proxyResult = playViaServerProxy(
-                        serverUrl = prefs.serverUrl,
-                        text = seg.teks,
-                        lang = segLang,
-                        jenisSuara = effectiveVoice,
-                        volume = volume,
-                        rate = rate,
-                        useAlarmStream = useAlarmStream
-                    )
-                    if (proxyResult == TtsDownloadResult.FAILED && !skipFlag.get()) {
-                        playViaAndroidTts(
-                            text = seg.teks,
-                            lang = segLang,
-                            jenisSuara = effectiveVoice,
-                            volume = volume,
-                            rate = rate,
-                            useAlarmStream = useAlarmStream
-                        )
-                    }
-                    if (sIdx < playbackSegments.size - 1 && !skipFlag.get()) {
-                        sleepInterruptible(650L)
+                    if (i < repeat - 1 && !skipFlag.get()) {
+                        sleepInterruptible(700L)
                     }
                 }
-                if (i < repeat - 1 && !skipFlag.get()) {
-                    sleepInterruptible(800L)
+            } finally {
+                prefetchedFiles.forEach { file ->
+                    try {
+                        if (file != null && file.exists()) file.delete()
+                    } catch (_: Exception) {
+                    }
                 }
             }
         } finally {
@@ -189,13 +250,19 @@ class ToaAudioPlayer(private val context: Context) {
         jenisSuara: String,
         volume: Float,
         rate: Float,
-        useAlarmStream: Boolean
+        useAlarmStream: Boolean,
+        prefetchedFile: File? = null
     ): TtsDownloadResult {
-        val tempFile = File(appContext.cacheDir, "toa_tts_${System.currentTimeMillis()}.mp3")
+        val ownsTempFile = prefetchedFile == null
+        val tempFile = prefetchedFile ?: File(appContext.cacheDir, "toa_tts_${System.currentTimeMillis()}.mp3")
         return try {
-            val downloadStatus = ToaApiClient.downloadTtsAudio(serverUrl, text, lang, tempFile)
-            if (downloadStatus != TtsDownloadResult.OK || skipFlag.get()) {
-                return if (downloadStatus == TtsDownloadResult.FILTERED) TtsDownloadResult.FILTERED else TtsDownloadResult.FAILED
+            if (ownsTempFile) {
+                val downloadStatus = ToaApiClient.downloadTtsAudio(serverUrl, text, lang, tempFile)
+                if (downloadStatus != TtsDownloadResult.OK || skipFlag.get()) {
+                    return if (downloadStatus == TtsDownloadResult.FILTERED) TtsDownloadResult.FILTERED else TtsDownloadResult.FAILED
+                }
+            } else if (!tempFile.exists() || tempFile.length() <= 512 || skipFlag.get()) {
+                return TtsDownloadResult.FAILED
             }
 
             val latch = CountDownLatch(1)
@@ -255,7 +322,7 @@ class ToaAudioPlayer(private val context: Context) {
             } catch (_: Exception) {
             }
             try {
-                if (tempFile.exists()) tempFile.delete()
+                if (ownsTempFile && tempFile.exists()) tempFile.delete()
             } catch (_: Exception) {
             }
         }
