@@ -16,6 +16,7 @@ import id.or.ppmawar.toa.data.PanggilanItem
 import id.or.ppmawar.toa.data.ToaApiClient
 import id.or.ppmawar.toa.data.ToaPrefs
 import id.or.ppmawar.toa.data.TtsDownloadResult
+import id.or.ppmawar.toa.data.TtsDownloadStatus
 import id.or.ppmawar.toa.data.TtsSegment
 import java.io.File
 import java.util.Locale
@@ -98,8 +99,8 @@ class ToaAudioPlayer(private val context: Context) {
             }
 
             val prefetchedFiles = Array<File?>(playbackSegments.size) { null }
-            val prefetchedStatus = Array(playbackSegments.size) { TtsDownloadResult.FAILED }
-            val prefetchLatch = CountDownLatch(if (playbackSegments.size > 1) playbackSegments.size else 0)
+            val prefetchedStatus = Array(playbackSegments.size) { TtsDownloadStatus(TtsDownloadResult.FAILED, false) }
+            val prefetchLatch = CountDownLatch(if (!isBellOnly && playbackSegments.size > 1) playbackSegments.size else 0)
 
             if (!isBellOnly && playbackSegments.size > 1 && !skipFlag.get()) {
                 val baseTs = System.currentTimeMillis()
@@ -117,6 +118,7 @@ class ToaAudioPlayer(private val context: Context) {
                                 prefs.serverUrl,
                                 seg.teks,
                                 segLang,
+                                effectiveVoice,
                                 targetFile
                             )
                         } finally {
@@ -155,7 +157,7 @@ class ToaAudioPlayer(private val context: Context) {
                         }
                         val preFile = if (playbackSegments.size > 1) prefetchedFiles[sIdx] else null
                         val preStatus = if (playbackSegments.size > 1) prefetchedStatus[sIdx] else null
-                        val proxyResult = when (preStatus) {
+                        val proxyResult = when (preStatus?.result) {
                             TtsDownloadResult.FILTERED -> TtsDownloadResult.FILTERED
                             TtsDownloadResult.OK -> playViaServerProxy(
                                 serverUrl = prefs.serverUrl,
@@ -165,7 +167,8 @@ class ToaAudioPlayer(private val context: Context) {
                                 volume = volume,
                                 rate = rate,
                                 useAlarmStream = useAlarmStream,
-                                prefetchedFile = preFile
+                                prefetchedFile = preFile,
+                                prefetchedNativeVoice = preStatus.isNativeVoice
                             )
                             else -> playViaServerProxy(
                                 serverUrl = prefs.serverUrl,
@@ -175,7 +178,8 @@ class ToaAudioPlayer(private val context: Context) {
                                 volume = volume,
                                 rate = rate,
                                 useAlarmStream = useAlarmStream,
-                                prefetchedFile = null
+                                prefetchedFile = null,
+                                prefetchedNativeVoice = false
                             )
                         }
                         if (proxyResult == TtsDownloadResult.FAILED && !skipFlag.get()) {
@@ -251,16 +255,19 @@ class ToaAudioPlayer(private val context: Context) {
         volume: Float,
         rate: Float,
         useAlarmStream: Boolean,
-        prefetchedFile: File? = null
+        prefetchedFile: File? = null,
+        prefetchedNativeVoice: Boolean = false
     ): TtsDownloadResult {
         val ownsTempFile = prefetchedFile == null
         val tempFile = prefetchedFile ?: File(appContext.cacheDir, "toa_tts_${System.currentTimeMillis()}.mp3")
+        var isNativeVoice = prefetchedNativeVoice
         return try {
             if (ownsTempFile) {
-                val downloadStatus = ToaApiClient.downloadTtsAudio(serverUrl, text, lang, tempFile)
-                if (downloadStatus != TtsDownloadResult.OK || skipFlag.get()) {
-                    return if (downloadStatus == TtsDownloadResult.FILTERED) TtsDownloadResult.FILTERED else TtsDownloadResult.FAILED
+                val downloadStatus = ToaApiClient.downloadTtsAudio(serverUrl, text, lang, jenisSuara, tempFile)
+                if (downloadStatus.result != TtsDownloadResult.OK || skipFlag.get()) {
+                    return if (downloadStatus.result == TtsDownloadResult.FILTERED) TtsDownloadResult.FILTERED else TtsDownloadResult.FAILED
                 }
+                isNativeVoice = downloadStatus.isNativeVoice
             } else if (!tempFile.exists() || tempFile.length() <= 512 || skipFlag.get()) {
                 return TtsDownloadResult.FAILED
             }
@@ -292,7 +299,13 @@ class ToaAudioPlayer(private val context: Context) {
             mp.prepare()
 
             try {
-                val targetPitch = if (jenisSuara == "wanita") 1.12f else 0.90f
+                // Matikan pitch-shift untuk suara native (Google Cloud / Azure) agar 100% alami;
+                // pada fallback gratis, gunakan pitch halus (pria 0.93f, wanita 1.0f).
+                val targetPitch = when {
+                    isNativeVoice -> 1.0f
+                    jenisSuara == "wanita" -> 1.0f
+                    else -> 0.93f
+                }
                 val params = PlaybackParams()
                     .setSpeed(rate.coerceIn(0.5f, 1.5f))
                     .setPitch(targetPitch)

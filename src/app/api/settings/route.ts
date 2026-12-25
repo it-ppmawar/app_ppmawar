@@ -14,6 +14,11 @@ import {
   sanitizeFilterUcapanConfig,
 } from '@/lib/panggilan/textFilter';
 import { invalidateFilterUcapanCache } from '@/lib/panggilan/textFilterServer';
+import {
+  sanitizeTtsEngineConfig,
+  TTS_ENGINE_SETTING_KEY,
+} from '@/lib/panggilan/ttsConfig';
+import { invalidateTtsEngineCache } from '@/lib/panggilan/ttsEngine';
 
 const PUBLIC_SETTING_KEYS = [
   'mode_libur',
@@ -136,6 +141,7 @@ export async function PUT(request: Request) {
       radius_panggilan_wali,
       jam_terlarang_panggilan,
       filter_ucapan_tts,
+      tts_engine_config,
       // Telegram Bot settings
       telegram_bot_token,
       telegram_notification_mode,
@@ -217,6 +223,15 @@ export async function PUT(request: Request) {
         .catch(() => {});
       await upsertSetting(FILTER_UCAPAN_SETTING_KEY, JSON.stringify(sanitizedFilter));
       invalidateFilterUcapanCache();
+    }
+
+    if (tts_engine_config !== undefined) {
+      const sanitizedTts = sanitizeTtsEngineConfig(tts_engine_config);
+      await pool
+        .query('ALTER TABLE pengaturan_absensi_otomatis MODIFY nilai TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
+        .catch(() => {});
+      await upsertSetting(TTS_ENGINE_SETTING_KEY, JSON.stringify(sanitizedTts));
+      invalidateTtsEngineCache();
     }
 
     if (wa_scheduler_api_key !== undefined) {

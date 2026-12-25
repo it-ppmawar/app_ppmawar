@@ -19,6 +19,7 @@ import {
   BahasaBell,
   buildCombinedTtsText,
   cancelBellTtsSequencePreviewWeb,
+  connectTtsVoiceNode,
   getBellBahasaLabel,
   getBellRoutineDefaultText,
   parseTtsSegments,
@@ -699,7 +700,8 @@ export default function PanggilanSantriPage() {
     setIsPlayingPreview(true);
 
     try {
-      const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}`;
+      const voiceParam = jenis === 'wanita' ? 'wanita' : 'pria';
+      const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
       const res = await fetch(ttsUrl);
       if (!res.ok) {
         if (res.status === 400) {
@@ -712,6 +714,7 @@ export default function PanggilanSantriPage() {
         }
         throw new Error(`HTTP ${res.status}`);
       }
+      const isNativeVoice = res.headers.get('X-TTS-Voice-Native') === '1';
       const arrayBuffer = await res.arrayBuffer();
 
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -722,16 +725,10 @@ export default function PanggilanSantriPage() {
       const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
-      source.playbackRate.value = 0.9; // Presisi 0.9 sama persis dengan halaman kelola format panggilan
-
-      if (jenis === 'wanita') {
-        source.detune.value = +200;
-      } else {
-        source.detune.value = -180;
-      }
+      source.playbackRate.value = isNativeVoice ? 0.95 : 0.9;
 
       source.onended = () => setIsPlayingPreview(false);
-      source.connect(ctx.destination);
+      connectTtsVoiceNode(ctx, source, ctx.destination, 1.0, voiceParam, isNativeVoice);
       source.start(0);
     } catch (_) {
       if ('speechSynthesis' in window) {

@@ -19,6 +19,11 @@ enum class TtsDownloadResult {
     FILTERED
 }
 
+data class TtsDownloadStatus(
+    val result: TtsDownloadResult,
+    val isNativeVoice: Boolean = false
+)
+
 object ToaApiClient {
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
@@ -259,13 +264,16 @@ object ToaApiClient {
         serverUrl: String,
         text: String,
         lang: String,
+        voice: String,
         targetFile: File
-    ): TtsDownloadResult {
+    ): TtsDownloadStatus {
         return try {
+            val safeVoice = if (voice == "wanita") "wanita" else "pria"
             val url = Uri.parse("${ToaPrefs.normalizeUrl(serverUrl)}/api/tts")
                 .buildUpon()
                 .appendQueryParameter("text", text)
                 .appendQueryParameter("lang", lang)
+                .appendQueryParameter("voice", safeVoice)
                 .build()
                 .toString()
 
@@ -280,23 +288,24 @@ object ToaApiClient {
                         val errRaw = res.body?.string().orEmpty()
                         val errJson = parseJsonObject(errRaw)
                         if (errJson.optBoolean("filtered", false)) {
-                            return TtsDownloadResult.FILTERED
+                            return TtsDownloadStatus(TtsDownloadResult.FILTERED, false)
                         }
                     }
-                    return TtsDownloadResult.FAILED
+                    return TtsDownloadStatus(TtsDownloadResult.FAILED, false)
                 }
-                val body = res.body ?: return TtsDownloadResult.FAILED
+                val isNative = res.header("X-TTS-Voice-Native") == "1"
+                val body = res.body ?: return TtsDownloadStatus(TtsDownloadResult.FAILED, false)
                 FileOutputStream(targetFile).use { out ->
                     body.byteStream().copyTo(out)
                 }
                 if (targetFile.exists() && targetFile.length() > 512) {
-                    TtsDownloadResult.OK
+                    TtsDownloadStatus(TtsDownloadResult.OK, isNative)
                 } else {
-                    TtsDownloadResult.FAILED
+                    TtsDownloadStatus(TtsDownloadResult.FAILED, false)
                 }
             }
         } catch (_: Exception) {
-            TtsDownloadResult.FAILED
+            TtsDownloadStatus(TtsDownloadResult.FAILED, false)
         }
     }
 

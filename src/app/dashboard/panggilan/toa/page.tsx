@@ -20,6 +20,7 @@ import {
   renderPanggilanTemplate,
 } from '@/lib/panggilan/formatTemplate';
 import {
+  connectTtsVoiceNode,
   NadaBelId,
   playBellChimeWeb,
   parseTtsSegments,
@@ -177,26 +178,29 @@ async function playAttentionChime(volume: number = 1.0): Promise<void> {
 // ─── Universal Male Voice TTS Player ──────────────────────────────────────────
 async function prefetchTtsBuffer(
   text: string,
-  lang: string = 'id'
-): Promise<{ buffer: ArrayBuffer | null; filtered: boolean }> {
+  lang: string = 'id',
+  jenisSuara: string = 'pria'
+): Promise<{ buffer: ArrayBuffer | null; nativeVoice: boolean; filtered: boolean }> {
   const isArabic = /[\u0600-\u06FF]/.test(text);
   const targetLang = isArabic ? 'ar' : (lang === 'ar' || lang === 'en' || lang === 'jv') ? lang : 'id';
+  const voiceParam = jenisSuara === 'wanita' ? 'wanita' : 'pria';
   try {
-    const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}`;
+    const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
     const response = await fetch(ttsUrl);
     if (!response.ok) {
       if (response.status === 400) {
         const errJson = await response.json().catch(() => null);
         if (errJson?.filtered) {
           console.warn('[playTTS] Ditolak oleh filter ucapan:', errJson.error);
-          return { buffer: null, filtered: true };
+          return { buffer: null, nativeVoice: false, filtered: true };
         }
       }
-      return { buffer: null, filtered: false };
+      return { buffer: null, nativeVoice: false, filtered: false };
     }
-    return { buffer: await response.arrayBuffer(), filtered: false };
+    const nativeVoice = response.headers.get('X-TTS-Voice-Native') === '1';
+    return { buffer: await response.arrayBuffer(), nativeVoice, filtered: false };
   } catch {
-    return { buffer: null, filtered: false };
+    return { buffer: null, nativeVoice: false, filtered: false };
   }
 }
 
@@ -206,18 +210,21 @@ async function playTTS(
   jenisSuara: string = 'pria', // Default: Suara Pria Murni
   volume: number = 1.0,
   rate: number = 0.88,
-  prefetchedBuffer?: ArrayBuffer | null
+  prefetchedBuffer?: ArrayBuffer | null,
+  prefetchedNativeVoice?: boolean
 ): Promise<void> {
   const isArabic = /[\u0600-\u06FF]/.test(text);
   const targetLang = isArabic ? 'ar' : (lang === 'ar' || lang === 'en' || lang === 'jv') ? lang : 'id';
+  const voiceParam = jenisSuara === 'wanita' ? 'wanita' : 'pria';
 
   // 1. Primary Engine: Server-side TTS Proxy via Web Audio API (+ HTMLAudioElement background fallback)
   try {
     let arrayBuffer: ArrayBuffer;
+    let isNativeVoice = Boolean(prefetchedNativeVoice);
     if (prefetchedBuffer) {
       arrayBuffer = prefetchedBuffer.slice(0);
     } else {
-      const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}`;
+      const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
       const response = await fetch(ttsUrl);
       if (!response.ok) {
         if (response.status === 400) {
@@ -229,6 +236,7 @@ async function playTTS(
         }
         throw new Error(`HTTP ${response.status}`);
       }
+      isNativeVoice = response.headers.get('X-TTS-Voice-Native') === '1';
       arrayBuffer = await response.arrayBuffer();
     }
 
@@ -244,14 +252,8 @@ async function playTTS(
           source.buffer = audioBuffer;
           source.playbackRate.value = Math.max(0.5, Math.min(rate, 1.5));
 
-          // Tuning Pria Murni (-180 cents = natural masculine tone tanpa distorsi)
-          source.detune.value = (jenisSuara === 'wanita') ? +200 : -180;
-
-          const gainNode = ctx.createGain();
-          gainNode.gain.value = volume;
-
-          source.connect(gainNode);
-          gainNode.connect(ctx.destination);
+          // Suara native (Google Cloud / Azure) diputar murni tanpa detune; fallback pria memakai tuning hangat
+          connectTtsVoiceNode(ctx, source, ctx.destination, volume, voiceParam, isNativeVoice);
 
           return new Promise((resolve) => {
             source.onended = () => resolve();
@@ -418,7 +420,7 @@ class AudioQueue {
     if (modeSuara !== 'tts_only' && rawNada !== 'tanpa_bel' && (isBell || useChime) && vol > 0) {
       // Prefetch seluruh segmen audio secara paralel saat lonceng berbunyi agar transisi antar bahasa nyaris tanpa jeda
       const prefetchPromise = segments.length > 1
-        ? Promise.all(segments.map((seg) => prefetchTtsBuffer(seg.teks, seg.bahasa)))
+        ? Promise.all(segments.map((seg) => prefetchTtsBuffer(seg.teks, seg.bahasa, reqJenis)))
         : null;
       await playBellChimeWeb(rawNada, vol, getAudioContext());
       if (segments.length === 0 && !teksBersih) return;
@@ -430,7 +432,7 @@ class AudioQueue {
             const seg = segments[sIdx];
             const pf = prefetched[sIdx];
             if (pf?.filtered) continue;
-            await playTTS(seg.teks, seg.bahasa, reqJenis, vol, rate, pf?.buffer ?? null);
+            await playTTS(seg.teks, seg.bahasa, reqJenis, vol, rate, pf?.buffer ?? null, pf?.nativeVoice ?? false);
             if (sIdx < segments.length - 1) {
               await new Promise(r => setTimeout(r, 60));
             }
@@ -448,7 +450,7 @@ class AudioQueue {
 
     if (segments.length === 0 && !teksBersih) return;
     const prefetched = segments.length > 1
-      ? await Promise.all(segments.map((seg) => prefetchTtsBuffer(seg.teks, seg.bahasa)))
+      ? await Promise.all(segments.map((seg) => prefetchTtsBuffer(seg.teks, seg.bahasa, reqJenis)))
       : null;
 
     for (let i = 0; i < repeat; i++) {
@@ -457,7 +459,7 @@ class AudioQueue {
           const seg = segments[sIdx];
           const pf = prefetched[sIdx];
           if (pf?.filtered) continue;
-          await playTTS(seg.teks, seg.bahasa, reqJenis, vol, rate, pf?.buffer ?? null);
+          await playTTS(seg.teks, seg.bahasa, reqJenis, vol, rate, pf?.buffer ?? null, pf?.nativeVoice ?? false);
           if (sIdx < segments.length - 1) {
             await new Promise(r => setTimeout(r, 60));
           }

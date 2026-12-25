@@ -29,7 +29,14 @@ import {
   parseFilterWordList,
   sanitizeFilterUcapanConfig,
 } from '@/lib/panggilan/textFilter';
-import { Settings, Power, Clock, Save, AlertTriangle, CheckCircle, Bell, RefreshCw, Calendar, Building2, Database, ChevronDown, ChevronUp, MessageSquare, Sheet, ExternalLink, Loader2, Megaphone, BookOpen, Users, MapPin, ShieldAlert, Send, GraduationCap, Plus, Trash2, RotateCcw } from 'lucide-react';
+import {
+  DEFAULT_TTS_ENGINE_CONFIG,
+  sanitizeTtsEngineConfig,
+  TtsEngineConfig,
+  TtsPriority,
+} from '@/lib/panggilan/ttsConfig';
+import { connectTtsVoiceNode } from '@/lib/panggilan/bellChimes';
+import { Settings, Power, Clock, Save, AlertTriangle, CheckCircle, Bell, RefreshCw, Calendar, Building2, Database, ChevronDown, ChevronUp, MessageSquare, Sheet, ExternalLink, Loader2, Megaphone, BookOpen, Users, MapPin, ShieldAlert, Send, GraduationCap, Plus, Trash2, RotateCcw, Eye, EyeOff, Volume2, Play } from 'lucide-react';
 import HijriCalendarSettingsCard from '@/components/settings/HijriCalendarSettingsCard';
 
 export default function SettingsPage() {
@@ -125,6 +132,7 @@ export default function SettingsPage() {
     radius_panggilan_wali: true,
     jam_terlarang_panggilan: DEFAULT_JAM_TERLARANG_CONFIG as JamTerlarangConfig,
     filter_ucapan_tts: DEFAULT_FILTER_UCAPAN_CONFIG as FilterUcapanConfig,
+    tts_engine_config: DEFAULT_TTS_ENGINE_CONFIG as TtsEngineConfig,
     // Telegram Bot settings
     telegram_bot_token: '',
     telegram_bot_username: 'ppma_notif_bot',
@@ -145,6 +153,18 @@ export default function SettingsPage() {
   const [filterTestText, setFilterTestText] = useState('');
   const [filterCustomDraft, setFilterCustomDraft] = useState('');
   const [filterWhitelistDraft, setFilterWhitelistDraft] = useState('');
+  const [showGoogleTtsKey, setShowGoogleTtsKey] = useState(false);
+  const [showAzureTtsKey, setShowAzureTtsKey] = useState(false);
+  const [testingTtsKey, setTestingTtsKey] = useState<string | null>(null);
+  const [ttsForceProvider, setTtsForceProvider] = useState<'' | 'google-cloud' | 'azure' | 'fallback-translate'>('');
+  const [ttsTestResult, setTtsTestResult] = useState<{
+    ok: boolean;
+    label: string;
+    provider?: string;
+    nativeVoice?: boolean;
+    cache?: string;
+    detail?: string;
+  } | null>(null);
   const settingsCardRef = useRef<HTMLDivElement>(null);
   const settingsSubmitRowRef = useRef<HTMLDivElement>(null);
   const [isSettingsCardVisible, setIsSettingsCardVisible] = useState(false);
@@ -317,6 +337,7 @@ export default function SettingsPage() {
           radius_panggilan_wali: json.data.radius_panggilan_wali !== '0',
           jam_terlarang_panggilan: sanitizeJamTerlarangConfig(json.data.jam_terlarang_panggilan),
           filter_ucapan_tts: sanitizeFilterUcapanConfig(json.data.filter_ucapan_tts),
+          tts_engine_config: sanitizeTtsEngineConfig(json.data.tts_engine_config),
           // Telegram Bot settings
           telegram_bot_token: json.data.telegram_bot_token || '',
           telegram_bot_username: json.data.telegram_bot_username || 'ppma_notif_bot',
@@ -2452,6 +2473,351 @@ export default function SettingsPage() {
                   <p className="text-[11px] text-gray-400">
                     Klik &quot;Simpan Semua Pengaturan&quot; agar perubahan daftar kata langsung berlaku di seluruh aplikasi.
                   </p>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Kualitas Suara TTS (Google Cloud & Azure Speech) */}
+          {(() => {
+            const ttsCfg = sanitizeTtsEngineConfig(settings.tts_engine_config);
+            const updateTtsCfg = (patch: Partial<TtsEngineConfig>) => {
+              setSettings(prev => ({
+                ...prev,
+                tts_engine_config: {
+                  ...sanitizeTtsEngineConfig(prev.tts_engine_config),
+                  ...patch,
+                },
+              }));
+            };
+
+            const handleTestTtsEngine = async (params: {
+              key: string;
+              label: string;
+              lang: 'id' | 'ar' | 'jv' | 'en';
+              voice: 'pria' | 'wanita';
+              text: string;
+            }) => {
+              setTestingTtsKey(params.key);
+              setTtsTestResult(null);
+              try {
+                const qs = new URLSearchParams({
+                  text: params.text,
+                  lang: params.lang,
+                  voice: params.voice,
+                });
+                if (ttsForceProvider) {
+                  qs.set('force_provider', ttsForceProvider);
+                }
+                const res = await fetch(`/api/tts?${qs.toString()}`, { cache: 'no-store' });
+                const provider = res.headers.get('X-TTS-Provider') || 'tidak diketahui';
+                const nativeVoice = res.headers.get('X-TTS-Voice-Native') === '1';
+                const cache = res.headers.get('X-TTS-Cache') || '-';
+
+                if (!res.ok) {
+                  const errJson = await res.json().catch(() => null);
+                  setTtsTestResult({
+                    ok: false,
+                    label: params.label,
+                    provider,
+                    nativeVoice,
+                    cache,
+                    detail: errJson?.error || `HTTP ${res.status}`,
+                  });
+                  return;
+                }
+
+                const arrayBuffer = await res.arrayBuffer();
+                setTtsTestResult({
+                  ok: true,
+                  label: params.label,
+                  provider,
+                  nativeVoice,
+                  cache,
+                });
+
+                const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+                if (AudioCtx) {
+                  try {
+                    const ctx = new AudioCtx();
+                    if (ctx.state === 'suspended') await ctx.resume();
+                    const audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+                    const source = ctx.createBufferSource();
+                    source.buffer = audioBuffer;
+                    source.playbackRate.value = nativeVoice ? 0.95 : 0.9;
+                    source.onended = () => {
+                      ctx.close().catch(() => {});
+                    };
+                    connectTtsVoiceNode(ctx, source, ctx.destination, 1.0, params.voice, nativeVoice);
+                    source.start(0);
+                    return;
+                  } catch {
+                    // Fallback ke HTMLAudioElement
+                  }
+                }
+                const blobUrl = URL.createObjectURL(new Blob([arrayBuffer], { type: 'audio/mpeg' }));
+                const audio = new Audio(blobUrl);
+                audio.onended = () => URL.revokeObjectURL(blobUrl);
+                audio.onerror = () => URL.revokeObjectURL(blobUrl);
+                await audio.play().catch(() => {});
+              } catch (err: any) {
+                setTtsTestResult({
+                  ok: false,
+                  label: params.label,
+                  detail: err?.message || 'Koneksi gagal',
+                });
+              } finally {
+                setTestingTtsKey(null);
+              }
+            };
+
+            const providerBadgeLabel = (p?: string) => {
+              if (p === 'google-cloud') return 'Google Cloud TTS';
+              if (p === 'azure') return 'Azure Speech Neural';
+              if (p === 'fallback-translate') return 'Fallback Hangat (Translate)';
+              return p || 'Tidak diketahui';
+            };
+
+            return (
+              <div className="bg-white dark:bg-gray-800 p-5 sm:p-6 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/50 shadow-sm space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 shrink-0">
+                      <Volume2 size={20} />
+                    </div>
+                    <div>
+                      <h3 className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-white leading-tight">
+                        Kualitas Suara TTS (Google Cloud &amp; Azure Speech)
+                      </h3>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        Mesin suara 3 tingkat untuk TOA, Panggilan Santri, dan Jadwal Bell. Khusus Admin — tidak dibuka ke pengguna publik.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                        ttsCfg.google_api_key
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-gray-100 dark:bg-gray-700/60 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'
+                      }`}
+                    >
+                      Google: {ttsCfg.google_api_key ? 'Terisi' : 'Kosong'}
+                    </span>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                        ttsCfg.azure_speech_key
+                          ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300'
+                          : 'bg-gray-100 dark:bg-gray-700/60 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'
+                      }`}
+                    >
+                      Azure: {ttsCfg.azure_speech_key ? 'Terisi' : 'Kosong'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Urutan Prioritas */}
+                <div className="space-y-1.5 text-xs">
+                  <label className="font-bold text-gray-700 dark:text-gray-200 block">
+                    Prioritas Mesin Utama
+                  </label>
+                  <select
+                    value={ttsCfg.prioritas}
+                    onChange={e => updateTtsCfg({ prioritas: (e.target.value === 'azure_first' ? 'azure_first' : 'google_first') as TtsPriority })}
+                    className="w-full sm:max-w-md px-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/60 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 font-semibold"
+                  >
+                    <option value="google_first">Google Cloud TTS dulu → cadangan Azure Speech → fallback hangat</option>
+                    <option value="azure_first">Azure Speech Neural dulu → cadangan Google Cloud TTS → fallback hangat</option>
+                  </select>
+                  <p className="text-[11px] text-gray-400">
+                    Jika kuota habis atau kunci error (401/403/429), server otomatis beralih ke cadangan dan memberi jeda cooldown 15 menit. Variabel ENV VPS (<code className="font-mono">GOOGLE_TTS_API_KEY</code>, <code className="font-mono">AZURE_SPEECH_KEY</code>, <code className="font-mono">AZURE_SPEECH_REGION</code>) didahulukan bila terisi.
+                  </p>
+                </div>
+
+                {/* Kredensial Google Cloud & Azure Speech */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div className="p-4 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-gray-800 dark:text-gray-100">
+                        Tier 1 — Google Cloud TTS API Key
+                      </span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                        ±1 jt kar/bln
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showGoogleTtsKey ? 'text' : 'password'}
+                        value={ttsCfg.google_api_key}
+                        onChange={e => updateTtsCfg({ google_api_key: e.target.value })}
+                        placeholder="AIzaSy..."
+                        autoComplete="off"
+                        className="w-full pr-10 pl-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowGoogleTtsKey(v => !v)}
+                        title={showGoogleTtsKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1"
+                      >
+                        {showGoogleTtsKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                      Suara: ID (<code className="font-mono">id-ID-Wavenet-B/A</code>), AR (<code className="font-mono">ar-XA-Wavenet-B/A</code>), EN (<code className="font-mono">en-US-Neural2-D/F</code>).
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-gray-800 dark:text-gray-100">
+                        Tier 2 — Azure Speech Neural
+                      </span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">
+                        ±500 rb kar/bln
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showAzureTtsKey ? 'text' : 'password'}
+                        value={ttsCfg.azure_speech_key}
+                        onChange={e => updateTtsCfg({ azure_speech_key: e.target.value })}
+                        placeholder="Azure Speech Subscription Key..."
+                        autoComplete="off"
+                        className="w-full pr-10 pl-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-sky-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAzureTtsKey(v => !v)}
+                        title={showAzureTtsKey ? 'Sembunyikan Key' : 'Tampilkan Key'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1"
+                      >
+                        {showAzureTtsKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">
+                        Azure Region
+                      </label>
+                      <input
+                        type="text"
+                        value={ttsCfg.azure_region}
+                        onChange={e => updateTtsCfg({ azure_region: e.target.value })}
+                        placeholder="southeastasia"
+                        autoComplete="off"
+                        className="w-full px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-sky-400"
+                      />
+                    </div>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                      Suara: ID (<code className="font-mono">Ardi/GadisNeural</code>), AR (<code className="font-mono">Hamed/ZariyahNeural</code>), JV (<code className="font-mono">Dimas/SitiNeural</code>), EN (<code className="font-mono">Andrew/JennyNeural</code>).
+                    </p>
+                  </div>
+                </div>
+
+                {/* Catatan Bahasa Jawa */}
+                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                  <strong>Catatan Bahasa Jawa (jv-ID):</strong> Google Cloud TTS belum memiliki suara WaveNet Jawa mandiri, sehingga panggilan berbahasa Jawa otomatis diarahkan ke <strong>Azure Speech Neural (<code className="font-mono">jv-ID-DimasNeural</code> / <code className="font-mono">jv-ID-SitiNeural</code>)</strong> jika kunci Azure terisi. Tanpa kunci Azure, bahasa Jawa tetap memakai fallback hangat otomatis.
+                </div>
+
+                {/* Panel Uji Suara Langsung */}
+                <div className="p-4 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 space-y-3 text-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-gray-800 dark:text-gray-100 block">
+                        Uji Suara Langsung (memakai kunci tersimpan di server / .env)
+                      </span>
+                      <span className="text-[11px] text-gray-400">
+                        Klik &quot;Simpan Semua Pengaturan&quot; terlebih dahulu setelah mengubah kunci API di atas.
+                      </span>
+                    </div>
+                    <select
+                      value={ttsForceProvider}
+                      onChange={e => setTtsForceProvider(e.target.value as '' | 'google-cloud' | 'azure' | 'fallback-translate')}
+                      className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                    >
+                      <option value="">Mode: Otomatis (Prioritas)</option>
+                      <option value="google-cloud">Paksa Google Cloud</option>
+                      <option value="azure">Paksa Azure Speech</option>
+                      <option value="fallback-translate">Paksa Fallback Hangat</option>
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      {
+                        key: 'id-pria',
+                        label: 'Tes Pria (ID)',
+                        lang: 'id' as const,
+                        voice: 'pria' as const,
+                        text: 'Assalamualaikum. Panggilan untuk Ahmad Fauzi, harap segera menuju kantor pengurus.',
+                      },
+                      {
+                        key: 'id-wanita',
+                        label: 'Tes Wanita (ID)',
+                        lang: 'id' as const,
+                        voice: 'wanita' as const,
+                        text: 'Perhatian. Waktu pelajaran Madrasah Diniyah telah dimulai.',
+                      },
+                      {
+                        key: 'ar-pria',
+                        label: 'Tes Pria (AR)',
+                        lang: 'ar' as const,
+                        voice: 'pria' as const,
+                        text: 'انتباه. حان الآن وقت الحصة الدراسية. يرجى من جميع الطلاب التوجه إلى فصولهم.',
+                      },
+                      {
+                        key: 'jv-pria',
+                        label: 'Tes Pria (JV)',
+                        lang: 'jv' as const,
+                        voice: 'pria' as const,
+                        text: 'Nyuwun kawigatosan. Wekdal wulangan sampun kawiwitan. Sedaya santri kasuwun tumuju kelas.',
+                      },
+                    ].map(item => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        disabled={testingTtsKey !== null}
+                        onClick={() => handleTestTtsEngine(item)}
+                        className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-gray-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        {testingTtsKey === item.key ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <Play size={13} />
+                        )}
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {ttsTestResult && (
+                    <div
+                      className={`px-3.5 py-2.5 rounded-xl border text-xs flex flex-wrap items-center gap-2 ${
+                        ttsTestResult.ok
+                          ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                      }`}
+                    >
+                      {ttsTestResult.ok ? <CheckCircle size={14} className="shrink-0" /> : <AlertTriangle size={14} className="shrink-0" />}
+                      <span className="font-bold">{ttsTestResult.label}:</span>
+                      {ttsTestResult.ok ? (
+                        <>
+                          <span className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-gray-900/60 border border-current/20 font-bold">
+                            {providerBadgeLabel(ttsTestResult.provider)}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-gray-900/60 border border-current/20 font-semibold">
+                            {ttsTestResult.nativeVoice ? 'Suara Asli Natural (tanpa detune)' : 'Fallback Hangat (bass EQ)'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-gray-900/60 border border-current/20 font-mono text-[10px]">
+                            Cache: {ttsTestResult.cache}
+                          </span>
+                        </>
+                      ) : (
+                        <span>{ttsTestResult.detail || 'Gagal memutar uji suara.'}</span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );

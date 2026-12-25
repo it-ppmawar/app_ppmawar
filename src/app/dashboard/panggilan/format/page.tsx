@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen, Plus, Pencil, Trash2, Save, X, CheckCircle2, AlertCircle, Volume2, Globe, Hash, Mic, User, ArrowLeft } from 'lucide-react';
 import { getSamplePreviewValues, renderPanggilanTemplate } from '@/lib/panggilan/formatTemplate';
+import { connectTtsVoiceNode } from '@/lib/panggilan/bellChimes';
 
 type BahasaType = 'id' | 'ar' | 'en' | 'jv';
 type JenisSuaraType = 'pria' | 'wanita' | 'auto';
@@ -190,7 +191,8 @@ export default function FormatPanggilanPage() {
     const targetLang = isArabicScript ? 'ar' : (bahasa === 'ar' || bahasa === 'en' || bahasa === 'jv') ? bahasa : 'id';
 
     try {
-      const ttsUrl = `/api/tts?text=${encodeURIComponent(preview)}&lang=${encodeURIComponent(targetLang)}`;
+      const voiceParam = jenisSuara === 'wanita' ? 'wanita' : 'pria';
+      const ttsUrl = `/api/tts?text=${encodeURIComponent(preview)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
       const res = await fetch(ttsUrl);
       if (!res.ok) {
         if (res.status === 400) {
@@ -202,6 +204,7 @@ export default function FormatPanggilanPage() {
         }
         throw new Error(`HTTP ${res.status}`);
       }
+      const isNativeVoice = res.headers.get('X-TTS-Voice-Native') === '1';
       const arrayBuffer = await res.arrayBuffer();
 
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -212,15 +215,8 @@ export default function FormatPanggilanPage() {
       const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
-      source.playbackRate.value = 0.9;
-
-      if (jenisSuara === 'wanita') {
-        source.detune.value = +200;
-      } else {
-        source.detune.value = -180;
-      }
-
-      source.connect(ctx.destination);
+      source.playbackRate.value = isNativeVoice ? 0.95 : 0.9;
+      connectTtsVoiceNode(ctx, source, ctx.destination, 1.0, voiceParam, isNativeVoice);
       source.start(0);
     } catch (_) {
       if ('speechSynthesis' in window) {

@@ -929,6 +929,56 @@ export function stopBellTtsPreviewWeb(): void {
  * Preview audio bell (opsional nada lonceng + TTS via `/api/tts` dan fallback `speechSynthesis`),
  * meniru alur preview di halaman Format Panggilan & Panggilan Santri.
  */
+/**
+ * Menghubungkan AudioBufferSourceNode ke output dengan tuning suara adaptif:
+ * - Jika `isNativeVoice === true` (Google Cloud / Azure Neural pria/wanita asli):
+ *   matikan detune & filter supaya suara studio tetap 100% natural.
+ * - Jika `isNativeVoice === false` (fallback Google Translate TTS gratis):
+ *   wanita dibiarkan netral (detune 0), pria memakai penurunan nada halus (-115 cents)
+ *   + warm bass EQ (lowshelf 180Hz +5.5dB, peaking 2800Hz -2.2dB) agar lebih alami.
+ */
+export function connectTtsVoiceNode(
+  ctx: AudioContext,
+  source: AudioBufferSourceNode,
+  destination: AudioNode,
+  volume: number,
+  jenisSuara: string = 'pria',
+  isNativeVoice: boolean = false
+): GainNode {
+  const gain = ctx.createGain();
+  gain.gain.value = Math.min(Math.max(Number(volume ?? 1), 0), 1);
+
+  if (isNativeVoice || jenisSuara === 'wanita') {
+    source.detune.value = 0;
+    source.connect(gain);
+    gain.connect(destination);
+    return gain;
+  }
+
+  source.detune.value = -115;
+  if (typeof ctx.createBiquadFilter === 'function') {
+    const lowShelf = ctx.createBiquadFilter();
+    lowShelf.type = 'lowshelf';
+    lowShelf.frequency.value = 180;
+    lowShelf.gain.value = 5.5;
+
+    const presenceCut = ctx.createBiquadFilter();
+    presenceCut.type = 'peaking';
+    presenceCut.frequency.value = 2800;
+    presenceCut.Q.value = 1.0;
+    presenceCut.gain.value = -2.2;
+
+    source.connect(lowShelf);
+    lowShelf.connect(presenceCut);
+    presenceCut.connect(gain);
+    gain.connect(destination);
+  } else {
+    source.connect(gain);
+    gain.connect(destination);
+  }
+  return gain;
+}
+
 export async function playBellTtsPreviewWeb(params: {
   text: string;
   bahasa?: BahasaBell;
@@ -938,12 +988,14 @@ export async function playBellTtsPreviewWeb(params: {
   volume?: number;
   rate?: number;
   prefetchedBuffer?: ArrayBuffer | null;
+  prefetchedNativeVoice?: boolean;
 }): Promise<void> {
   if (typeof window === 'undefined') return;
   stopBellTtsPreviewWeb();
 
   const bahasa: BahasaBell = params.bahasa || 'id';
   const jenisSuara: JenisSuaraBell = params.jenisSuara || 'pria';
+  const voiceParam = jenisSuara === 'wanita' ? 'wanita' : 'pria';
   const modeSuara: ModeSuaraId = params.modeSuara || 'bell_and_tts';
   const nadaBel: NadaBelId = params.nadaBel || 'chime_default';
   const volume = Math.min(Math.max(Number(params.volume ?? 0.9), 0.05), 1);
@@ -960,10 +1012,11 @@ export async function playBellTtsPreviewWeb(params: {
 
   try {
     let arrayBuffer: ArrayBuffer;
+    let isNativeVoice = Boolean(params.prefetchedNativeVoice);
     if (params.prefetchedBuffer) {
       arrayBuffer = params.prefetchedBuffer.slice(0);
     } else {
-      const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}`;
+      const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
       const res = await fetch(ttsUrl);
       if (!res.ok) {
         if (res.status === 400) {
@@ -976,6 +1029,7 @@ export async function playBellTtsPreviewWeb(params: {
         }
         throw new Error(`HTTP ${res.status}`);
       }
+      isNativeVoice = res.headers.get('X-TTS-Voice-Native') === '1';
       arrayBuffer = await res.arrayBuffer();
     }
 
@@ -989,18 +1043,9 @@ export async function playBellTtsPreviewWeb(params: {
     if (activePreviewCtx !== ctx) return; // Dibatalkan oleh klik preview baru
 
     const source = ctx.createBufferSource();
-    const gain = ctx.createGain();
     source.buffer = audioBuffer;
-    source.playbackRate.value = rate;
-    if (jenisSuara === 'wanita') {
-      source.detune.value = 200;
-    } else if (jenisSuara === 'pria') {
-      source.detune.value = -180;
-    }
-    gain.gain.value = volume;
-
-    source.connect(gain);
-    gain.connect(ctx.destination);
+    source.playbackRate.value = isNativeVoice ? Math.min(Math.max(rate, 0.7), 1.3) : rate;
+    connectTtsVoiceNode(ctx, source, ctx.destination, volume, voiceParam, isNativeVoice);
     activePreviewSource = source;
 
     await new Promise<void>((resolve) => {
@@ -1063,12 +1108,14 @@ export function cancelBellTtsSequencePreviewWeb(): void {
  */
 async function prefetchPreviewBuffer(
   text: string,
-  bahasa: BahasaBell
-): Promise<{ buffer: ArrayBuffer | null; filteredError: Error | null }> {
+  bahasa: BahasaBell,
+  jenisSuara: JenisSuaraBell = 'pria'
+): Promise<{ buffer: ArrayBuffer | null; nativeVoice: boolean; filteredError: Error | null }> {
   const isArabicScript = /[\u0600-\u06FF]/.test(text);
   const targetLang = isArabicScript ? 'ar' : (bahasa === 'ar' || bahasa === 'en' || bahasa === 'jv') ? bahasa : 'id';
+  const voiceParam = jenisSuara === 'wanita' ? 'wanita' : 'pria';
   try {
-    const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}`;
+    const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
     const res = await fetch(ttsUrl);
     if (!res.ok) {
       if (res.status === 400) {
@@ -1076,17 +1123,19 @@ async function prefetchPreviewBuffer(
         if (errJson?.filtered) {
           return {
             buffer: null,
+            nativeVoice: false,
             filteredError: Object.assign(new Error(errJson.error || 'Teks ditolak oleh filter ucapan.'), {
               isFiltered: true,
             }),
           };
         }
       }
-      return { buffer: null, filteredError: null };
+      return { buffer: null, nativeVoice: false, filteredError: null };
     }
-    return { buffer: await res.arrayBuffer(), filteredError: null };
+    const nativeVoice = res.headers.get('X-TTS-Voice-Native') === '1';
+    return { buffer: await res.arrayBuffer(), nativeVoice, filteredError: null };
   } catch {
-    return { buffer: null, filteredError: null };
+    return { buffer: null, nativeVoice: false, filteredError: null };
   }
 }
 
@@ -1110,7 +1159,7 @@ export async function playBellTtsSequencePreviewWeb(params: {
   // Prefetch seluruh segmen bahasa paralel saat lonceng berbunyi agar jeda antar bahasa nyaris hilang
   const prefetchPromise =
     modeSuara !== 'bell_only' && segments.length > 0
-      ? Promise.all(segments.map((s) => prefetchPreviewBuffer(s.teks, s.bahasa)))
+      ? Promise.all(segments.map((s) => prefetchPreviewBuffer(s.teks, s.bahasa, params.jenisSuara)))
       : null;
 
   if (modeSuara !== 'tts_only' && nadaBel !== 'tanpa_bel') {
@@ -1135,6 +1184,7 @@ export async function playBellTtsSequencePreviewWeb(params: {
       volume,
       rate: params.rate,
       prefetchedBuffer: prefetched[i]?.buffer ?? null,
+      prefetchedNativeVoice: prefetched[i]?.nativeVoice ?? false,
     });
     if (token !== activeSequenceToken) return;
     if (i < segments.length - 1) {
