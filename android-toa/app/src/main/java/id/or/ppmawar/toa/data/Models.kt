@@ -9,6 +9,11 @@ data class ToaUser(
     val lockedAsrama: String
 )
 
+data class TtsSegment(
+    val bahasa: String,
+    val teks: String
+)
+
 data class PanggilanItem(
     val id: Int,
     val santriNama: String,
@@ -19,6 +24,7 @@ data class PanggilanItem(
     val tujuan: String = "",
     val pengulangan: Int = 1,
     val bahasa: String = "id",
+    val segmenTts: List<TtsSegment> = emptyList(),
     val jenisSuara: String = "pria",
     val status: String = "pending",
     val jamPanggilan: String = "",
@@ -42,6 +48,7 @@ data class BellScheduleItem(
     val nadaBel: String,
     val teksPanggilan: String,
     val bahasa: String,
+    val segmenTts: List<TtsSegment> = emptyList(),
     val jenisSuara: String,
     val pengulangan: Int,
     val volume: Float,

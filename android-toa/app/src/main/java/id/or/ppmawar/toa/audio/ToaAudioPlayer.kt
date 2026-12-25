@@ -15,6 +15,8 @@ import android.speech.tts.UtteranceProgressListener
 import id.or.ppmawar.toa.data.PanggilanItem
 import id.or.ppmawar.toa.data.ToaApiClient
 import id.or.ppmawar.toa.data.ToaPrefs
+import id.or.ppmawar.toa.data.TtsDownloadResult
+import id.or.ppmawar.toa.data.TtsSegment
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -43,12 +45,13 @@ class ToaAudioPlayer(private val context: Context) {
     fun playPanggilan(item: PanggilanItem, prefs: ToaPrefs) {
         skipFlag.set(false)
         val text = item.teksPanggilan.trim()
+        val segments = item.segmenTts.filter { it.teks.isNotBlank() }
         val isBell = item.tipePanggilan.startsWith("bell")
         val modeSuara = item.modeSuara.ifBlank { "bell_and_tts" }
         val nadaBel = item.nadaBel.ifBlank { "chime_default" }
         val isBellOnly = modeSuara == "bell_only"
 
-        if (!isBellOnly && text.isBlank() && nadaBel == "tanpa_bel") return
+        if (!isBellOnly && segments.isEmpty() && text.isBlank() && nadaBel == "tanpa_bel") return
 
         val volume = (if (item.volume >= 0f) item.volume else prefs.volume).coerceIn(0f, 1f)
         if (volume <= 0f) return
@@ -58,10 +61,11 @@ class ToaAudioPlayer(private val context: Context) {
         val useAlarmStream = prefs.useAlarmStream
         val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
 
-        val lang = when {
-            arabicRegex.containsMatchIn(text) -> "ar"
-            item.bahasa in listOf("ar", "en", "jv", "id") -> item.bahasa
-            else -> "id"
+        val playbackSegments = when {
+            segments.size > 1 -> segments
+            segments.size == 1 -> segments
+            text.isNotBlank() -> listOf(TtsSegment(bahasa = item.bahasa.ifBlank { "id" }, teks = text))
+            else -> emptyList()
         }
         val effectiveVoice = when (prefs.voiceOverride) {
             "pria", "wanita" -> prefs.voiceOverride
@@ -98,30 +102,42 @@ class ToaAudioPlayer(private val context: Context) {
                 ChimePlayer.playChime(effectiveNada, volume, useAlarmStream)
             }
 
-            if (isBellOnly || text.isBlank()) {
+            if (isBellOnly || playbackSegments.isEmpty()) {
                 return
             }
 
             for (i in 0 until repeat) {
                 if (skipFlag.get()) break
-                val playedViaProxy = playViaServerProxy(
-                    serverUrl = prefs.serverUrl,
-                    text = text,
-                    lang = lang,
-                    jenisSuara = effectiveVoice,
-                    volume = volume,
-                    rate = rate,
-                    useAlarmStream = useAlarmStream
-                )
-                if (!playedViaProxy && !skipFlag.get()) {
-                    playViaAndroidTts(
-                        text = text,
-                        lang = lang,
+                for (sIdx in playbackSegments.indices) {
+                    if (skipFlag.get()) break
+                    val seg = playbackSegments[sIdx]
+                    val segLang = when {
+                        arabicRegex.containsMatchIn(seg.teks) -> "ar"
+                        seg.bahasa in listOf("ar", "en", "jv", "id") -> seg.bahasa
+                        else -> "id"
+                    }
+                    val proxyResult = playViaServerProxy(
+                        serverUrl = prefs.serverUrl,
+                        text = seg.teks,
+                        lang = segLang,
                         jenisSuara = effectiveVoice,
                         volume = volume,
                         rate = rate,
                         useAlarmStream = useAlarmStream
                     )
+                    if (proxyResult == TtsDownloadResult.FAILED && !skipFlag.get()) {
+                        playViaAndroidTts(
+                            text = seg.teks,
+                            lang = segLang,
+                            jenisSuara = effectiveVoice,
+                            volume = volume,
+                            rate = rate,
+                            useAlarmStream = useAlarmStream
+                        )
+                    }
+                    if (sIdx < playbackSegments.size - 1 && !skipFlag.get()) {
+                        sleepInterruptible(650L)
+                    }
                 }
                 if (i < repeat - 1 && !skipFlag.get()) {
                     sleepInterruptible(800L)
@@ -174,11 +190,13 @@ class ToaAudioPlayer(private val context: Context) {
         volume: Float,
         rate: Float,
         useAlarmStream: Boolean
-    ): Boolean {
+    ): TtsDownloadResult {
         val tempFile = File(appContext.cacheDir, "toa_tts_${System.currentTimeMillis()}.mp3")
         return try {
-            val ok = ToaApiClient.downloadTtsAudio(serverUrl, text, lang, tempFile)
-            if (!ok || skipFlag.get()) return false
+            val downloadStatus = ToaApiClient.downloadTtsAudio(serverUrl, text, lang, tempFile)
+            if (downloadStatus != TtsDownloadResult.OK || skipFlag.get()) {
+                return if (downloadStatus == TtsDownloadResult.FILTERED) TtsDownloadResult.FILTERED else TtsDownloadResult.FAILED
+            }
 
             val latch = CountDownLatch(1)
             activeLatch = latch
@@ -224,9 +242,9 @@ class ToaAudioPlayer(private val context: Context) {
                 if (!mp.isPlaying) mp.start()
                 latch.await(90, TimeUnit.SECONDS)
             }
-            playedOk || skipFlag.get()
+            if (playedOk || skipFlag.get()) TtsDownloadResult.OK else TtsDownloadResult.FAILED
         } catch (_: Exception) {
-            false
+            TtsDownloadResult.FAILED
         } finally {
             activeLatch = null
             val mp = mediaPlayer

@@ -776,6 +776,7 @@ class ToaForegroundService : Service() {
             tujuan = "Bell ${bellItem.jam} WIB",
             pengulangan = bellItem.pengulangan,
             bahasa = bellItem.bahasa,
+            segmenTts = bellItem.segmenTts,
             jenisSuara = bellItem.jenisSuara,
             status = "dibacakan",
             jamPanggilan = bellItem.jam,
@@ -793,7 +794,7 @@ class ToaForegroundService : Service() {
 
     private fun enqueueIncomingCall(item: PanggilanItem, source: String) {
         val isBell = item.tipePanggilan.startsWith("bell") || item.modeSuara == "bell_only"
-        val hasPlayableAudio = if (item.modeSuara == "bell_only") true else (item.teksPanggilan.isNotBlank() || (isBell && item.nadaBel != "tanpa_bel"))
+        val hasPlayableAudio = if (item.modeSuara == "bell_only") true else (item.teksPanggilan.isNotBlank() || item.segmenTts.isNotEmpty() || (isBell && item.nadaBel != "tanpa_bel"))
         if (!hasPlayableAudio) return
 
         // Anti-duplikat antara Alarm lokal :00 dan event server SSE/poll (pakai rutinKey yang identik)

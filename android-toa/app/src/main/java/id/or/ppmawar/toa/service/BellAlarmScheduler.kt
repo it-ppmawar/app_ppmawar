@@ -37,6 +37,7 @@ object BellAlarmScheduler {
                 put("nada_bel", item.nadaBel)
                 put("teks_panggilan", item.teksPanggilan)
                 put("bahasa", item.bahasa)
+                put("segmen_tts", ToaApiClient.serializeTtsSegments(item.segmenTts))
                 put("jenis_suara", item.jenisSuara)
                 put("pengulangan", item.pengulangan)
                 put("volume", item.volume.toDouble())

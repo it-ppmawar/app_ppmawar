@@ -97,6 +97,7 @@ export async function GET(request: Request) {
         nada_bel: e.nada_bel,
         teks_panggilan: e.teks_panggilan,
         bahasa: e.bahasa,
+        segmen_tts: e.segmen_tts && e.segmen_tts.length > 1 ? e.segmen_tts : [],
         jenis_suara: e.jenis_suara,
         pengulangan: e.pengulangan,
         volume: e.volume,

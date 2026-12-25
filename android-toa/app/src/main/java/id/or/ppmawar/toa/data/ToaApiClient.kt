@@ -13,6 +13,12 @@ import java.util.concurrent.TimeUnit
 
 class ApiHttpException(val code: Int, message: String) : Exception(message)
 
+enum class TtsDownloadResult {
+    OK,
+    FAILED,
+    FILTERED
+}
+
 object ToaApiClient {
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
@@ -254,7 +260,7 @@ object ToaApiClient {
         text: String,
         lang: String,
         targetFile: File
-    ): Boolean {
+    ): TtsDownloadResult {
         return try {
             val url = Uri.parse("${ToaPrefs.normalizeUrl(serverUrl)}/api/tts")
                 .buildUpon()
@@ -269,15 +275,28 @@ object ToaApiClient {
                 .build()
 
             apiClient.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return false
-                val body = res.body ?: return false
+                if (!res.isSuccessful) {
+                    if (res.code == 400) {
+                        val errRaw = res.body?.string().orEmpty()
+                        val errJson = parseJsonObject(errRaw)
+                        if (errJson.optBoolean("filtered", false)) {
+                            return TtsDownloadResult.FILTERED
+                        }
+                    }
+                    return TtsDownloadResult.FAILED
+                }
+                val body = res.body ?: return TtsDownloadResult.FAILED
                 FileOutputStream(targetFile).use { out ->
                     body.byteStream().copyTo(out)
                 }
-                targetFile.exists() && targetFile.length() > 512
+                if (targetFile.exists() && targetFile.length() > 512) {
+                    TtsDownloadResult.OK
+                } else {
+                    TtsDownloadResult.FAILED
+                }
             }
         } catch (_: Exception) {
-            false
+            TtsDownloadResult.FAILED
         }
     }
 
@@ -304,6 +323,7 @@ object ToaApiClient {
             tujuan = if (obj.isNull("tujuan")) "" else obj.optString("tujuan", ""),
             pengulangan = obj.optInt("pengulangan", 1).coerceIn(1, 5),
             bahasa = obj.optString("bahasa", "id").ifBlank { "id" },
+            segmenTts = parseTtsSegments(obj.opt("segmen_tts")),
             jenisSuara = obj.optString("jenis_suara", "pria").ifBlank { "pria" },
             status = obj.optString("status", "pending"),
             jamPanggilan = obj.optString("jam_panggilan", ""),
@@ -331,11 +351,53 @@ object ToaApiClient {
             nadaBel = obj.optString("nada_bel", "chime_default").ifBlank { "chime_default" },
             teksPanggilan = if (obj.isNull("teks_panggilan")) "" else obj.optString("teks_panggilan", ""),
             bahasa = obj.optString("bahasa", "id").ifBlank { "id" },
+            segmenTts = parseTtsSegments(obj.opt("segmen_tts")),
             jenisSuara = obj.optString("jenis_suara", "pria").ifBlank { "pria" },
             pengulangan = obj.optInt("pengulangan", 1).coerceIn(1, 5),
             volume = volRaw.coerceIn(0f, 1f),
             rate = rateRaw.coerceIn(0.6f, 1.3f)
         )
+    }
+
+    fun parseTtsSegments(raw: Any?): List<TtsSegment> {
+        val arr = when (raw) {
+            is JSONArray -> raw
+            is String -> {
+                val trimmed = raw.trim()
+                if (trimmed.isBlank()) return emptyList()
+                try {
+                    JSONArray(trimmed)
+                } catch (_: Exception) {
+                    return emptyList()
+                }
+            }
+            else -> return emptyList()
+        }
+        val validLangs = setOf("id", "ar", "jv", "en")
+        val out = ArrayList<TtsSegment>(arr.length().coerceAtMost(4))
+        for (i in 0 until arr.length()) {
+            if (out.size >= 4) break
+            val item = arr.optJSONObject(i) ?: continue
+            val teks = if (item.isNull("teks")) "" else item.optString("teks", "").trim()
+            if (teks.isBlank()) continue
+            val rawLang = item.optString("bahasa", "id").trim().lowercase()
+            val lang = if (rawLang in validLangs) rawLang else "id"
+            out.add(TtsSegment(bahasa = lang, teks = teks))
+        }
+        return out
+    }
+
+    fun serializeTtsSegments(segments: List<TtsSegment>): JSONArray {
+        val arr = JSONArray()
+        segments.take(4).forEach { seg ->
+            if (seg.teks.isNotBlank()) {
+                arr.put(JSONObject().apply {
+                    put("bahasa", seg.bahasa)
+                    put("teks", seg.teks)
+                })
+            }
+        }
+        return arr
     }
 
     private fun parseUser(obj: JSONObject): ToaUser {
