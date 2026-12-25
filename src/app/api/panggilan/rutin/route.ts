@@ -5,6 +5,7 @@ import { verifyToken } from '@/lib/auth/jwt';
 import { getRequestToken } from '@/lib/auth/requestToken';
 import {
   ALL_BELL_TARGET_ROLES,
+  buildCombinedTtsText,
   clampPengulangan,
   clampRate,
   clampVolume,
@@ -17,6 +18,7 @@ import {
   sanitizeNadaBel,
   sanitizeStringList,
   sanitizeTargetRoles,
+  sanitizeTtsSegments,
 } from '@/lib/panggilan/bellChimes';
 import {
   bumpBellScheduleVersion,
@@ -164,7 +166,15 @@ export async function POST(request: Request) {
 
     const modeSuara = sanitizeModeSuara(body.mode_suara);
     const nadaBel = sanitizeNadaBel(body.nada_bel);
-    const teksPanggilan = modeSuara === 'bell_only' ? '' : String(body.teks_panggilan || '').trim();
+    const segmenTts = modeSuara === 'bell_only' ? [] : sanitizeTtsSegments(body.segmen_tts);
+    const teksPanggilan =
+      modeSuara === 'bell_only'
+        ? ''
+        : segmenTts.length > 0
+        ? buildCombinedTtsText(segmenTts, String(body.teks_panggilan || '').trim())
+        : String(body.teks_panggilan || '').trim();
+    const bahasaUtama = segmenTts.length > 0 ? segmenTts[0].bahasa : sanitizeBahasa(body.bahasa);
+    const segmenTtsJson = segmenTts.length > 1 ? JSON.stringify(segmenTts) : null;
 
     if (modeSuara === 'tts_only' && !teksPanggilan) {
       return NextResponse.json({ error: 'Teks pengumuman wajib diisi untuk mode suara saja' }, { status: 400 });
@@ -173,7 +183,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Pilih nada bel atau isi teks pengumuman' }, { status: 400 });
     }
 
-    const filterCheck = await checkServerTextFilter([label, teksPanggilan]);
+    const filterCheck = await checkServerTextFilter([
+      label,
+      teksPanggilan,
+      ...segmenTts.map((s) => s.teks),
+    ]);
     if (filterCheck.blocked) {
       return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
     }
@@ -187,9 +201,9 @@ export async function POST(request: Request) {
     const [res]: any = await pool.execute(
       `INSERT INTO panggilan_rutin
         (label, jam, hari, aktif, sumber, ikuti_mode_libur, mode_suara, nada_bel,
-         teks_panggilan, bahasa, jenis_suara, pengulangan, volume, rate,
+         teks_panggilan, bahasa, segmen_tts, jenis_suara, pengulangan, volume, rate,
          target_asrama, kirim_toa, kirim_push, target_roles, urutan, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         label.slice(0, 150),
         jam,
@@ -200,7 +214,8 @@ export async function POST(request: Request) {
         modeSuara,
         nadaBel,
         teksPanggilan,
-        sanitizeBahasa(body.bahasa),
+        bahasaUtama,
+        segmenTtsJson,
         sanitizeJenisSuara(body.jenis_suara),
         clampPengulangan(body.pengulangan, 1),
         clampVolume(body.volume, 1.0),
@@ -268,7 +283,15 @@ export async function PUT(request: Request) {
 
     const modeSuara = sanitizeModeSuara(body.mode_suara);
     const nadaBel = sanitizeNadaBel(body.nada_bel);
-    const teksPanggilan = modeSuara === 'bell_only' ? '' : String(body.teks_panggilan || '').trim();
+    const segmenTts = modeSuara === 'bell_only' ? [] : sanitizeTtsSegments(body.segmen_tts);
+    const teksPanggilan =
+      modeSuara === 'bell_only'
+        ? ''
+        : segmenTts.length > 0
+        ? buildCombinedTtsText(segmenTts, String(body.teks_panggilan || '').trim())
+        : String(body.teks_panggilan || '').trim();
+    const bahasaUtama = segmenTts.length > 0 ? segmenTts[0].bahasa : sanitizeBahasa(body.bahasa);
+    const segmenTtsJson = segmenTts.length > 1 ? JSON.stringify(segmenTts) : null;
 
     if (modeSuara === 'tts_only' && !teksPanggilan) {
       return NextResponse.json({ error: 'Teks pengumuman wajib diisi untuk mode suara saja' }, { status: 400 });
@@ -277,7 +300,11 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Pilih nada bel atau isi teks pengumuman' }, { status: 400 });
     }
 
-    const filterCheck = await checkServerTextFilter([label, teksPanggilan]);
+    const filterCheck = await checkServerTextFilter([
+      label,
+      teksPanggilan,
+      ...segmenTts.map((s) => s.teks),
+    ]);
     if (filterCheck.blocked) {
       return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
     }
@@ -291,7 +318,7 @@ export async function PUT(request: Request) {
     await pool.execute(
       `UPDATE panggilan_rutin
        SET label = ?, jam = ?, hari = ?, aktif = ?, ikuti_mode_libur = ?,
-           mode_suara = ?, nada_bel = ?, teks_panggilan = ?, bahasa = ?,
+           mode_suara = ?, nada_bel = ?, teks_panggilan = ?, bahasa = ?, segmen_tts = ?,
            jenis_suara = ?, pengulangan = ?, volume = ?, rate = ?,
            target_asrama = ?, kirim_toa = ?, kirim_push = ?, target_roles = ?, urutan = ?
        WHERE id = ?`,
@@ -304,7 +331,8 @@ export async function PUT(request: Request) {
         modeSuara,
         nadaBel,
         teksPanggilan,
-        sanitizeBahasa(body.bahasa),
+        bahasaUtama,
+        segmenTtsJson,
         sanitizeJenisSuara(body.jenis_suara),
         clampPengulangan(body.pengulangan, 1),
         clampVolume(body.volume, 1.0),

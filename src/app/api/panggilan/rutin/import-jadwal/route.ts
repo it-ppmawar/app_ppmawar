@@ -5,15 +5,20 @@ import { verifyToken } from '@/lib/auth/jwt';
 import { getRequestToken } from '@/lib/auth/requestToken';
 import {
   ALL_BELL_TARGET_ROLES,
+  buildCombinedTtsText,
   clampPengulangan,
   clampRate,
   clampVolume,
+  getBellDefaultTexts,
+  renderBellTemplate,
   sanitizeBahasa,
+  sanitizeBahasaList,
   sanitizeJenisSuara,
   sanitizeModeSuara,
   sanitizeNadaBel,
   sanitizeStringList,
   sanitizeTargetRoles,
+  TtsSegment,
 } from '@/lib/panggilan/bellChimes';
 import { bumpBellScheduleVersion, ensurePanggilanRutinDB } from '@/lib/panggilan/ensurePanggilanRutinDB';
 import { getUniqueImportCandidates } from '@/lib/panggilan/bellScheduler';
@@ -76,7 +81,9 @@ export async function POST(request: Request) {
 
     const modeSuara = sanitizeModeSuara(body.mode_suara || 'bell_and_tts');
     const overrideNada = body.nada_bel ? sanitizeNadaBel(body.nada_bel) : null;
-    const bahasa = sanitizeBahasa(body.bahasa || 'id');
+    const bahasaFallback = sanitizeBahasa(body.bahasa || 'id');
+    const bahasaList = sanitizeBahasaList(body.bahasa_list, bahasaFallback);
+    const bahasa = bahasaList[0];
     const jenisSuara = sanitizeJenisSuara(body.jenis_suara || 'pria');
     const pengulangan = clampPengulangan(body.pengulangan, 1);
     const volume = clampVolume(body.volume, 1.0);
@@ -115,14 +122,35 @@ export async function POST(request: Request) {
       existingKeys.add(dedupKey);
 
       const nada = overrideNada || c.suggested_nada;
-      const teks = modeSuara === 'bell_only' ? '' : c.suggested_text;
+      const segments: TtsSegment[] =
+        modeSuara === 'bell_only'
+          ? []
+          : bahasaList.map((lang) => {
+              const def = getBellDefaultTexts(c.tipe, lang);
+              return {
+                bahasa: lang,
+                teks: renderBellTemplate(
+                  c.event === 'mulai' ? def.teks_mulai : def.teks_selesai,
+                  {
+                    tipe: c.tipe,
+                    jam: c.jam,
+                    menit: 0,
+                    kelasList: c.kelas_list,
+                    jumlahKelas: c.jumlah_kelas,
+                  },
+                  lang
+                ),
+              };
+            });
+      const teks = modeSuara === 'bell_only' ? '' : buildCombinedTtsText(segments, c.suggested_text);
+      const segmenJson = modeSuara === 'bell_only' || segments.length <= 1 ? null : JSON.stringify(segments);
 
       await pool.execute(
         `INSERT INTO panggilan_rutin
           (label, jam, hari, aktif, sumber, ikuti_mode_libur, mode_suara, nada_bel,
-           teks_panggilan, bahasa, jenis_suara, pengulangan, volume, rate,
+           teks_panggilan, bahasa, segmen_tts, jenis_suara, pengulangan, volume, rate,
            target_asrama, kirim_toa, kirim_push, target_roles, urutan, created_by)
-         VALUES (?, ?, ?, 1, 'impor', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+         VALUES (?, ?, ?, 1, 'impor', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
         [
           c.suggested_label.slice(0, 150),
           c.jam,
@@ -132,6 +160,7 @@ export async function POST(request: Request) {
           nada,
           teks,
           bahasa,
+          segmenJson,
           jenisSuara,
           pengulangan,
           volume,

@@ -13,6 +13,8 @@ import {
 import { sendPanggilanPushToPetugas } from '@/lib/panggilan/sendPanggilanPush';
 import { resolveAsrama } from '@/lib/auth/resolveAsrama';
 import { checkServerTextFilter } from '@/lib/panggilan/textFilterServer';
+import { buildCombinedTtsText, sanitizeTtsSegments } from '@/lib/panggilan/bellChimes';
+import { ensurePanggilanRutinDB } from '@/lib/panggilan/ensurePanggilanRutinDB';
 
 const ALLOWED_ROLES = ['admin', 'staff', 'pengasuh', 'pengurus_asrama', 'wali_murid', 'wali_alumni', 'petugas_panggilan', 'petugas_panggilan_umum', 'petugas'];
 
@@ -176,12 +178,19 @@ export async function POST(request: Request) {
       rate = 0.88,
     } = body;
 
-    const cleanTeks = typeof teks_panggilan === 'string' ? teks_panggilan.trim() : '';
+    const segmenTts = sanitizeTtsSegments(body.segmen_tts);
+    const rawCleanTeks = typeof teks_panggilan === 'string' ? teks_panggilan.trim() : '';
+    const cleanTeks = segmenTts.length > 0 ? buildCombinedTtsText(segmenTts, rawCleanTeks) : rawCleanTeks;
     if (!cleanTeks) {
       return NextResponse.json({ error: 'Teks panggilan wajib diisi' }, { status: 400 });
     }
 
-    const filterCheck = await checkServerTextFilter([cleanTeks, tujuan, body.pemanggil]);
+    const filterCheck = await checkServerTextFilter([
+      cleanTeks,
+      tujuan,
+      body.pemanggil,
+      ...segmenTts.map((s) => s.teks),
+    ]);
     if (filterCheck.blocked) {
       return NextResponse.json(
         {
@@ -427,14 +436,20 @@ export async function POST(request: Request) {
       }
     } catch (_) {}
 
-    // Coba simpan volume/rate ke kolom extra jika ada, fallback ke metadata di tujuan
+    // Pastikan kolom segmen_tts tersedia
+    await ensurePanggilanRutinDB().catch(() => {});
+
+    const effectiveBahasa = segmenTts.length > 0 ? segmenTts[0].bahasa : bahasaPanggilan;
+    const segmenTtsJson = segmenTts.length > 1 ? JSON.stringify(segmenTts) : null;
+
+    // Coba simpan segmen_tts + volume/rate ke kolom extra jika ada, fallback bertingkat bila kolom belum tersedia
     let insertResult: any;
     try {
       [insertResult] = await pool.execute(
         `INSERT INTO panggilan_santri 
           (santri_id, santri_nama, santri_nama_panggilan, kamar_id, nama_kamar, nama_asrama, 
-           dipanggil_oleh, peran_pemanggil, nama_pemanggil, format_id, teks_panggilan, tujuan, pengulangan, bahasa, jenis_suara, volume, rate, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+           dipanggil_oleh, peran_pemanggil, nama_pemanggil, format_id, teks_panggilan, tujuan, pengulangan, bahasa, segmen_tts, jenis_suara, volume, rate, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
         [
           santri.murid_id,
           santri.nama,
@@ -449,14 +464,15 @@ export async function POST(request: Request) {
           cleanTeks,
           tujuan || null,
           pengulangan ?? 1,
-          bahasaPanggilan,
+          effectiveBahasa,
+          segmenTtsJson,
           jenisSuaraPanggilan,
           Math.min(Math.max(parseFloat(volume) || 1.0, 0), 1),
           Math.min(Math.max(parseFloat(rate) || 0.88, 0.5), 2.0),
         ]
       );
     } catch (_) {
-      // Fallback: tanpa kolom volume/rate (jika kolom belum ada di DB)
+      // Fallback: tanpa kolom segmen_tts/volume/rate (jika kolom belum ada di DB)
       [insertResult] = await pool.execute(
         `INSERT INTO panggilan_santri 
           (santri_id, santri_nama, santri_nama_panggilan, kamar_id, nama_kamar, nama_asrama, 
@@ -476,7 +492,7 @@ export async function POST(request: Request) {
           cleanTeks,
           tujuan || null,
           pengulangan ?? 1,
-          bahasaPanggilan,
+          effectiveBahasa,
           jenisSuaraPanggilan,
         ]
       );

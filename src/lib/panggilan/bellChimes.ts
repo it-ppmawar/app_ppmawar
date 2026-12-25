@@ -18,6 +18,17 @@ export type BellTargetRole =
 export type BahasaBell = 'id' | 'ar' | 'en' | 'jv';
 export type JenisSuaraBell = 'pria' | 'wanita' | 'auto';
 
+export interface TtsSegment {
+  bahasa: BahasaBell;
+  teks: string;
+}
+
+export interface AutoSyncLangTexts {
+  teks_sebelum: string;
+  teks_mulai: string;
+  teks_selesai: string;
+}
+
 export const HARI_BELL = [
   'Senin',
   'Selasa',
@@ -325,6 +336,7 @@ export interface BellRoutineRecord {
   nada_bel: NadaBelId;
   teks_panggilan: string;
   bahasa: BahasaBell;
+  segmen_tts?: TtsSegment[];
   jenis_suara: JenisSuaraBell;
   pengulangan: number;
   volume: number;
@@ -348,6 +360,7 @@ export interface AutoSyncTypeConfig {
   teks_sebelum: string;
   teks_mulai: string;
   teks_selesai: string;
+  teks_per_bahasa?: Partial<Record<BahasaBell, AutoSyncLangTexts>>;
 }
 
 export interface BellAutoSyncConfig {
@@ -358,6 +371,7 @@ export interface BellAutoSyncConfig {
   quran: AutoSyncTypeConfig;
   kegiatan: AutoSyncTypeConfig;
   bahasa: BahasaBell;
+  bahasa_list?: BahasaBell[];
   jenis_suara: JenisSuaraBell;
   pengulangan: number;
   volume: number;
@@ -406,6 +420,7 @@ export const DEFAULT_BELL_AUTO_SYNC_CONFIG: BellAutoSyncConfig = {
     ...BELL_DEFAULT_TEXTS.id.kegiatan,
   },
   bahasa: 'id',
+  bahasa_list: ['id'],
   jenis_suara: 'pria',
   pengulangan: 1,
   volume: 1.0,
@@ -512,6 +527,104 @@ export function sanitizeBahasa(raw?: unknown): BahasaBell {
   return VALID_BAHASA_SET.has(s) ? (s as BahasaBell) : 'id';
 }
 
+export function sanitizeBahasaList(raw: unknown, fallback: BahasaBell = 'id'): BahasaBell[] {
+  let arr: unknown[] = [];
+  if (Array.isArray(raw)) {
+    arr = raw;
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) arr = parsed;
+      else arr = raw.split(/[,;\s]+/);
+    } catch {
+      arr = raw.split(/[,;\s]+/);
+    }
+  }
+  const clean: BahasaBell[] = [];
+  for (const item of arr) {
+    const s = String(item || '').trim();
+    if (VALID_BAHASA_SET.has(s) && !clean.includes(s as BahasaBell)) {
+      clean.push(s as BahasaBell);
+    }
+  }
+  return clean.length > 0 ? clean : [fallback];
+}
+
+export function toggleBahasaInOrder(list: BahasaBell[], lang: BahasaBell): BahasaBell[] {
+  if (list.includes(lang)) {
+    if (list.length <= 1) return list; // Minimal 1 bahasa tetap aktif
+    return list.filter((l) => l !== lang);
+  }
+  return [...list, lang];
+}
+
+export function formatBahasaOrderText(list: BahasaBell[]): string {
+  const active = list.length > 0 ? list : (['id'] as BahasaBell[]);
+  return active.map((l, idx) => `${idx + 1}. ${getBellBahasaLabel(l)}`).join(' → ');
+}
+
+export function sanitizeTtsSegments(raw: unknown): TtsSegment[] {
+  let arr: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      arr = JSON.parse(trimmed);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  const out: TtsSegment[] = [];
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as any;
+    const teks = String(obj.teks || '').trim();
+    if (!teks) continue;
+    out.push({
+      bahasa: sanitizeBahasa(obj.bahasa),
+      teks,
+    });
+  }
+  return out.slice(0, 4);
+}
+
+export function parseTtsSegments(raw: unknown): TtsSegment[] {
+  return sanitizeTtsSegments(raw);
+}
+
+export function buildCombinedTtsText(segments: TtsSegment[], fallback = ''): string {
+  const clean = segments.filter((s) => s.teks.trim().length > 0);
+  if (clean.length === 0) return String(fallback || '').trim();
+  if (clean.length === 1) return clean[0].teks.trim();
+  return clean.map((s) => s.teks.trim()).join('\n');
+}
+
+export function getAutoSyncTextsForLang(
+  cfg: AutoSyncTypeConfig,
+  tipe: BellScheduleTipe,
+  lang: BahasaBell,
+  primaryBahasa: BahasaBell
+): AutoSyncLangTexts {
+  const stored = cfg.teks_per_bahasa?.[lang];
+  if (stored) {
+    const def = getBellDefaultTexts(tipe, lang);
+    return {
+      teks_sebelum: typeof stored.teks_sebelum === 'string' ? stored.teks_sebelum : def.teks_sebelum,
+      teks_mulai: typeof stored.teks_mulai === 'string' ? stored.teks_mulai : def.teks_mulai,
+      teks_selesai: typeof stored.teks_selesai === 'string' ? stored.teks_selesai : def.teks_selesai,
+    };
+  }
+  if (lang === primaryBahasa) {
+    return {
+      teks_sebelum: cfg.teks_sebelum,
+      teks_mulai: cfg.teks_mulai,
+      teks_selesai: cfg.teks_selesai,
+    };
+  }
+  return getBellDefaultTexts(tipe, lang);
+}
+
 export function sanitizeJenisSuara(raw?: unknown): JenisSuaraBell {
   const s = String(raw || '').trim();
   return VALID_SUARA_SET.has(s) ? (s as JenisSuaraBell) : 'pria';
@@ -538,6 +651,21 @@ export function clampPengulangan(val: unknown, fallback = 1): number {
 function sanitizeTypeConfig(raw: any, def: AutoSyncTypeConfig): AutoSyncTypeConfig {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const sebelumNum = Math.round(Number(obj.sebelum_menit ?? def.sebelum_menit));
+  let teksPerBahasa: Partial<Record<BahasaBell, AutoSyncLangTexts>> | undefined;
+  if (obj.teks_per_bahasa && typeof obj.teks_per_bahasa === 'object') {
+    const map: Partial<Record<BahasaBell, AutoSyncLangTexts>> = {};
+    (['id', 'ar', 'jv', 'en'] as BahasaBell[]).forEach((lang) => {
+      const entry = obj.teks_per_bahasa[lang];
+      if (entry && typeof entry === 'object') {
+        map[lang] = {
+          teks_sebelum: typeof entry.teks_sebelum === 'string' ? entry.teks_sebelum : '',
+          teks_mulai: typeof entry.teks_mulai === 'string' ? entry.teks_mulai : '',
+          teks_selesai: typeof entry.teks_selesai === 'string' ? entry.teks_selesai : '',
+        };
+      }
+    });
+    if (Object.keys(map).length > 0) teksPerBahasa = map;
+  }
   return {
     aktif: obj.aktif !== undefined ? Boolean(obj.aktif) : def.aktif,
     mulai: obj.mulai !== undefined ? Boolean(obj.mulai) : def.mulai,
@@ -550,6 +678,7 @@ function sanitizeTypeConfig(raw: any, def: AutoSyncTypeConfig): AutoSyncTypeConf
     teks_sebelum: typeof obj.teks_sebelum === 'string' ? obj.teks_sebelum : def.teks_sebelum,
     teks_mulai: typeof obj.teks_mulai === 'string' ? obj.teks_mulai : def.teks_mulai,
     teks_selesai: typeof obj.teks_selesai === 'string' ? obj.teks_selesai : def.teks_selesai,
+    ...(teksPerBahasa ? { teks_per_bahasa: teksPerBahasa } : {}),
   };
 }
 
@@ -570,6 +699,9 @@ export function sanitizeBellAutoSyncConfig(raw: unknown): BellAutoSyncConfig {
     ? sanitizeTargetRoles(parsed.target_roles)
     : [...DEFAULT_BELL_AUTO_SYNC_CONFIG.target_roles];
 
+  const primaryBahasa = sanitizeBahasa(parsed.bahasa);
+  const bahasaList = sanitizeBahasaList(parsed.bahasa_list, primaryBahasa);
+
   return {
     aktif: Boolean(parsed.aktif),
     ikuti_mode_libur: parsed.ikuti_mode_libur !== undefined ? Boolean(parsed.ikuti_mode_libur) : true,
@@ -577,7 +709,8 @@ export function sanitizeBellAutoSyncConfig(raw: unknown): BellAutoSyncConfig {
     madin: sanitizeTypeConfig(parsed.madin, DEFAULT_BELL_AUTO_SYNC_CONFIG.madin),
     quran: sanitizeTypeConfig(parsed.quran, DEFAULT_BELL_AUTO_SYNC_CONFIG.quran),
     kegiatan: sanitizeTypeConfig(parsed.kegiatan, DEFAULT_BELL_AUTO_SYNC_CONFIG.kegiatan),
-    bahasa: sanitizeBahasa(parsed.bahasa),
+    bahasa: bahasaList[0] || primaryBahasa,
+    bahasa_list: bahasaList,
     jenis_suara: sanitizeJenisSuara(parsed.jenis_suara),
     pengulangan: clampPengulangan(parsed.pengulangan, 1),
     volume: clampVolume(parsed.volume, 1.0),
@@ -907,6 +1040,57 @@ export async function playBellTtsPreviewWeb(params: {
         utter.onerror = () => resolve();
         window.speechSynthesis.speak(utter);
       });
+    }
+  }
+}
+
+let activeSequenceToken = 0;
+
+export function cancelBellTtsSequencePreviewWeb(): void {
+  activeSequenceToken++;
+  stopBellTtsPreviewWeb();
+}
+
+/**
+ * Memutar 1 nada lonceng di awal lalu membacakan beberapa segmen bahasa secara berurutan
+ * dengan logat masing-masing bahasa.
+ */
+export async function playBellTtsSequencePreviewWeb(params: {
+  segments: TtsSegment[];
+  jenisSuara?: JenisSuaraBell;
+  nadaBel?: NadaBelId;
+  modeSuara?: ModeSuaraId;
+  volume?: number;
+  rate?: number;
+}): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const token = ++activeSequenceToken;
+  stopBellTtsPreviewWeb();
+
+  const segments = (params.segments || []).filter((s) => s.teks.trim().length > 0);
+  const modeSuara: ModeSuaraId = params.modeSuara || 'bell_and_tts';
+  const nadaBel: NadaBelId = params.nadaBel || 'chime_default';
+  const volume = Math.min(Math.max(Number(params.volume ?? 0.9), 0.05), 1);
+
+  if (modeSuara !== 'tts_only' && nadaBel !== 'tanpa_bel') {
+    await playBellChimeWeb(nadaBel, volume);
+  }
+  if (token !== activeSequenceToken || modeSuara === 'bell_only' || segments.length === 0) return;
+
+  for (let i = 0; i < segments.length; i++) {
+    if (token !== activeSequenceToken) return;
+    await playBellTtsPreviewWeb({
+      text: segments[i].teks,
+      bahasa: segments[i].bahasa,
+      jenisSuara: params.jenisSuara,
+      nadaBel: 'tanpa_bel',
+      modeSuara: 'tts_only',
+      volume,
+      rate: params.rate,
+    });
+    if (token !== activeSequenceToken) return;
+    if (i < segments.length - 1) {
+      await new Promise((r) => setTimeout(r, 650));
     }
   }
 }

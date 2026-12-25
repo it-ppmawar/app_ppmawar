@@ -5,6 +5,7 @@ import { verifyToken } from '@/lib/auth/jwt';
 import { getRequestToken } from '@/lib/auth/requestToken';
 import {
   ALL_BELL_TARGET_ROLES,
+  buildCombinedTtsText,
   clampPengulangan,
   clampRate,
   clampVolume,
@@ -15,6 +16,7 @@ import {
   sanitizeNadaBel,
   sanitizeStringList,
   sanitizeTargetRoles,
+  sanitizeTtsSegments,
 } from '@/lib/panggilan/bellChimes';
 import { ensurePanggilanRutinDB, mapRowToBellRoutine } from '@/lib/panggilan/ensurePanggilanRutinDB';
 import { dispatchBellEntry, ResolvedBellEntry } from '@/lib/panggilan/bellScheduler';
@@ -59,6 +61,7 @@ export async function POST(request: Request) {
         nada_bel: rec.nada_bel,
         teks_panggilan: rec.mode_suara === 'bell_only' ? '' : rec.teks_panggilan,
         bahasa: rec.bahasa,
+        segmen_tts: rec.mode_suara === 'bell_only' ? [] : (rec.segmen_tts || []),
         jenis_suara: rec.jenis_suara,
         pengulangan: rec.pengulangan,
         volume: rec.volume,
@@ -70,6 +73,13 @@ export async function POST(request: Request) {
       };
     } else {
       const modeSuara = sanitizeModeSuara(body.mode_suara);
+      const segmenTts = modeSuara === 'bell_only' ? [] : sanitizeTtsSegments(body.segmen_tts);
+      const teksPanggilan =
+        modeSuara === 'bell_only'
+          ? ''
+          : segmenTts.length > 0
+          ? buildCombinedTtsText(segmenTts, String(body.teks_panggilan || '').trim())
+          : String(body.teks_panggilan || '').trim();
       entry = {
         rutin_key: `test_manual`,
         sumber: 'custom',
@@ -80,8 +90,9 @@ export async function POST(request: Request) {
         ikuti_mode_libur: false,
         mode_suara: modeSuara,
         nada_bel: sanitizeNadaBel(body.nada_bel),
-        teks_panggilan: modeSuara === 'bell_only' ? '' : String(body.teks_panggilan || '').trim(),
-        bahasa: sanitizeBahasa(body.bahasa),
+        teks_panggilan: teksPanggilan,
+        bahasa: segmenTts.length > 0 ? segmenTts[0].bahasa : sanitizeBahasa(body.bahasa),
+        segmen_tts: segmenTts.length > 1 ? segmenTts : [],
         jenis_suara: sanitizeJenisSuara(body.jenis_suara),
         pengulangan: clampPengulangan(body.pengulangan, 1),
         volume: clampVolume(body.volume, 1.0),
@@ -95,7 +106,11 @@ export async function POST(request: Request) {
       };
     }
 
-    const filterCheck = await checkServerTextFilter([entry.label, entry.teks_panggilan]);
+    const filterCheck = await checkServerTextFilter([
+      entry.label,
+      entry.teks_panggilan,
+      ...((entry.segmen_tts || []).map((s) => s.teks)),
+    ]);
     if (filterCheck.blocked) {
       return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
     }

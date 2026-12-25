@@ -16,6 +16,7 @@ import {
   clampPengulangan,
   clampRate,
   clampVolume,
+  parseTtsSegments,
 } from './bellChimes';
 
 let ensured = false;
@@ -42,6 +43,7 @@ export async function ensurePanggilanRutinDB(): Promise<void> {
       await safeAlter(`ALTER TABLE panggilan_santri ADD COLUMN volume DECIMAL(3,2) DEFAULT 1.00 AFTER mode_suara`);
       await safeAlter(`ALTER TABLE panggilan_santri ADD COLUMN rate DECIMAL(3,2) DEFAULT 0.88 AFTER volume`);
       await safeAlter(`ALTER TABLE panggilan_santri ADD COLUMN rutin_key VARCHAR(160) NULL AFTER rate`);
+      await safeAlter(`ALTER TABLE panggilan_santri ADD COLUMN segmen_tts TEXT NULL AFTER bahasa`);
       await safeAlter(`ALTER TABLE panggilan_santri ADD INDEX idx_rutin_key (rutin_key)`);
 
       // 2. Tabel panggilan_rutin (jadwal bell kustom & hasil impor)
@@ -58,6 +60,7 @@ export async function ensurePanggilanRutinDB(): Promise<void> {
           nada_bel VARCHAR(40) DEFAULT 'chime_default',
           teks_panggilan TEXT NULL,
           bahasa VARCHAR(5) DEFAULT 'id',
+          segmen_tts TEXT NULL,
           jenis_suara ENUM('pria','wanita','auto') DEFAULT 'pria',
           pengulangan TINYINT DEFAULT 1,
           volume DECIMAL(3,2) DEFAULT 1.00,
@@ -98,6 +101,8 @@ export async function ensurePanggilanRutinDB(): Promise<void> {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
       `);
 
+      await safeAlter(`ALTER TABLE panggilan_rutin ADD COLUMN segmen_tts TEXT NULL AFTER bahasa`);
+
       ensured = true;
     } finally {
       ensuringPromise = null;
@@ -120,6 +125,7 @@ export function mapRowToBellRoutine(row: any): BellRoutineRecord {
     nada_bel: sanitizeNadaBel(row.nada_bel),
     teks_panggilan: String(row.teks_panggilan || ''),
     bahasa: sanitizeBahasa(row.bahasa),
+    segmen_tts: parseTtsSegments(row.segmen_tts),
     jenis_suara: sanitizeJenisSuara(row.jenis_suara),
     pengulangan: clampPengulangan(row.pengulangan, 1),
     volume: clampVolume(row.volume, 1.0),

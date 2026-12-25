@@ -41,17 +41,18 @@ export async function PUT(request: Request) {
     await ensurePanggilanRutinDB();
     const body = await request.json().catch(() => ({}));
     const config = sanitizeBellAutoSyncConfig(body);
-    const filterCheck = await checkServerTextFilter([
-      config.madin.teks_sebelum,
-      config.madin.teks_mulai,
-      config.madin.teks_selesai,
-      config.quran.teks_sebelum,
-      config.quran.teks_mulai,
-      config.quran.teks_selesai,
-      config.kegiatan.teks_sebelum,
-      config.kegiatan.teks_mulai,
-      config.kegiatan.teks_selesai,
-    ]);
+    const textsToCheck: string[] = [];
+    for (const cfg of [config.madin, config.quran, config.kegiatan]) {
+      textsToCheck.push(cfg.teks_sebelum, cfg.teks_mulai, cfg.teks_selesai);
+      if (cfg.teks_per_bahasa) {
+        Object.values(cfg.teks_per_bahasa).forEach((entry) => {
+          if (entry) {
+            textsToCheck.push(entry.teks_sebelum, entry.teks_mulai, entry.teks_selesai);
+          }
+        });
+      }
+    }
+    const filterCheck = await checkServerTextFilter(textsToCheck);
     if (filterCheck.blocked) {
       return NextResponse.json({ error: filterCheck.pesan, filtered: true }, { status: 400 });
     }

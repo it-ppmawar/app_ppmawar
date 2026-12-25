@@ -22,7 +22,9 @@ import {
 import {
   NadaBelId,
   playBellChimeWeb,
+  parseTtsSegments,
   sanitizeNadaBel,
+  TtsSegment,
 } from '@/lib/panggilan/bellChimes';
 
 interface Panggilan {
@@ -35,6 +37,7 @@ interface Panggilan {
   tujuan?: string;
   pengulangan?: number;
   bahasa?: string;          // 'id' | 'ar' | 'jv' | 'en'
+  segmen_tts?: string | TtsSegment[] | null;
   jenis_suara?: string;     // 'pria' | 'wanita' | 'auto'
   tipe_panggilan?: string;  // 'santri' | 'pengumuman' | 'bell_rutin' | 'bell_auto'
   nada_bel?: string;
@@ -384,10 +387,22 @@ class AudioQueue {
       await playBellChimeWeb(rawNada, vol, getAudioContext());
     }
 
-    if (!teksBersih) return;
+    const segments = parseTtsSegments(p.segmen_tts);
+    if (segments.length === 0 && !teksBersih) return;
 
     for (let i = 0; i < repeat; i++) {
-      await playTTS(teksBersih, reqBahasa, reqJenis, vol, rate);
+      if (segments.length > 1) {
+        for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+          const seg = segments[sIdx];
+          await playTTS(seg.teks, seg.bahasa, reqJenis, vol, rate);
+          if (sIdx < segments.length - 1) {
+            await new Promise(r => setTimeout(r, 650));
+          }
+        }
+      } else {
+        const single = segments[0];
+        await playTTS(single ? single.teks : teksBersih, single ? single.bahasa : reqBahasa, reqJenis, vol, rate);
+      }
       if (i < repeat - 1) {
         await new Promise(r => setTimeout(r, 800));
       }

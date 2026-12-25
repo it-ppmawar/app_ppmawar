@@ -16,6 +16,18 @@ import {
   renderPanggilanTemplate,
 } from '@/lib/panggilan/formatTemplate';
 import {
+  BahasaBell,
+  buildCombinedTtsText,
+  cancelBellTtsSequencePreviewWeb,
+  getBellBahasaLabel,
+  getBellRoutineDefaultText,
+  parseTtsSegments,
+  playBellTtsSequencePreviewWeb,
+  sanitizeBahasa,
+  TtsSegment,
+} from '@/lib/panggilan/bellChimes';
+import MultiBahasaPicker from '@/components/panggilan/MultiBahasaPicker';
+import {
   checkTextFilter,
   DEFAULT_FILTER_UCAPAN_CONFIG,
   FilterUcapanConfig,
@@ -58,6 +70,8 @@ interface Panggilan {
   tipe_panggilan?: string;
   nada_bel?: string;
   mode_suara?: string;
+  bahasa?: string;
+  segmen_tts?: string | TtsSegment[] | null;
 }
 
 function formatLocalTimeHHMM(iso?: string | null, fallback?: string): string {
@@ -120,6 +134,8 @@ export default function PanggilanSantriPage() {
   const [tujuan, setTujuan] = useState('');
   const [pemanggil, setPemanggil] = useState('');
   const [teksPanggilan, setTeksPanggilan] = useState('');
+  const [selectedBahasaList, setSelectedBahasaList] = useState<BahasaBell[]>(['id']);
+  const [segmentTexts, setSegmentTexts] = useState<Partial<Record<BahasaBell, string>>>({});
   const [targetAsrama, setTargetAsrama] = useState('');
   const [pengulangan, setPengulangan] = useState(1);
   const [volume, setVolume]           = useState(1.0);
@@ -306,9 +322,13 @@ export default function PanggilanSantriPage() {
     fetch('/api/panggilan/format').then(r => r.json()).then(d => {
       if (d.success) {
         setFormatList(d.data);
-        if (d.data.length > 0) setSelectedFormat(d.data[0]);
+        if (d.data.length > 0) {
+          setSelectedFormat(d.data[0]);
+          setSelectedBahasaList([sanitizeBahasa(d.data[0].bahasa)]);
+        }
       }
     }).catch(() => {});
+    return () => cancelBellTtsSequencePreviewWeb();
   }, []);
 
   // Fetch history
@@ -346,23 +366,65 @@ export default function PanggilanSantriPage() {
     return () => clearTimeout(timer);
   }, [searchQ]);
 
-  // Generate teks panggilan dari template
+  const pickFormatForBahasa = useCallback(
+    (lang: BahasaBell): Format | null => {
+      const preferredVoice = selectedFormat?.jenis_suara || 'auto';
+      const inLang = formatList.filter((f) => f.bahasa === lang);
+      if (inLang.length === 0) return null;
+      return (
+        inLang.find((f) => f.jenis_suara === preferredVoice) ||
+        inLang.find((f) => f.template.trim() !== '{teks}') ||
+        inLang[0]
+      );
+    },
+    [formatList, selectedFormat]
+  );
+
+  // Generate teks panggilan dari template (otomatis untuk 1 bahasa maupun kombinasi multi-bahasa)
   useEffect(() => {
     if (!selectedSantri || !selectedFormat) return;
     const namaPanggilan = selectedSantri.nama_panggilan || selectedSantri.nama;
-    const teksGenerated = renderPanggilanTemplate({
-      template: selectedFormat.template,
-      bahasa: selectedFormat.bahasa,
-      jenisSuara: selectedFormat.jenis_suara,
-      nama: namaPanggilan,
-      kamar: selectedSantri.nama_kamar || 'kamar Anda',
-      asrama: selectedSantri.nama_asrama || 'asrama',
-      tujuan,
-      pemanggil,
-      teks: '',
-    });
-    setTeksPanggilan(teksGenerated);
-  }, [selectedSantri, selectedFormat, tujuan, pemanggil]);
+    if (selectedBahasaList.length <= 1) {
+      const teksGenerated = renderPanggilanTemplate({
+        template: selectedFormat.template,
+        bahasa: selectedFormat.bahasa,
+        jenisSuara: selectedFormat.jenis_suara,
+        nama: namaPanggilan,
+        kamar: selectedSantri.nama_kamar || 'kamar Anda',
+        asrama: selectedSantri.nama_asrama || 'asrama',
+        tujuan,
+        pemanggil,
+        teks: '',
+      });
+      setTeksPanggilan(teksGenerated);
+    } else {
+      const nextMap: Partial<Record<BahasaBell, string>> = {};
+      for (const lang of selectedBahasaList) {
+        const fmt = pickFormatForBahasa(lang);
+        if (fmt) {
+          nextMap[lang] = renderPanggilanTemplate({
+            template: fmt.template,
+            bahasa: fmt.bahasa,
+            jenisSuara: fmt.jenis_suara,
+            nama: namaPanggilan,
+            kamar: selectedSantri.nama_kamar || 'kamar Anda',
+            asrama: selectedSantri.nama_asrama || 'asrama',
+            tujuan,
+            pemanggil,
+            teks: '',
+          });
+        } else {
+          nextMap[lang] = getBellRoutineDefaultText(lang, 'masuk');
+        }
+      }
+      setSegmentTexts(nextMap);
+      setTeksPanggilan(
+        buildCombinedTtsText(
+          selectedBahasaList.map((lang) => ({ bahasa: lang, teks: nextMap[lang] || '' }))
+        )
+      );
+    }
+  }, [selectedSantri, selectedFormat, tujuan, pemanggil, selectedBahasaList, pickFormatForBahasa]);
 
   const roleLower = (user?.role || '').toLowerCase();
   const isWaliUser = roleLower === 'wali_murid' || roleLower === 'wali_alumni' || roleLower === 'alumni';
@@ -388,6 +450,34 @@ export default function PanggilanSantriPage() {
 
   const handleLoadTemplateText = () => {
     if (!selectedFormat) return;
+    if (selectedBahasaList.length > 1) {
+      const nextMap: Partial<Record<BahasaBell, string>> = {};
+      for (const lang of selectedBahasaList) {
+        const fmt = pickFormatForBahasa(lang);
+        if (fmt && fmt.template.trim() !== '{teks}') {
+          nextMap[lang] = renderPanggilanTemplate({
+            template: fmt.template,
+            bahasa: fmt.bahasa,
+            jenisSuara: fmt.jenis_suara,
+            nama: '{nama}',
+            kamar: '{kamar}',
+            asrama: '{asrama}',
+            tujuan,
+            pemanggil,
+            teks: '',
+          });
+        } else {
+          nextMap[lang] = getBellRoutineDefaultText(lang, 'masuk');
+        }
+      }
+      setSegmentTexts(nextMap);
+      setTeksPanggilan(
+        buildCombinedTtsText(
+          selectedBahasaList.map((lang) => ({ bahasa: lang, teks: nextMap[lang] || '' }))
+        )
+      );
+      return;
+    }
     const teksTemplate = renderPanggilanTemplate({
       template: selectedFormat.template,
       bahasa: selectedFormat.bahasa,
@@ -402,9 +492,47 @@ export default function PanggilanSantriPage() {
     setTeksPanggilan(teksTemplate);
   };
 
+  const getActiveSegments = (): TtsSegment[] => {
+    if (selectedBahasaList.length <= 1) {
+      const txt = teksPanggilan.trim();
+      const lang = selectedBahasaList[0] || sanitizeBahasa(selectedFormat?.bahasa);
+      return txt ? [{ bahasa: lang, teks: txt }] : [];
+    }
+    return selectedBahasaList
+      .map((lang) => ({
+        bahasa: lang,
+        teks: String(segmentTexts[lang] || '').trim(),
+      }))
+      .filter((s) => s.teks.length > 0);
+  };
+
+  const handleBahasaListChange = (next: BahasaBell[]) => {
+    const prevLen = selectedBahasaList.length;
+    setSelectedBahasaList(next);
+    if (next.length > 1 && prevLen === 1) {
+      setPengulangan(1);
+      // Salin teks saat ini ke slot bahasa pertamanya bila user sedang mengetik teks bebas
+      if (!selectedSantri) {
+        const firstLang = selectedBahasaList[0] || sanitizeBahasa(selectedFormat?.bahasa);
+        setSegmentTexts((prev) => ({
+          ...prev,
+          [firstLang]: prev[firstLang] ?? teksPanggilan,
+        }));
+      }
+    } else if (next.length === 1 && prevLen > 1) {
+      const onlyLang = next[0];
+      const existing = segmentTexts[onlyLang];
+      if (existing !== undefined) {
+        setTeksPanggilan(existing);
+      }
+    }
+  };
+
   const handleSend = async () => {
+    const activeSegments = getActiveSegments();
+    const combinedText = buildCombinedTtsText(activeSegments, teksPanggilan.trim());
     if (!selectedSantri && !canSendWithoutSantri) { setErrorMsg('Pilih santri terlebih dahulu'); return; }
-    if (!teksPanggilan.trim()) { setErrorMsg('Teks panggilan tidak boleh kosong'); return; }
+    if (!combinedText) { setErrorMsg('Teks panggilan tidak boleh kosong'); return; }
     if (cooldownSisa > 0) return; // blokir jika masih cooldown
 
     // Cek jam terlarang / jam tenang panggilan (client-side)
@@ -414,7 +542,10 @@ export default function PanggilanSantriPage() {
     }
 
     // Cek filter ucapan tidak pantas (client-side, server tetap memvalidasi ulang)
-    const liveCheck = checkTextFilter([teksPanggilan, tujuan, pemanggil], filterConfig);
+    const liveCheck = checkTextFilter(
+      [combinedText, tujuan, pemanggil, ...activeSegments.map((s) => s.teks)],
+      filterConfig
+    );
     if (liveCheck.blocked) {
       setErrorMsg(liveCheck.pesan);
       return;
@@ -451,9 +582,11 @@ export default function PanggilanSantriPage() {
           target_asrama: !selectedSantri ? (isPengurusAsramaUser ? (user?.asrama || null) : (targetAsrama || null)) : null,
           format_id: selectedFormat?.id || null,
           tujuan,
-          teks_panggilan: teksPanggilan.trim(),
+          pemanggil,
+          teks_panggilan: combinedText,
+          segmen_tts: activeSegments.length > 1 ? activeSegments : undefined,
           pengulangan,
-          bahasa: selectedFormat?.bahasa || 'id',
+          bahasa: activeSegments[0]?.bahasa || selectedFormat?.bahasa || 'id',
           jenis_suara: getEffectiveJenisSuara(selectedFormat?.jenis_suara, selectedFormat?.nama),
           volume,
           rate,
@@ -507,6 +640,33 @@ export default function PanggilanSantriPage() {
   const handlePreviewTTS = async () => {
     if (typeof window === 'undefined') return;
 
+    const jenis = getEffectiveJenisSuara(selectedFormat?.jenis_suara, selectedFormat?.nama);
+    if (selectedBahasaList.length > 1) {
+      const activeSegments = getActiveSegments();
+      if (activeSegments.length === 0) return;
+      const previewFilter = checkTextFilter(activeSegments.map((s) => s.teks), filterConfig);
+      if (previewFilter.blocked) {
+        setErrorMsg(previewFilter.pesan);
+        return;
+      }
+      setIsPlayingPreview(true);
+      try {
+        await playBellTtsSequencePreviewWeb({
+          segments: activeSegments,
+          jenisSuara: jenis,
+          nadaBel: 'chime_default',
+          modeSuara: 'bell_and_tts',
+          volume,
+          rate,
+        });
+      } catch (err: any) {
+        if (err?.isFiltered) setErrorMsg(err.message || 'Teks mengandung kata yang tidak pantas.');
+      } finally {
+        setIsPlayingPreview(false);
+      }
+      return;
+    }
+
     // Gunakan teks panggilan aktif jika ada, atau fallback ke template format terpilih
     let textToPlay = teksPanggilan.trim();
     if (!textToPlay && selectedFormat) {
@@ -526,8 +686,7 @@ export default function PanggilanSantriPage() {
     }
     if (!textToPlay) return;
 
-    const lang  = selectedFormat?.bahasa || 'id';
-    const jenis = getEffectiveJenisSuara(selectedFormat?.jenis_suara, selectedFormat?.nama);
+    const lang  = selectedBahasaList[0] || selectedFormat?.bahasa || 'id';
     const isArabicScript = /[\u0600-\u06FF]/.test(textToPlay);
     const targetLang = isArabicScript ? 'ar' : (lang === 'ar' || lang === 'en' || lang === 'jv') ? lang : 'id';
 
@@ -1030,7 +1189,13 @@ export default function PanggilanSantriPage() {
                     return (
                       <button
                         key={f.id}
-                        onClick={() => { setSelectedFormat(f); setShowFormatDropdown(false); }}
+                        onClick={() => {
+                          setSelectedFormat(f);
+                          if (selectedBahasaList.length <= 1) {
+                            setSelectedBahasaList([sanitizeBahasa(f.bahasa)]);
+                          }
+                          setShowFormatDropdown(false);
+                        }}
                         className={`w-full flex items-start gap-3 px-4 py-3 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-left transition-colors border-b border-gray-50 dark:border-gray-700 last:border-0 ${selectedFormat?.id === f.id ? 'bg-orange-50 dark:bg-orange-900/20' : ''}`}
                       >
                         <div className="flex flex-col items-center gap-0.5 shrink-0 mt-0.5">
@@ -1082,6 +1247,16 @@ export default function PanggilanSantriPage() {
             />
           </div>
 
+          {/* Kombinasi Bahasa Pembacaan TTS */}
+          <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-900/40 border border-gray-200/80 dark:border-gray-700">
+            <MultiBahasaPicker
+              label="KOMBINASI BAHASA PEMBACAAN (OPSIONAL — URUTAN SESUAI KLIK)"
+              value={selectedBahasaList}
+              onChange={handleBahasaListChange}
+              compact
+            />
+          </div>
+
           {/* Teks Panggilan */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
@@ -1100,7 +1275,7 @@ export default function PanggilanSantriPage() {
                     Isi Template
                   </button>
                 )}
-                {(teksPanggilan || selectedFormat) && (
+                {(teksPanggilan || selectedFormat || selectedBahasaList.length > 1) && (
                   <button
                     type="button"
                     onClick={handlePreviewTTS}
@@ -1110,33 +1285,94 @@ export default function PanggilanSantriPage() {
                         ? 'bg-orange-500 text-white animate-pulse'
                         : 'bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 hover:bg-orange-100 dark:hover:bg-orange-900/50'
                     }`}
-                    title={`Dengarkan preview suara format ${selectedFormat?.nama || ''} persis seperti di kelola format`}
+                    title="Dengarkan preview suara sesuai urutan bahasa terpilih"
                   >
                     <Volume2 size={13} className={isPlayingPreview ? 'animate-bounce' : ''} />
-                    {isPlayingPreview ? 'Memutar Suara...' : 'Preview Suara'}
+                    {isPlayingPreview ? 'Memutar Suara...' : selectedBahasaList.length > 1 ? `Preview (${selectedBahasaList.length} Bahasa)` : 'Preview Suara'}
                   </button>
                 )}
               </div>
             </div>
-            <textarea
-              value={teksPanggilan}
-              onChange={e => setTeksPanggilan(e.target.value)}
-              rows={4}
-              placeholder={
-                canSendWithoutSantri
-                  ? 'Ketik teks panggilan langsung di sini, atau pilih santri di atas untuk isi otomatis dari format...'
-                  : 'Teks akan otomatis diisi berdasarkan format yang dipilih...'
-              }
-              dir={selectedFormat?.bahasa === 'ar' ? 'rtl' : 'ltr'}
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent transition-all resize-none leading-relaxed"
-            />
+            {selectedBahasaList.length > 1 ? (
+              <div className="space-y-2.5">
+                {selectedBahasaList.map((lang, idx) => (
+                  <div key={lang} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-orange-600 dark:text-orange-400">
+                        {idx + 1}. {getBellBahasaLabel(lang)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fmt = pickFormatForBahasa(lang);
+                          const fill = fmt && selectedSantri
+                            ? renderPanggilanTemplate({
+                                template: fmt.template,
+                                bahasa: fmt.bahasa,
+                                jenisSuara: fmt.jenis_suara,
+                                nama: selectedSantri.nama_panggilan || selectedSantri.nama,
+                                kamar: selectedSantri.nama_kamar || 'kamar Anda',
+                                asrama: selectedSantri.nama_asrama || 'asrama',
+                                tujuan,
+                                pemanggil,
+                                teks: '',
+                              })
+                            : getBellRoutineDefaultText(lang, 'masuk');
+                          setSegmentTexts((prev) => ({ ...prev, [lang]: fill }));
+                        }}
+                        className="text-[10px] font-bold text-gray-500 hover:text-orange-600 transition-colors"
+                      >
+                        Isi default {getBellBahasaLabel(lang)}
+                      </button>
+                    </div>
+                    <textarea
+                      dir="auto"
+                      rows={3}
+                      value={segmentTexts[lang] || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSegmentTexts((prev) => {
+                          const next = { ...prev, [lang]: val };
+                          setTeksPanggilan(
+                            buildCombinedTtsText(
+                              selectedBahasaList.map((l) => ({ bahasa: l, teks: next[l] || '' }))
+                            )
+                          );
+                          return next;
+                        });
+                      }}
+                      placeholder={`Ketik teks bahasa ${getBellBahasaLabel(lang)} untuk urutan #${idx + 1}...`}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent transition-all resize-none leading-relaxed"
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <textarea
+                value={teksPanggilan}
+                onChange={e => setTeksPanggilan(e.target.value)}
+                rows={4}
+                placeholder={
+                  canSendWithoutSantri
+                    ? 'Ketik teks panggilan langsung di sini, atau pilih santri di atas untuk isi otomatis dari format...'
+                    : 'Teks akan otomatis diisi berdasarkan format yang dipilih...'
+                }
+                dir={(selectedBahasaList[0] || selectedFormat?.bahasa) === 'ar' ? 'rtl' : 'ltr'}
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent transition-all resize-none leading-relaxed"
+              />
+            )}
             <p className="text-[10px] text-gray-400 mt-1">
-              {canSendWithoutSantri
+              {selectedBahasaList.length > 1
+                ? 'Lonceng hanya berbunyi 1× di awal, lalu tiap bahasa dibacakan berurutan sesuai nomor urut di atas.'
+                : canSendWithoutSantri
                 ? 'Anda dapat langsung mengetik teks bebas atau mengedit teks dari format sebelum mengirim ke TOA.'
                 : 'Anda dapat mengedit teks secara langsung sebelum mengirim.'}
             </p>
             {(() => {
-              const liveWarn = checkTextFilter([teksPanggilan, tujuan, pemanggil], filterConfig);
+              const allTexts = selectedBahasaList.length > 1
+                ? selectedBahasaList.map((l) => segmentTexts[l] || '')
+                : [teksPanggilan];
+              const liveWarn = checkTextFilter([...allTexts, tujuan, pemanggil], filterConfig);
               if (!liveWarn.blocked) return null;
               return (
                 <div className="mt-2 flex items-start gap-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-900/25 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 font-semibold">
@@ -1215,10 +1451,13 @@ export default function PanggilanSantriPage() {
             disabled={
               sending ||
               (!selectedSantri && !canSendWithoutSantri) ||
-              !teksPanggilan.trim() ||
+              getActiveSegments().length === 0 ||
               cooldownSisa > 0 ||
               isBlockedByJamTerlarang ||
-              checkTextFilter([teksPanggilan, tujuan, pemanggil], filterConfig).blocked ||
+              checkTextFilter(
+                [...(selectedBahasaList.length > 1 ? selectedBahasaList.map((l) => segmentTexts[l] || '') : [teksPanggilan]), tujuan, pemanggil],
+                filterConfig
+              ).blocked ||
               (pesantrenLoc?.wajib && isWaliUser &&
                 lokasiStatus !== 'success')
             }
@@ -1299,6 +1538,15 @@ export default function PanggilanSantriPage() {
                           <BellRing size={10} /> Bell
                         </span>
                       )}
+                      {(() => {
+                        const segs = parseTtsSegments(p.segmen_tts);
+                        if (segs.length <= 1) return null;
+                        return (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">
+                            {segs.map((s) => s.bahasa.toUpperCase()).join(' → ')}
+                          </span>
+                        );
+                      })()}
                       {statusBadge(p.status)}
                     </div>
                     {(p.nama_kamar || p.nama_asrama) && (

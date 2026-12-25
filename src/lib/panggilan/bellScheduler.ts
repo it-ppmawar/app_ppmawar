@@ -6,6 +6,8 @@ import {
   BellAutoSyncConfig,
   BellRoutineRecord,
   BellTargetRole,
+  buildCombinedTtsText,
+  getAutoSyncTextsForLang,
   getBellDefaultTexts,
   getBellTipeLabel,
   getBellTipeShort,
@@ -17,6 +19,7 @@ import {
   NadaBelId,
   normalizeAsramaName,
   renderBellTemplate,
+  TtsSegment,
 } from './bellChimes';
 import {
   ensurePanggilanRutinDB,
@@ -39,6 +42,7 @@ export interface ResolvedBellEntry {
   nada_bel: NadaBelId;
   teks_panggilan: string;
   bahasa: BahasaBell;
+  segmen_tts?: TtsSegment[];
   jenis_suara: JenisSuaraBell;
   pengulangan: number;
   volume: number;
@@ -325,6 +329,7 @@ export async function resolveBellEntriesForDate(
       nada_bel: rec.nada_bel,
       teks_panggilan: rec.mode_suara === 'bell_only' ? '' : rec.teks_panggilan.trim(),
       bahasa: rec.bahasa,
+      segmen_tts: rec.mode_suara === 'bell_only' ? [] : (rec.segmen_tts || []),
       jenis_suara: rec.jenis_suara,
       pengulangan: rec.pengulangan,
       volume: rec.volume,
@@ -405,20 +410,44 @@ export async function resolveBellEntriesForDate(
             ? `Bell Masuk ${shortTipe} (${g.jam})`
             : `Bell Selesai ${shortTipe} (${g.jam})`;
 
+        const bahasaOrder: BahasaBell[] =
+          autoConfig.bahasa_list && autoConfig.bahasa_list.length > 0
+            ? autoConfig.bahasa_list
+            : [autoConfig.bahasa];
+
+        const segments: TtsSegment[] =
+          cfg.mode_suara === 'bell_only'
+            ? []
+            : bahasaOrder
+                .map((lang) => {
+                  const langTexts = getAutoSyncTextsForLang(cfg, tipe, lang, autoConfig.bahasa);
+                  const langTpl =
+                    g.event === 'sebelum'
+                      ? langTexts.teks_sebelum
+                      : g.event === 'mulai'
+                      ? langTexts.teks_mulai
+                      : langTexts.teks_selesai;
+                  return {
+                    bahasa: lang,
+                    teks: renderBellTemplate(
+                      langTpl,
+                      {
+                        tipe,
+                        jam: g.event === 'sebelum' ? g.refJam : g.jam,
+                        menit: cfg.sebelum_menit,
+                        kelasList,
+                        jumlahKelas: kelasList.length,
+                      },
+                      lang
+                    ),
+                  };
+                })
+                .filter((s) => s.teks.length > 0);
+
         const teks =
           cfg.mode_suara === 'bell_only'
             ? ''
-            : renderBellTemplate(
-                rawTemplate,
-                {
-                  tipe,
-                  jam: g.event === 'sebelum' ? g.refJam : g.jam,
-                  menit: cfg.sebelum_menit,
-                  kelasList,
-                  jumlahKelas: kelasList.length,
-                },
-                autoConfig.bahasa
-              );
+            : buildCombinedTtsText(segments);
 
         autoEntries.push({
           rutin_key: `auto_${tipe}_${g.event}_${g.jam.replace(':', '')}`,
@@ -431,7 +460,8 @@ export async function resolveBellEntriesForDate(
           mode_suara: cfg.mode_suara,
           nada_bel: nadaBel,
           teks_panggilan: teks,
-          bahasa: autoConfig.bahasa,
+          bahasa: bahasaOrder[0] || autoConfig.bahasa,
+          segmen_tts: segments.length > 1 ? segments : [],
           jenis_suara: autoConfig.jenis_suara,
           pengulangan: autoConfig.pengulangan,
           volume: autoConfig.volume,
@@ -605,6 +635,10 @@ export async function dispatchBellEntry(
     const targets = await expandFanoutAsramaTargets(entry.target_asrama);
     const tipePanggilan = entry.sumber === 'auto' ? 'bell_auto' : 'bell_rutin';
     const textToStore = entry.mode_suara === 'bell_only' ? '' : (entry.teks_panggilan || '').trim();
+    const segmenToStore =
+      entry.mode_suara === 'bell_only' || !entry.segmen_tts || entry.segmen_tts.length <= 1
+        ? null
+        : JSON.stringify(entry.segmen_tts);
     const namaPemanggil = opts?.pemanggilNama || (entry.sumber === 'auto' ? 'Sinkron Jadwal Otomatis' : 'Sistem Bell Madrasah');
 
     for (const targetAsrama of targets) {
@@ -613,8 +647,8 @@ export async function dispatchBellEntry(
           `INSERT INTO panggilan_santri
             (santri_id, santri_nama, santri_nama_panggilan, kamar_id, nama_kamar, nama_asrama,
              dipanggil_oleh, peran_pemanggil, nama_pemanggil, format_id, teks_panggilan, tujuan,
-             pengulangan, bahasa, jenis_suara, tipe_panggilan, nada_bel, mode_suara, volume, rate, rutin_key, status)
-           VALUES (0, ?, ?, NULL, NULL, ?, 0, 'sistem_bell', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+             pengulangan, bahasa, segmen_tts, jenis_suara, tipe_panggilan, nada_bel, mode_suara, volume, rate, rutin_key, status)
+           VALUES (0, ?, ?, NULL, NULL, ?, 0, 'sistem_bell', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
           [
             entry.label,
             entry.label,
@@ -624,6 +658,7 @@ export async function dispatchBellEntry(
             `Bell ${entry.jam} WIB`,
             entry.pengulangan,
             entry.bahasa,
+            segmenToStore,
             entry.jenis_suara,
             tipePanggilan,
             entry.nada_bel,
