@@ -388,9 +388,14 @@ fn panggilan_row_to_json(row: &MySqlRow) -> Value {
     insert_opt_str(&mut map, row, "tujuan");
     insert_opt_i64(&mut map, row, "pengulangan");
     insert_opt_str(&mut map, row, "bahasa");
+    insert_opt_str(&mut map, row, "segmen_tts");
     insert_opt_str(&mut map, row, "jenis_suara");
+    insert_opt_str(&mut map, row, "tipe_panggilan");
+    insert_opt_str(&mut map, row, "nada_bel");
+    insert_opt_str(&mut map, row, "mode_suara");
     insert_opt_f64(&mut map, row, "volume");
     insert_opt_f64(&mut map, row, "rate");
+    insert_opt_str(&mut map, row, "rutin_key");
     insert_opt_str(&mut map, row, "status");
     insert_opt_datetime(&mut map, row, "dibacakan_at");
     insert_opt_datetime(&mut map, row, "created_at");
