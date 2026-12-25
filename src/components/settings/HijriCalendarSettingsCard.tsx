@@ -194,19 +194,19 @@ export default function HijriCalendarSettingsCard({
         </div>
 
         {/* Ringkasan status saat ini — 3 baris rapi */}
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex flex-col justify-between gap-2 text-center">
+        <div className="min-w-0 overflow-hidden p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex flex-col justify-between gap-2 text-center">
           {/* Baris 1: Judul & waktu saat ini */}
           <div className="text-[11px] sm:text-xs font-semibold text-emerald-700 dark:text-emerald-300">
             Status Tanggal Hijriyah Saat Ini ({liveNow.jamWib} WIB | {liveNow.waktuLabel})
           </div>
 
           {/* Baris 2: Kiri Latin, Kanan Arab Hijriyah (lebih tebal) */}
-          <div className="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap sm:items-center sm:justify-between gap-1 sm:gap-x-3 sm:gap-y-0.5">
-            <div className="text-xs sm:text-[13px] font-medium text-gray-700 dark:text-gray-200 sm:text-left lg:whitespace-nowrap">
-              {liveNow.formattedMalamLatin} · {liveNow.hariLabelPesantren}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1 sm:gap-x-3 sm:gap-y-0.5 min-w-0">
+            <div className="text-xs sm:text-[13px] font-medium text-gray-700 dark:text-gray-200 sm:text-left">
+              {liveNow.formattedMalamLatin}
             </div>
             <div
-              className="text-base font-bold text-gray-900 dark:text-white leading-snug sm:text-right lg:whitespace-nowrap"
+              className="text-base font-bold text-gray-900 dark:text-white leading-snug sm:text-right"
               dir="rtl"
               style={{ fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", serif' }}
             >
