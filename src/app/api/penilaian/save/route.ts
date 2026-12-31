@@ -12,55 +12,17 @@ import {
   parseClampedScore,
 } from '@/lib/penilaian/calcNilai';
 
+import {
+  canGuruModifyMapel,
+  getEffectiveStaffWilayah,
+  getGuruScope,
+  isKelasInStaffWilayah,
+  isMuridInStaffWilayah,
+} from '@/lib/penilaian/penilaianRbac';
+
 export const dynamic = 'force-dynamic';
 
 const isEmptyVal = isEmptyScoreVal;
-
-async function getGuruScope(guruId: number | string) {
-  const [waliRows] = await pool.execute<RowDataPacket[]>(
-    'SELECT kelas_id FROM kelas_madin WHERE guru_id = ?',
-    [guruId]
-  );
-  const waliKelasIds = new Set<number>(waliRows.map(r => Number(r.kelas_id)));
-
-  const [jadwalRows] = await pool.execute<RowDataPacket[]>(
-    'SELECT kelas_madin_id, mata_pelajaran FROM jadwal_madin WHERE guru_id = ?',
-    [guruId]
-  );
-  const taughtKelasIds = new Set<number>();
-  const taughtMapelSet = new Set<string>();
-  jadwalRows.forEach(r => {
-    const kId = Number(r.kelas_madin_id);
-    if (kId) taughtKelasIds.add(kId);
-    const m = String(r.mata_pelajaran || '').trim().toLowerCase();
-    if (kId && m) taughtMapelSet.add(`${kId}::${m}`);
-  });
-
-  return { waliKelasIds, taughtKelasIds, taughtMapelSet };
-}
-
-async function canGuruModifyMapel(
-  guruId: number | string,
-  kelasId: number | null,
-  mapel: string,
-  scope: Awaited<ReturnType<typeof getGuruScope>>
-): Promise<boolean> {
-  if (!kelasId) return false;
-  if (scope.waliKelasIds.has(kelasId)) return true;
-  if (!scope.taughtKelasIds.has(kelasId)) return false;
-
-  const mapelLower = String(mapel || '').trim().toLowerCase();
-  if (!mapelLower) return false;
-  if (scope.taughtMapelSet.has(`${kelasId}::${mapelLower}`)) return true;
-
-  // Untuk "Mapel Khusus": izinkan selama mapel tersebut tidak sedang diampu guru lain di kelas yang sama
-  const [otherRows] = await pool.execute<RowDataPacket[]>(
-    'SELECT guru_id FROM jadwal_madin WHERE kelas_madin_id = ? AND LOWER(TRIM(mata_pelajaran)) = ? LIMIT 1',
-    [kelasId, mapelLower]
-  );
-  if (otherRows.length === 0) return true;
-  return Number(otherRows[0].guru_id) === Number(guruId);
-}
 
 export async function POST(request: Request) {
   try {
@@ -75,7 +37,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const { role, guruId, userId } = auth;
+    const { role, guruId, userId, username, payload, isQuickToken } = auth;
     const { kelas_id, mata_pelajaran, kitab, semester, tahun_ajaran, kurikulum_id, scores } = body;
 
     if (!kelas_id || !mata_pelajaran || !semester || !tahun_ajaran || !Array.isArray(scores)) {
@@ -84,6 +46,14 @@ export async function POST(request: Request) {
 
     if (mata_pelajaran === 'SEMUA' || mata_pelajaran === 'Semua Mapel') {
       return NextResponse.json({ error: 'Silakan pilih salah satu mata pelajaran spesifik untuk menyimpan nilai.' }, { status: 400 });
+    }
+
+    const staffWilayah = await getEffectiveStaffWilayah({ role, userId, username, payload, isQuickToken });
+    if (role === 'staff' && kelas_id !== 'SEMUA' && kelas_id !== 'all') {
+      const allowedWilayah = await isKelasInStaffWilayah(Number(kelas_id), staffWilayah);
+      if (!allowedWilayah) {
+        return NextResponse.json({ error: 'Anda tidak memiliki wewenang menginput nilai di luar wilayah Anda.' }, { status: 403 });
+      }
     }
 
     const guruScope = role === 'guru' && guruId ? await getGuruScope(guruId) : null;
@@ -162,6 +132,12 @@ export async function POST(request: Request) {
 
       if (isClearedOrEmpty) {
         if (existingMuridIds.has(mId)) {
+          if (role === 'staff') {
+            const allowedStaff = await isMuridInStaffWilayah(mId, staffWilayah);
+            if (!allowedStaff) {
+              return NextResponse.json({ error: 'Anda tidak memiliki wewenang menghapus nilai di luar wilayah Anda.' }, { status: 403 });
+            }
+          }
           const allowed = await verifyAllKelasGuruPermission(mId, item.kelas_madin_id);
           if (!allowed) {
             return NextResponse.json({ error: 'Anda tidak memiliki wewenang menghapus nilai pada kelas/mapel santri ini.' }, { status: 403 });
@@ -176,31 +152,25 @@ export async function POST(request: Request) {
       }
 
       const harian = !isEmptyVal(item.nilai_harian) ? parseClampedScore(item.nilai_harian) : null;
-      const lisan = !isEmptyVal(item.nilai_lisan) ? parseClampedScore(item.nilai_lisan) : null;
-      const uts = !isEmptyVal(item.nilai_uts) ? parseClampedScore(item.nilai_uts) : null;
+      const hasLisanProp = item.nilai_lisan !== undefined;
+      const hasUtsProp = item.nilai_uts !== undefined;
+      const lisan = hasLisanProp && !isEmptyVal(item.nilai_lisan) ? parseClampedScore(item.nilai_lisan) : null;
+      const uts = hasUtsProp && !isEmptyVal(item.nilai_uts) ? parseClampedScore(item.nilai_uts) : null;
       const uas = !isEmptyVal(item.nilai_uas) ? parseClampedScore(item.nilai_uas) : null;
 
-      // Fleksibilitas: Jika pengguna/guru mengisi atau mengubah nilai_akhir secara manual, gunakan nilai manual tersebut.
-      // Jika tidak diisi manual, gunakan kalkulasi dinamis (25% masing-masing jika Lisan diisi, atau 30/30/40 jika kosong).
+      // Fleksibilitas: Jika nilai_akhir diubah manual, gunakan nilai manual tersebut.
+      // Jika tidak, hitung otomatis 50% Harian + 50% UAS (atau komponen yang terisi jika baru salah satu).
       let nilaiAkhir: number | null = null;
       if (!isEmptyVal(item.nilai_akhir)) {
         nilaiAkhir = parseClampedScore(item.nilai_akhir);
       } else {
         nilaiAkhir = calcNilaiAkhir({
           harian: item.nilai_harian,
-          lisan: item.nilai_lisan,
-          uts: item.nilai_uts,
           uas: item.nilai_uas,
         });
       }
 
-      // Predikat: gunakan predikat yang diubah manual guru jika valid (A–E), atau hitung otomatis
-      const hasAnyComponent =
-        harian !== null ||
-        lisan !== null ||
-        uts !== null ||
-        uas !== null ||
-        nilaiAkhir !== null;
+      const hasAnyComponent = harian !== null || uas !== null || nilaiAkhir !== null;
       const predikat = !isEmptyPredikat(item.predikat)
         ? String(item.predikat).trim().toUpperCase()
         : (hasAnyComponent && nilaiAkhir !== null ? (nilaiAkhir === 0 ? 'E' : calcPredikat(nilaiAkhir)) : '-');
@@ -208,6 +178,14 @@ export async function POST(request: Request) {
       const targetKelasId = (kelas_id === 'SEMUA' || kelas_id === 'all')
         ? (item.kelas_madin_id || null)
         : kelas_id;
+
+      // RBAC wilayah staf saat kelas_id === 'SEMUA'
+      if (role === 'staff' && (kelas_id === 'SEMUA' || kelas_id === 'all')) {
+        const allowedStaff = await isMuridInStaffWilayah(mId, staffWilayah);
+        if (!allowedStaff) {
+          return NextResponse.json({ error: 'Anda tidak memiliki wewenang menginput nilai di luar wilayah Anda.' }, { status: 403 });
+        }
+      }
 
       // RBAC tambahan saat kelas_id === 'SEMUA'
       const allowed = await verifyAllKelasGuruPermission(mId, targetKelasId);
@@ -224,8 +202,8 @@ export async function POST(request: Request) {
           kurikulum_id = VALUES(kurikulum_id),
           kitab = VALUES(kitab),
           nilai_harian = VALUES(nilai_harian),
-          nilai_lisan = VALUES(nilai_lisan),
-          nilai_uts = VALUES(nilai_uts),
+          nilai_lisan = COALESCE(VALUES(nilai_lisan), nilai_lisan),
+          nilai_uts = COALESCE(VALUES(nilai_uts), nilai_uts),
           nilai_uas = VALUES(nilai_uas),
           nilai_akhir = VALUES(nilai_akhir),
           predikat = VALUES(predikat),
@@ -285,7 +263,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const { role, guruId } = auth;
+    const { role, guruId, userId, username, payload, isQuickToken } = auth;
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const muridId = searchParams.get('murid_id');
@@ -293,12 +271,26 @@ export async function DELETE(request: Request) {
     const semester = searchParams.get('semester') || '1';
     const tahunAjaran = searchParams.get('tahun_ajaran') || '2025/2026';
 
+    const staffWilayah = await getEffectiveStaffWilayah({ role, userId, username, payload, isQuickToken });
     const guruScope = role === 'guru' && guruId ? await getGuruScope(guruId) : null;
     if (role === 'guru' && (!guruId || !guruScope)) {
       return NextResponse.json({ error: 'Identitas pengajar tidak ditemukan.' }, { status: 403 });
     }
 
     if (id) {
+      if (role === 'staff' && staffWilayah) {
+        const [sRows] = await pool.execute<RowDataPacket[]>(
+          'SELECT kelas_madin_id, murid_id FROM nilai_santri WHERE id = ? LIMIT 1',
+          [id]
+        );
+        if (sRows.length > 0) {
+          const ok = (sRows[0].kelas_madin_id && await isKelasInStaffWilayah(Number(sRows[0].kelas_madin_id), staffWilayah))
+            || await isMuridInStaffWilayah(Number(sRows[0].murid_id), staffWilayah);
+          if (!ok) {
+            return NextResponse.json({ error: 'Anda tidak memiliki wewenang menghapus nilai di luar wilayah Anda.' }, { status: 403 });
+          }
+        }
+      }
       if (role === 'guru' && guruId && guruScope) {
         const [rows] = await pool.execute<RowDataPacket[]>(
           'SELECT id, kelas_madin_id, mata_pelajaran FROM nilai_santri WHERE id = ? LIMIT 1',
@@ -317,6 +309,13 @@ export async function DELETE(request: Request) {
 
     if (!muridId) {
       return NextResponse.json({ error: 'Parameter murid_id atau id diperlukan' }, { status: 400 });
+    }
+
+    if (role === 'staff' && staffWilayah) {
+      const ok = await isMuridInStaffWilayah(Number(muridId), staffWilayah);
+      if (!ok) {
+        return NextResponse.json({ error: 'Anda tidak memiliki wewenang menghapus nilai santri di luar wilayah Anda.' }, { status: 403 });
+      }
     }
 
     let muridKelasIds: number[] = [];

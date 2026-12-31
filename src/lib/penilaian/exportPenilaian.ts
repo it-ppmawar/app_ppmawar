@@ -1,5 +1,4 @@
 import { exportToExcel, exportToPDF, sanitizeTextForPDF } from '@/lib/exportUtils';
-import { isEmptyScoreVal } from '@/lib/penilaian/calcNilai';
 
 export interface PenilaianScoreEntry {
   harian?: string | number | null;
@@ -77,8 +76,6 @@ export function exportPenilaianList(params: ExportPenilaianParams): { url: strin
     ...(isSemuaKelasMode ? ['Kelas'] : []),
     'Hadir',
     'Harian',
-    'Lisan',
-    'UTS',
     'UAS',
     'Nilai Akhir',
     'Predikat',
@@ -89,8 +86,6 @@ export function exportPenilaianList(params: ExportPenilaianParams): { url: strin
     const s = scores[m.murid_id] || {};
     const hadir = `${m.kehadiran_persen ?? 100}%`;
     const harian = formatScoreCell(s.harian ?? m.nilai_harian);
-    const lisan = !isEmptyScoreVal(s.lisan ?? m.nilai_lisan) ? String(s.lisan ?? m.nilai_lisan) : '-';
-    const uts = formatScoreCell(s.uts ?? m.nilai_uts);
     const uas = formatScoreCell(s.uas ?? m.nilai_uas);
     const akhir = formatScoreCell(s.akhir ?? m.nilai_akhir);
     const predikat = formatScoreCell(s.predikat ?? m.predikat);
@@ -105,8 +100,6 @@ export function exportPenilaianList(params: ExportPenilaianParams): { url: strin
       ...(isSemuaKelasMode ? [sanitizeTextForPDF(m.nama_kelas || cleanKelas)] : []),
       hadir,
       harian,
-      lisan,
-      uts,
       uas,
       akhir,
       predikat,

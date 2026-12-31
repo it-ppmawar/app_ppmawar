@@ -11,7 +11,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { formatHariTanggalPesantren, formatHariPesantren } from '@/lib/formatHariPesantren';
 import CardSiaranWaManual from './components/CardSiaranWaManual';
 import TabRekapGuru, { DEFAULT_REKAP_GURU_TEMPLATE } from './components/TabRekapGuru';
-import TabInputNilaiGuru, { DEFAULT_INPUT_NILAI_GURU_TEMPLATE } from './components/TabInputNilaiGuru';
+import TabInputNilaiGuru, { DEFAULT_INPUT_NILAI_GURU_TEMPLATE, DEFAULT_INPUT_NILAI_STAFF_TEMPLATE } from './components/TabInputNilaiGuru';
 
 function SortButton<T extends string>({
   field, label, current, dir, onSort, color = 'amber',
@@ -164,6 +164,7 @@ function NotifikasiContent() {
 
   const defaultRekapGuruTemplate = DEFAULT_REKAP_GURU_TEMPLATE;
   const defaultInputNilaiGuruTemplate = DEFAULT_INPUT_NILAI_GURU_TEMPLATE;
+  const defaultInputNilaiStaffTemplate = DEFAULT_INPUT_NILAI_STAFF_TEMPLATE;
 
   const [pesanWaliTemplate, setPesanWaliTemplate] = useState(defaultWaliTemplate);
   const [pesanWaliInfoTemplate, setPesanWaliInfoTemplate] = useState(defaultWaliInfoTemplate);
@@ -172,6 +173,7 @@ function NotifikasiContent() {
   const [pesanBillingTemplate, setPesanBillingTemplate] = useState(defaultBillingTemplate);
   const [pesanRekapGuruTemplate, setPesanRekapGuruTemplate] = useState(defaultRekapGuruTemplate);
   const [pesanInputNilaiGuruTemplate, setPesanInputNilaiGuruTemplate] = useState(defaultInputNilaiGuruTemplate);
+  const [pesanInputNilaiStaffTemplate, setPesanInputNilaiStaffTemplate] = useState(defaultInputNilaiStaffTemplate);
 
   const defaultKepalaMadinTemplate = `Assalamu'alaikum Warohmatullah,\n\nYth. *Kepala Madrasah Diniyah (Madin)*\n*{nama_kepala}*\nPondok Pesantren Matholi'ul Anwar\n\nBerikut kami sampaikan Laporan Rekapitulasi Kehadiran Dewan Guru Madin untuk periode {bulan_tahun}:\n\n📊 *Ringkasan Presensi Dewan Guru Madin:*\n• Total Dewan Guru: {total_guru} Guru\n• Rata-rata Kehadiran: {avg_kehadiran}%\n{ringkasan_kehadiran}\n\n🔗 *Link Preview Detail Evaluasi Dewan Guru:*\n{link_laporan}\n\nTautan di atas berisi daftar lengkap kehadiran masing-masing guru, rincian jadwal kelas yang diampu, serta fitur ekspor/cetak laporan resmi untuk evaluasi madrasah.\n\nWassalamu'alaikum Warohmatullah,\n_Pengurus PP. Matholi'ul Anwar_`;
 
@@ -490,6 +492,9 @@ function NotifikasiContent() {
       const storedInputNilai = localStorage.getItem('wa_template_input_nilai_guru');
       if (storedInputNilai) setPesanInputNilaiGuruTemplate(storedInputNilai);
 
+      const storedInputNilaiStaff = localStorage.getItem('wa_template_input_nilai_staff');
+      if (storedInputNilaiStaff) setPesanInputNilaiStaffTemplate(storedInputNilaiStaff);
+
       const storedKepalaMadin = localStorage.getItem('wa_template_kepala_madin');
       if (storedKepalaMadin) {
         if (!storedKepalaMadin.includes('{nama_kepala}')) {
@@ -569,6 +574,10 @@ function NotifikasiContent() {
           if (t.wa_template_input_nilai_guru) {
             setPesanInputNilaiGuruTemplate(t.wa_template_input_nilai_guru);
             if (typeof window !== 'undefined') localStorage.setItem('wa_template_input_nilai_guru', t.wa_template_input_nilai_guru);
+          }
+          if (t.wa_template_input_nilai_staff) {
+            setPesanInputNilaiStaffTemplate(t.wa_template_input_nilai_staff);
+            if (typeof window !== 'undefined') localStorage.setItem('wa_template_input_nilai_staff', t.wa_template_input_nilai_staff);
           }
           if (t.wa_template_kepala_madin) {
             let tmpl = t.wa_template_kepala_madin;
@@ -2819,6 +2828,8 @@ function NotifikasiContent() {
                 guruList={guruList}
                 pesanInputNilaiTemplate={pesanInputNilaiGuruTemplate}
                 setPesanInputNilaiTemplate={setPesanInputNilaiGuruTemplate}
+                pesanInputNilaiStaffTemplate={pesanInputNilaiStaffTemplate}
+                setPesanInputNilaiStaffTemplate={setPesanInputNilaiStaffTemplate}
                 saveTemplate={saveTemplate}
                 resetTemplate={resetTemplate}
                 saveStatus={saveStatus}

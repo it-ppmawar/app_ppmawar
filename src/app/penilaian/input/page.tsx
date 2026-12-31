@@ -6,6 +6,7 @@ import QuizBModal from '@/app/dashboard/penilaian/QuizBModal';
 import RaportTabSection, { RaportCatatanForm } from '@/components/penilaian/RaportTabSection';
 import PenilaianActionButtons from '@/components/penilaian/PenilaianActionButtons';
 import PdfPreviewModal from '@/components/penilaian/PdfPreviewModal';
+import PenilaianMatrixView from '@/components/penilaian/PenilaianMatrixView';
 import { KelasCollapseToggleButton, KelasGroupHeaderContent } from '@/components/penilaian/KelasCollapseControls';
 import { exportPenilaianList } from '@/lib/penilaian/exportPenilaian';
 import {
@@ -22,7 +23,7 @@ import {
   Award, BookOpen, GraduationCap, ClipboardCheck, Search, Filter,
   Save, CheckCircle, AlertCircle, RefreshCw, User, Calendar,
   Sparkles, Edit3, ArrowUpDown, ArrowUp, ArrowDown,
-  ChevronRight, ChevronDown, X, Trash2, Check, Clock, Phone, ShieldCheck, Sun, Moon
+  ChevronRight, ChevronDown, X, Trash2, Check, Clock, Phone, ShieldCheck, Sun, Moon, Grid3X3
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -77,6 +78,10 @@ function PenilaianInputContent() {
   const [activeTab, setActiveTab] = useState<'input' | 'raport'>(() =>
     (searchParams.get('tab') || '').toLowerCase() === 'raport' ? 'raport' : 'input'
   );
+  const [inputViewMode, setInputViewMode] = useState<'mapel' | 'matrix'>(() => {
+    const v = (searchParams.get('view') || '').toLowerCase();
+    return v === 'matrix' || v === 'matriks' ? 'matrix' : 'mapel';
+  });
 
   // Auth & Guru Info State
   const [loadingAuth, setLoadingAuth] = useState(true);
@@ -117,7 +122,7 @@ function PenilaianInputContent() {
 
   // Student list & Scores
   const [muridList, setMuridList] = useState<any[]>([]);
-  const [scores, setScores] = useState<Record<number, { harian: string; lisan: string; uts: string; uas: string; akhir: string; predikat: string; catatan: string }>>({});
+  const [scores, setScores] = useState<Record<number, { harian: string; lisan?: string; uts?: string; uas: string; akhir: string; predikat: string; catatan: string }>>({});
   const [loadingMurid, setLoadingMurid] = useState(false);
   const [savingScores, setSavingScores] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
@@ -227,6 +232,9 @@ function PenilaianInputContent() {
         if (json.success && json.data) {
           const d = json.data;
           setGuruInfo(d);
+          if (d.is_staff || String(d.role || '').toLowerCase() === 'staff') {
+            setInputViewMode('matrix');
+          }
           const urlSem = searchParams.get('semester');
           const urlThn = searchParams.get('tahun_ajaran');
           if (urlSem) setSemester(urlSem);
@@ -325,14 +333,12 @@ function PenilaianInputContent() {
             // Abaikan baris residu lama (seluruh skor 0/kosong tanpa predikat A–E dan tanpa catatan)
             const isResidual = isResidualZeroScoreRow(m);
             const h = !isResidual && !isEmptyScoreVal(m.nilai_harian) ? String(m.nilai_harian) : '';
-            const l = !isResidual && !isEmptyScoreVal(m.nilai_lisan) ? String(m.nilai_lisan) : '';
-            const u = !isResidual && !isEmptyScoreVal(m.nilai_uts) ? String(m.nilai_uts) : '';
             const a = !isResidual && !isEmptyScoreVal(m.nilai_uas) ? String(m.nilai_uas) : '';
             let akh = !isResidual && !isEmptyScoreVal(m.nilai_akhir) ? String(m.nilai_akhir) : '';
             let pred = !isResidual ? (m.predikat || '') : '';
 
-            if (!akh && (h || l || u || a)) {
-              const autoFinal = calcNilaiAkhir({ harian: h, lisan: l, uts: u, uas: a });
+            if (!akh && (h || a)) {
+              const autoFinal = calcNilaiAkhir({ harian: h, uas: a });
               if (autoFinal !== null) {
                 akh = String(autoFinal);
                 pred = autoFinal === 0 ? 'E' : calcPredikat(autoFinal);
@@ -344,8 +350,6 @@ function PenilaianInputContent() {
 
             initialScores[m.murid_id] = {
               harian: h,
-              lisan: l,
-              uts: u,
               uas: a,
               akhir: akh,
               predikat: pred,
@@ -463,17 +467,15 @@ function PenilaianInputContent() {
   };
 
   // 4. Score Change Handler
-  const handleScoreChange = (muridId: number, field: 'harian' | 'lisan' | 'uts' | 'uas' | 'akhir' | 'predikat' | 'catatan', val: string) => {
+  const handleScoreChange = (muridId: number, field: 'harian' | 'uas' | 'akhir' | 'predikat' | 'catatan', val: string) => {
     setIsDirty(true);
     setScores(prev => {
-      const existing = prev[muridId] || { harian: '', lisan: '', uts: '', uas: '', akhir: '', predikat: '', catatan: '' };
+      const existing = prev[muridId] || { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
       const updated = { ...existing, [field]: val };
 
-      if (field === 'harian' || field === 'lisan' || field === 'uts' || field === 'uas') {
+      if (field === 'harian' || field === 'uas') {
         const autoFinal = calcNilaiAkhir({
           harian: updated.harian,
-          lisan: updated.lisan,
-          uts: updated.uts,
           uas: updated.uas,
         });
 
@@ -505,12 +507,11 @@ function PenilaianInputContent() {
     setScores(prev => {
       const next = { ...prev };
       for (const item of appliedList) {
-        const existing = next[item.murid_id] || { harian: '', lisan: '', uts: '', uas: '', akhir: '', predikat: '', catatan: '' };
-        const updated = { ...existing, [item.targetField]: String(item.skor) };
+        const existing = next[item.murid_id] || { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
+        const key = item.targetField === 'uas' ? 'uas' : 'harian';
+        const updated = { ...existing, [key]: String(item.skor) };
         const autoFinal = calcNilaiAkhir({
           harian: updated.harian,
-          lisan: updated.lisan,
-          uts: updated.uts,
           uas: updated.uas,
         });
         if (autoFinal !== null) {
@@ -536,13 +537,11 @@ function PenilaianInputContent() {
     setSaveSuccessMsg('');
     try {
       const payloadScores = muridList.map(m => {
-        const s = scores[m.murid_id] || { harian: '', lisan: '', uts: '', uas: '', akhir: '', predikat: '', catatan: '' };
+        const s = scores[m.murid_id] || { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
         return {
           murid_id: m.murid_id,
           kelas_madin_id: m.kelas_madin_id,
           nilai_harian: s.harian !== '' ? s.harian : null,
-          nilai_lisan: s.lisan !== '' ? s.lisan : null,
-          nilai_uts: s.uts !== '' ? s.uts : null,
           nilai_uas: s.uas !== '' ? s.uas : null,
           nilai_akhir: s.akhir !== '' ? s.akhir : null,
           predikat: s.predikat || null,
@@ -607,15 +606,13 @@ function PenilaianInputContent() {
     }
   };
 
-  const updateEditModalComponent = (idx: number, field: 'nilai_harian' | 'nilai_lisan' | 'nilai_uts' | 'nilai_uas', val: string) => {
+  const updateEditModalComponent = (idx: number, field: 'nilai_harian' | 'nilai_uas', val: string) => {
     setEditModalScores(prev =>
       prev.map((row, rIdx) => {
         if (rIdx !== idx) return row;
         const nextRow = { ...row, [field]: val };
         const autoFinal = calcNilaiAkhir({
           harian: nextRow.nilai_harian,
-          lisan: nextRow.nilai_lisan,
-          uts: nextRow.nilai_uts,
           uas: nextRow.nilai_uas,
         });
         return {
@@ -632,8 +629,6 @@ function PenilaianInputContent() {
     try {
       setSavingEditModal(true);
       const harian = scoreItem.nilai_harian !== null && scoreItem.nilai_harian !== '' ? Number(scoreItem.nilai_harian) : null;
-      const lisan = scoreItem.nilai_lisan !== null && scoreItem.nilai_lisan !== undefined && scoreItem.nilai_lisan !== '' ? Number(scoreItem.nilai_lisan) : null;
-      const uts = scoreItem.nilai_uts !== null && scoreItem.nilai_uts !== '' ? Number(scoreItem.nilai_uts) : null;
       const uas = scoreItem.nilai_uas !== null && scoreItem.nilai_uas !== '' ? Number(scoreItem.nilai_uas) : null;
       const akhir = scoreItem.nilai_akhir !== null && scoreItem.nilai_akhir !== '' ? Number(scoreItem.nilai_akhir) : null;
 
@@ -651,8 +646,6 @@ function PenilaianInputContent() {
               murid_id: editingMurid.murid_id,
               kelas_madin_id: editingMurid.kelas_madin_id,
               nilai_harian: harian,
-              nilai_lisan: lisan,
-              nilai_uts: uts,
               nilai_uas: uas,
               nilai_akhir: akhir,
               predikat: scoreItem.predikat,
@@ -749,8 +742,6 @@ function PenilaianInputContent() {
           (m.alamat || '').toLowerCase().includes(q) ||
           (m.nama_kamar || '').toLowerCase().includes(q) ||
           (s.harian || '').includes(q) ||
-          (s.lisan || '').includes(q) ||
-          (s.uts || '').includes(q) ||
           (s.uas || '').includes(q) ||
           (s.akhir || '').includes(q) ||
           (s.predikat || '').toLowerCase().includes(q)
@@ -766,10 +757,10 @@ function PenilaianInputContent() {
         if (sortField === 'kehadiran') {
           valA = Number(a.kehadiran_persen ?? 100);
           valB = Number(b.kehadiran_persen ?? 100);
-        } else if (['harian', 'lisan', 'uts', 'uas', 'akhir', 'predikat', 'catatan'].includes(sortField)) {
+        } else if (['harian', 'uas', 'akhir', 'predikat', 'catatan'].includes(sortField)) {
           valA = scores[a.murid_id]?.[sortField as keyof typeof scores[number]] || '';
           valB = scores[b.murid_id]?.[sortField as keyof typeof scores[number]] || '';
-          if (['harian', 'lisan', 'uts', 'uas', 'akhir'].includes(sortField)) {
+          if (['harian', 'uas', 'akhir'].includes(sortField)) {
             valA = parseFloat(valA) || 0;
             valB = parseFloat(valB) || 0;
           }
@@ -812,7 +803,7 @@ function PenilaianInputContent() {
   );
 
   const renderMobileSantriCard = (m: any, idx: number) => {
-    const s = scores[m.murid_id] || { harian: '', lisan: '', uts: '', uas: '', akhir: '', predikat: '', catatan: '' };
+    const s = scores[m.murid_id] || { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
     const fotoUrl = getFotoUrl(m.foto, m.nis);
 
     return (
@@ -887,7 +878,7 @@ function PenilaianInputContent() {
         </div>
 
         {/* Score Inputs */}
-        <div className="grid grid-cols-3 gap-2 pt-1">
+        <div className="grid grid-cols-4 gap-2 pt-1">
           <div>
             <label className="block text-[9px] text-center text-slate-500 dark:text-gray-400 mb-0.5">Harian</label>
             <input
@@ -896,30 +887,6 @@ function PenilaianInputContent() {
               disabled={isLegerMode}
               value={s.harian}
               onChange={e => handleScoreChange(m.murid_id, 'harian', e.target.value)}
-              className="w-full py-2 text-center text-xs font-bold rounded-xl bg-white dark:bg-gray-950 border border-slate-200 dark:border-gray-700 text-slate-900 dark:text-white disabled:opacity-60"
-              placeholder="0"
-            />
-          </div>
-          <div>
-            <label className="block text-[9px] text-center text-amber-600 dark:text-amber-400 mb-0.5">Lisan</label>
-            <input
-              type="number"
-              inputMode="decimal"
-              disabled={isLegerMode}
-              value={s.lisan}
-              onChange={e => handleScoreChange(m.murid_id, 'lisan', e.target.value)}
-              className="w-full py-2 text-center text-xs font-bold rounded-xl bg-white dark:bg-gray-950 border border-slate-200 dark:border-gray-700 text-slate-900 dark:text-white disabled:opacity-60"
-              placeholder="-"
-            />
-          </div>
-          <div>
-            <label className="block text-[9px] text-center text-slate-500 dark:text-gray-400 mb-0.5">UTS</label>
-            <input
-              type="number"
-              inputMode="decimal"
-              disabled={isLegerMode}
-              value={s.uts}
-              onChange={e => handleScoreChange(m.murid_id, 'uts', e.target.value)}
               className="w-full py-2 text-center text-xs font-bold rounded-xl bg-white dark:bg-gray-950 border border-slate-200 dark:border-gray-700 text-slate-900 dark:text-white disabled:opacity-60"
               placeholder="0"
             />
@@ -979,7 +946,7 @@ function PenilaianInputContent() {
   };
 
   const renderDesktopSantriRow = (m: any, idx: number) => {
-    const s = scores[m.murid_id] || { harian: '', lisan: '', uts: '', uas: '', akhir: '', predikat: '', catatan: '' };
+    const s = scores[m.murid_id] || { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
     const fotoUrl = getFotoUrl(m.foto, m.nis);
 
     return (
@@ -1070,36 +1037,6 @@ function PenilaianInputContent() {
             disabled={isLegerMode}
             value={s.harian}
             onChange={e => handleScoreChange(m.murid_id, 'harian', e.target.value)}
-            className="w-16 px-1.5 py-1.5 text-center text-xs font-bold rounded-xl bg-slate-50 dark:bg-gray-900/90 border border-slate-200 dark:border-gray-700 text-slate-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500 disabled:opacity-60"
-            placeholder="0"
-          />
-        </td>
-
-        {/* Lisan (25%) */}
-        <td className="py-2 px-1 text-center">
-          <input
-            type="number"
-            min="0"
-            max="100"
-            step="any"
-            disabled={isLegerMode}
-            value={s.lisan}
-            onChange={e => handleScoreChange(m.murid_id, 'lisan', e.target.value)}
-            className="w-16 px-1.5 py-1.5 text-center text-xs font-bold rounded-xl bg-slate-50 dark:bg-gray-900/90 border border-slate-200 dark:border-gray-700 text-slate-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500 disabled:opacity-60"
-            placeholder="-"
-          />
-        </td>
-
-        {/* UTS */}
-        <td className="py-2 px-1 text-center">
-          <input
-            type="number"
-            min="0"
-            max="100"
-            step="any"
-            disabled={isLegerMode}
-            value={s.uts}
-            onChange={e => handleScoreChange(m.murid_id, 'uts', e.target.value)}
             className="w-16 px-1.5 py-1.5 text-center text-xs font-bold rounded-xl bg-slate-50 dark:bg-gray-900/90 border border-slate-200 dark:border-gray-700 text-slate-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500 disabled:opacity-60"
             placeholder="0"
           />
@@ -1323,10 +1260,10 @@ function PenilaianInputContent() {
 
                 <div className="min-w-0 flex-1">
                   <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300/70 dark:bg-amber-500/25 dark:text-amber-200 dark:border-amber-400/40 mb-1">
-                    <ShieldCheck size={11} /> Dokumen Resmi Penilaian
+                    <ShieldCheck size={11} /> {guruInfo?.is_staff ? `Pintasan Staf Madin · ${guruInfo?.wilayah_label || 'Semua Kelas'}` : 'Dokumen Resmi Penilaian'}
                   </div>
                   <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-tight break-words">
-                    {guruInfo?.nama || 'Ustadz / Ustadzah'}
+                    {guruInfo?.nama || (guruInfo?.is_staff ? 'Staf Madrasah Diniyah' : 'Ustadz / Ustadzah')}
                   </h2>
                 </div>
               </div>
@@ -1334,12 +1271,28 @@ function PenilaianInputContent() {
               {/* Ruang Bawah Foto/Inisial: Rapat ke Ujung Kiri Sejajar Foto Guru (Urutan Data Selaras Foto 5) */}
               <div className="mt-3 space-y-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-amber-100/90">
-                  <span className="font-mono">
-                    NIP: <strong className="text-slate-900 dark:text-white">{guruInfo?.nip || '-'}</strong>
-                  </span>
-                  <span>
-                    Tugas: <strong className="text-slate-900 dark:text-white">Pengajar {totalMapelDiampu || (guruInfo?.classes?.length || 0)} Mapel / {(guruInfo?.classes?.length || 0)} Kelas Madin</strong>
-                  </span>
+                  {guruInfo?.is_staff ? (
+                    <>
+                      <span>
+                        Peran: <strong className="text-slate-900 dark:text-white">Staf Madrasah Diniyah</strong>
+                      </span>
+                      <span>
+                        Wilayah: <strong className="text-slate-900 dark:text-white">{guruInfo?.wilayah_label || 'Semua Kelas'}</strong>
+                      </span>
+                      <span>
+                        Cakupan: <strong className="text-slate-900 dark:text-white">{guruInfo?.classes?.length || 0} Kelas Madin</strong>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-mono">
+                        NIP: <strong className="text-slate-900 dark:text-white">{guruInfo?.nip || '-'}</strong>
+                      </span>
+                      <span>
+                        Tugas: <strong className="text-slate-900 dark:text-white">Pengajar {totalMapelDiampu || (guruInfo?.classes?.length || 0)} Mapel / {(guruInfo?.classes?.length || 0)} Kelas Madin</strong>
+                      </span>
+                    </>
+                  )}
                   {guruInfo?.no_hp && (
                     <span className="font-mono">
                       No. WA: <strong className="text-slate-900 dark:text-white">{guruInfo.no_hp}</strong>
@@ -1387,7 +1340,7 @@ function PenilaianInputContent() {
                 </button>
               </div>
 
-              {activeTab === 'input' && (
+              {activeTab === 'input' && inputViewMode === 'mapel' && (
                 <div className="flex flex-row lg:flex-col items-center lg:items-end justify-between w-full gap-2">
                   <div className="text-left lg:text-right">
                     <span className="text-[10px] text-amber-800/80 dark:text-amber-200/80 uppercase font-bold block">
@@ -1410,6 +1363,73 @@ function PenilaianInputContent() {
         </section>
 
         {activeTab === 'input' && (
+          <div className="bg-white dark:bg-[#0b1429] p-1.5 rounded-2xl border border-slate-200/80 dark:border-gray-800 shadow-xs grid grid-cols-2 gap-1.5 max-w-xl mx-auto">
+            <button
+              type="button"
+              onClick={() => setInputViewMode('mapel')}
+              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                inputViewMode === 'mapel'
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <ClipboardCheck size={15} />
+              <span>Per Mapel / Leger</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInputViewMode('matrix')}
+              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                inputViewMode === 'matrix'
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Grid3X3 size={15} />
+              <span>Matriks Kelas</span>
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'input' && inputViewMode === 'matrix' && (
+          <div className="space-y-4">
+            <div className="bg-white dark:bg-[#0b1429] border border-slate-200/80 dark:border-gray-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 shadow-xs">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-gray-400 mb-1">Semester</label>
+                <select
+                  value={semester}
+                  onChange={e => setSemester(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-gray-900 border border-slate-200 dark:border-gray-700 text-xs sm:text-sm font-semibold text-slate-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                  <option value="1">Semester 1 (Ganjil)</option>
+                  <option value="2">Semester 2 (Genap)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-gray-400 mb-1">Tahun Ajaran</label>
+                <select
+                  value={tahunAjaran}
+                  onChange={e => setTahunAjaran(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-gray-900 border border-slate-200 dark:border-gray-700 text-xs sm:text-sm font-semibold text-slate-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                  {getTahunAjaranOptions(tahunAjaran).map(thn => (
+                    <option key={thn} value={thn}>{thn}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <PenilaianMatrixView
+              semester={semester}
+              tahunAjaran={tahunAjaran}
+              initialKelasId={selectedKelas}
+              quickToken={token}
+              onAfterSave={() => setReloadTrigger(prev => prev + 1)}
+              getFotoUrl={getFotoUrl}
+            />
+          </div>
+        )}
+
+        {activeTab === 'input' && inputViewMode === 'mapel' && (
         <>
 
         {/* Notifikasi Sukses Simpan */}
@@ -1579,7 +1599,7 @@ function PenilaianInputContent() {
               <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-1 lg:mt-0.5">
                 {isLegerMode
                   ? 'Mode Leger Kolektif: Menampilkan rata-rata akumulasi nilai santri & presensi dari seluruh mata pelajaran kelas ini.'
-                  : 'Kalkulasi otomatis: Harian, Lisan, UTS, UAS (25% masing-masing jika Lisan diisi, atau 30% + 30% + 40% jika kosong). Nilai Akhir & Predikat fleksibel dapat diubah manual.'}
+                  : 'Kalkulasi otomatis: 50% Harian + 50% UAS. Nilai Akhir & Predikat fleksibel dapat diubah manual.'}
               </p>
             </div>
 
@@ -1731,28 +1751,16 @@ function PenilaianInputContent() {
                           <span className="text-[9px] text-slate-400 dark:text-gray-400 font-normal lowercase">(presensi)</span>
                         </button>
                       </th>
-                      <th className="py-3 px-2 text-center w-20">
+                      <th className="py-3 px-2 text-center w-24">
                         <button type="button" onClick={() => handleSort('harian')} className="inline-flex flex-col items-center hover:text-amber-600 dark:hover:text-amber-400">
                           <span className="flex items-center gap-1">Harian {renderSortIcon('harian')}</span>
-                          <span className="text-[9px] text-slate-500 dark:text-gray-400 font-normal">(30%/25%)</span>
+                          <span className="text-[9px] text-slate-500 dark:text-gray-400 font-normal">(50%)</span>
                         </button>
                       </th>
-                      <th className="py-3 px-2 text-center w-20">
-                        <button type="button" onClick={() => handleSort('lisan')} className="inline-flex flex-col items-center hover:text-amber-600 dark:hover:text-amber-400">
-                          <span className="flex items-center gap-1">Lisan {renderSortIcon('lisan')}</span>
-                          <span className="text-[9px] text-amber-600 dark:text-amber-400 font-normal">(25%)</span>
-                        </button>
-                      </th>
-                      <th className="py-3 px-2 text-center w-20">
-                        <button type="button" onClick={() => handleSort('uts')} className="inline-flex flex-col items-center hover:text-amber-600 dark:hover:text-amber-400">
-                          <span className="flex items-center gap-1">UTS {renderSortIcon('uts')}</span>
-                          <span className="text-[9px] text-slate-500 dark:text-gray-400 font-normal">(30%/25%)</span>
-                        </button>
-                      </th>
-                      <th className="py-3 px-2 text-center w-20">
+                      <th className="py-3 px-2 text-center w-24">
                         <button type="button" onClick={() => handleSort('uas')} className="inline-flex flex-col items-center hover:text-amber-600 dark:hover:text-amber-400">
                           <span className="flex items-center gap-1">UAS {renderSortIcon('uas')}</span>
-                          <span className="text-[9px] text-slate-500 dark:text-gray-400 font-normal">(40%/25%)</span>
+                          <span className="text-[9px] text-slate-500 dark:text-gray-400 font-normal">(50%)</span>
                         </button>
                       </th>
                       <th className="py-3 px-2 text-center w-24 bg-amber-50/80 dark:bg-amber-500/10 border-x border-amber-200/80 dark:border-amber-500/20 text-amber-700 dark:text-amber-300 font-black">
@@ -1779,7 +1787,7 @@ function PenilaianInputContent() {
                               className="bg-amber-50/90 dark:bg-amber-950/40 border-y border-amber-200 dark:border-amber-800/60 cursor-pointer hover:bg-amber-100/80 dark:hover:bg-amber-900/50 transition-colors select-none"
                               title={isCollapsed ? 'Klik untuk membuka daftar santri kelas ini' : 'Klik untuk menutup daftar santri kelas ini'}
                             >
-                              <td colSpan={12} className="py-2.5 px-4">
+                              <td colSpan={10} className="py-2.5 px-4">
                                 <KelasGroupHeaderContent
                                   namaKelas={sec.namaKelas}
                                   count={sec.items.length}
@@ -1807,7 +1815,8 @@ function PenilaianInputContent() {
             <Sparkles size={14} /> Tips Pengisian Nilai untuk Dewan Guru:
           </p>
           <ul className="list-disc pl-5 space-y-0.5 text-[11px] text-slate-600 dark:text-gray-400">
-            <li>Ketik nilai pada kolom <b>Harian, Lisan, UTS, atau UAS</b>, sistem akan menghitung Nilai Akhir secara otomatis (bobot 25% masing-masing jika Lisan diisi, atau 30% Harian + 30% UTS + 40% UAS jika Lisan kosong).</li>
+            <li>Ketik nilai pada kolom <b>Harian (50%)</b> dan <b>UAS (50%)</b>, sistem akan menghitung Nilai Akhir secara otomatis.</li>
+            <li>Beralih ke sub-tab <b>&quot;Matriks Kelas&quot;</b> untuk memantau atau menginput banyak mata pelajaran sekaligus dalam satu grid (dengan ekspor/impor Excel).</li>
             <li>Jika ingin melihat akumulasi rata-rata seluruh mapel di kelas, pilih <b>&quot;Semua Mapel&quot;</b> pada filter Mata Pelajaran untuk Mode Leger Kolektif.</li>
             <li>Jangan lupa menekan tombol <b>&quot;Simpan Nilai&quot;</b> setelah selesai menginput nilai.</li>
           </ul>
@@ -1857,7 +1866,7 @@ function PenilaianInputContent() {
       </main>
 
       {/* Floating Bottom Bar — Serasi dengan Pintasan Input Absensi */}
-      {activeTab === 'input' && !isLegerMode && (
+      {activeTab === 'input' && inputViewMode === 'mapel' && !isLegerMode && (
         <div className="print:hidden fixed bottom-0 left-0 right-0 z-40 px-4 py-3 bg-white/95 dark:bg-slate-950/90 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-[0_-5px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-5px_20px_rgba(0,0,0,0.5)] transition-colors">
           <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -1895,7 +1904,7 @@ function PenilaianInputContent() {
         semester={semester}
         tahunAjaran={tahunAjaran}
         muridList={muridList}
-        userRole="guru"
+        userRole={guruInfo?.is_staff ? 'staff' : 'guru'}
         quickToken={token}
         onApplyScores={handleApplyQuizBScores}
       />
@@ -1982,9 +1991,9 @@ function PenilaianInputContent() {
                       <Save size={12} /> Simpan
                     </button>
                   </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
-                      <label className="block text-[10px] text-slate-500 dark:text-gray-400 mb-1">Harian (30%/25%)</label>
+                      <label className="block text-[10px] text-slate-500 dark:text-gray-400 mb-1">Harian (50%)</label>
                       <input
                         type="number"
                         value={scores[editingMurid.murid_id]?.harian || ''}
@@ -1993,26 +2002,7 @@ function PenilaianInputContent() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-amber-600 dark:text-amber-400 mb-1">Lisan (25%)</label>
-                      <input
-                        type="number"
-                        value={scores[editingMurid.murid_id]?.lisan || ''}
-                        onChange={e => handleScoreChange(editingMurid.murid_id, 'lisan', e.target.value)}
-                        placeholder="-"
-                        className="w-full px-2 py-1.5 rounded-xl bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-700 text-slate-900 dark:text-white text-center font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-500 dark:text-gray-400 mb-1">UTS (30%/25%)</label>
-                      <input
-                        type="number"
-                        value={scores[editingMurid.murid_id]?.uts || ''}
-                        onChange={e => handleScoreChange(editingMurid.murid_id, 'uts', e.target.value)}
-                        className="w-full px-2 py-1.5 rounded-xl bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-700 text-slate-900 dark:text-white text-center font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-500 dark:text-gray-400 mb-1">UAS (40%/25%)</label>
+                      <label className="block text-[10px] text-slate-500 dark:text-gray-400 mb-1">UAS (50%)</label>
                       <input
                         type="number"
                         value={scores[editingMurid.murid_id]?.uas || ''}
@@ -2097,11 +2087,11 @@ function PenilaianInputContent() {
                             </button>
                           </div>
                         </div>
-                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-[11px]">
-                          {(['nilai_harian', 'nilai_lisan', 'nilai_uts', 'nilai_uas'] as const).map(f => (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                          {(['nilai_harian', 'nilai_uas'] as const).map(f => (
                             <div key={f}>
                               <label className="block text-[9px] text-slate-500 dark:text-gray-500 mb-0.5 uppercase">
-                                {f.replace('nilai_', '')}
+                                {f.replace('nilai_', '')} (50%)
                               </label>
                               <input
                                 type="number"
@@ -2109,7 +2099,7 @@ function PenilaianInputContent() {
                                 max="100"
                                 step="any"
                                 value={item[f] ?? ''}
-                                placeholder={f === 'nilai_lisan' ? '-' : '0'}
+                                placeholder="0"
                                 onChange={e => updateEditModalComponent(idx, f, e.target.value)}
                                 className="w-full px-1.5 py-1 rounded-xl bg-white dark:bg-gray-950 border border-slate-200 dark:border-gray-700 text-center font-bold text-slate-900 dark:text-gray-100"
                               />

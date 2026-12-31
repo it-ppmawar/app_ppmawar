@@ -24,9 +24,28 @@ Berikut kami sampaikan tautan pintasan resmi untuk Penginputan Nilai Santri & Le
 📝 *Tautan Pintasan Pengisian Nilai (Langsung Buka):*
 {link_input_nilai}
 
-⚠️ _Catatan: Tautan pintasan ini bersifat resmi, aman, dan berlaku selama {masa_berlaku} (sampai {batas_waktu}). Ustadz/Ustadzah dapat langsung memasukkan nilai Harian, Ujian Lisan, UTS, UAS, dan catatan santri melalui tautan di atas._
+⚠️ _Catatan: Tautan pintasan ini bersifat resmi, aman, dan berlaku selama {masa_berlaku} (sampai {batas_waktu}). Ustadz/Ustadzah dapat langsung memasukkan nilai Harian (50%), UAS (50%), dan catatan santri melalui tautan di atas (termasuk tampilan Matriks Kelas)._
 
 Demikian informasi ini kami sampaikan. Atas keikhlasan, dedikasi, dan bimbingan Ustadz/Ustadzah dalam mendidik para santri, kami haturkan jazakumullah khairan katsiran.
+
+Wassalamu'alaikum Warohmatullah Wabarokatuh,
+_Pengurus Pondok Pesantren Matholi'ul Anwar_`;
+
+export const DEFAULT_INPUT_NILAI_STAFF_TEMPLATE = `Assalamu'alaikum Warohmatullah Wabarokatuh,
+
+Yth. Staf Madrasah Diniyah *{nama_staff}*
+Pondok Pesantren Matholi'ul Anwar
+
+Berikut kami sampaikan tautan pintasan resmi *Matriks Input & Koreksi Nilai* untuk seluruh kelas & mata pelajaran pada wilayah *{wilayah}* — Semester {semester} Tahun Ajaran {tahun_ajaran}:
+
+🏫 *Ringkasan Progres Nilai ({total_kelas} Kelas):*
+• Terisi: {total_dinilai} dari {total_target} sel nilai ({persentase}%)
+{daftar_kelas}
+
+📝 *Tautan Pintasan Matriks Nilai Staf (Langsung Buka):*
+{link_input_nilai}
+
+⚠️ _Catatan: Tautan ini bersifat resmi, aman, dan berlaku selama {masa_berlaku} (sampai {batas_waktu}). Melalui tautan ini Anda dapat langsung mengisi/mengoreksi seluruh mapel tiap kelas dalam 1 grid, serta ekspor/impor Excel & PDF._
 
 Wassalamu'alaikum Warohmatullah Wabarokatuh,
 _Pengurus Pondok Pesantren Matholi'ul Anwar_`;
@@ -61,6 +80,8 @@ export interface TabInputNilaiGuruProps {
   guruList: any[];
   pesanInputNilaiTemplate: string;
   setPesanInputNilaiTemplate: React.Dispatch<React.SetStateAction<string>>;
+  pesanInputNilaiStaffTemplate?: string;
+  setPesanInputNilaiStaffTemplate?: React.Dispatch<React.SetStateAction<string>>;
   saveTemplate: (key: string, value: string) => Promise<void>;
   resetTemplate: (key: string, defaultValue: string, setter: (val: string) => void) => Promise<void>;
   saveStatus: Record<string, string>;
@@ -70,10 +91,23 @@ export default function TabInputNilaiGuru({
   guruList,
   pesanInputNilaiTemplate,
   setPesanInputNilaiTemplate,
+  pesanInputNilaiStaffTemplate,
+  setPesanInputNilaiStaffTemplate,
   saveTemplate,
   resetTemplate,
   saveStatus,
 }: TabInputNilaiGuruProps) {
+  // Switcher target pintasan: Guru Mapel vs Staf Madin
+  const [targetMode, setTargetMode] = useState<'guru' | 'staff'>('guru');
+  const [staffData, setStaffData] = useState<any[]>([]);
+  const [loadingStaff, setLoadingStaff] = useState(false);
+  const [hasFetchedStaff, setHasFetchedStaff] = useState(false);
+  const [staffErrorMsg, setStaffErrorMsg] = useState('');
+  const [staffPhoneOverrides, setStaffPhoneOverrides] = useState<Record<number, string>>({});
+  const [localStaffTemplate, setLocalStaffTemplate] = useState<string>(DEFAULT_INPUT_NILAI_STAFF_TEMPLATE);
+  const effectiveStaffTemplate = pesanInputNilaiStaffTemplate ?? localStaffTemplate;
+  const setEffectiveStaffTemplate = setPesanInputNilaiStaffTemplate ?? setLocalStaffTemplate;
+
   // Filter States (fokus Madrasah Diniyah sesuai modul Penilaian)
   const [kategori, setKategori] = useState<'all' | 'putra' | 'putri'>('all');
   const [kelasFilterId, setKelasFilterId] = useState<string>('all');
@@ -328,8 +362,335 @@ export default function TabInputNilaiGuru({
     return result;
   }, [searchFiltered, waFilter, sortField, sortDir]);
 
+  const fetchStaffShortcuts = async () => {
+    setLoadingStaff(true);
+    setStaffErrorMsg('');
+    try {
+      const expiryParam = expiryDays && expiryDays >= 1 ? expiryDays : 7;
+      const params = new URLSearchParams({
+        kategori,
+        semester,
+        tahun_ajaran: tahunAjaran,
+        expiry: String(expiryParam),
+      });
+      const res = await fetch(`/api/penilaian/shortcut-staff?${params.toString()}`);
+      const json = await res.json();
+      if (json.success) {
+        setStaffData(json.data || []);
+        setHasFetchedStaff(true);
+      } else {
+        setStaffErrorMsg(json.error || 'Gagal memuat daftar pintasan staf.');
+      }
+    } catch (err: any) {
+      setStaffErrorMsg('Kendala jaringan: ' + err.message);
+    } finally {
+      setLoadingStaff(false);
+    }
+  };
+
+  const generateStaffWaContent = (st: any) => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://app.ppmawar.or.id';
+    const previewUrl = st.preview_token
+      ? `${origin}/penilaian/input?t=${st.preview_token}&view=matrix`
+      : `${origin}/dashboard/penilaian?view=matrix`;
+    const masaBerlaku = st.token_duration_label || `${expiryDays} Hari`;
+    const batasWaktu = st.token_exp_date || '-';
+    const semLabel = semester === '1' ? '1 (Ganjil)' : '2 (Genap)';
+
+    const msg = (effectiveStaffTemplate || DEFAULT_INPUT_NILAI_STAFF_TEMPLATE)
+      .replace(/{nama_staff}/g, st.nama || st.username || 'Staf Madin')
+      .replace(/{wilayah}/g, st.wilayah_label || 'Semua Kelas')
+      .replace(/{semester}/g, semLabel)
+      .replace(/{tahun_ajaran}/g, tahunAjaran)
+      .replace(/{total_kelas}/g, String(st.total_kelas || 0))
+      .replace(/{total_dinilai}/g, String(st.total_filled_cells || 0))
+      .replace(/{total_target}/g, String(st.total_target_cells || 0))
+      .replace(/{persentase}/g, String(st.persentase_selesai || 0))
+      .replace(/{daftar_kelas}/g, st.daftar_kelas_text || '-')
+      .replace(/{link_input_nilai}/g, previewUrl)
+      .replace(/{masa_berlaku}/g, masaBerlaku)
+      .replace(/{batas_waktu}/g, batasWaktu);
+
+    const rawPhone = staffPhoneOverrides[st.user_id] ?? st.no_hp ?? '';
+    const phone = formatPhoneNumber(rawPhone);
+    const waUrl = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : '#';
+    return { msg, previewUrl, phone, rawPhone, waUrl };
+  };
+
   return (
     <div className="space-y-5 animate-[fadeIn_0.3s_ease-out]">
+      {/* Switcher Guru Mapel vs Staf Madin (Matriks Kelas) */}
+      <div className="grid grid-cols-2 gap-1.5 bg-amber-100/70 dark:bg-amber-950/30 p-1.5 rounded-2xl border border-amber-200/80 dark:border-amber-800/40 max-w-md mx-auto">
+        <button
+          type="button"
+          onClick={() => setTargetMode('guru')}
+          className={`py-2 px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+            targetMode === 'guru'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'text-amber-900/75 dark:text-amber-300/80 hover:bg-white/60 dark:hover:bg-amber-900/30'
+          }`}
+        >
+          👨‍🏫 Pintasan Guru Mapel
+        </button>
+        <button
+          type="button"
+          onClick={() => setTargetMode('staff')}
+          className={`py-2 px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+            targetMode === 'staff'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'text-amber-900/75 dark:text-amber-300/80 hover:bg-white/60 dark:hover:bg-amber-900/30'
+          }`}
+        >
+          🏢 Pintasan Staf (Matriks)
+        </button>
+      </div>
+
+      {targetMode === 'staff' ? (
+        <div className="space-y-5">
+          {/* Filter Pintasan Staf */}
+          <div className="bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/40 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-amber-200/50 dark:border-amber-800/30 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-4 bg-amber-500 rounded-full" />
+                <h3 className="text-xs sm:text-sm font-extrabold text-amber-900 dark:text-amber-300 uppercase tracking-wider">
+                  Pintasan Input Nilai Matriks Kelas untuk Staf
+                </h3>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">Wilayah Madin</label>
+                <select
+                  value={kategori}
+                  onChange={e => setKategori(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-semibold"
+                >
+                  <option value="all">📚 Semua Wilayah</option>
+                  <option value="putra">👳 Putra</option>
+                  <option value="putri">🧕 Putri</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">Semester</label>
+                <select
+                  value={semester}
+                  onChange={e => setSemester(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-semibold"
+                >
+                  <option value="1">Semester 1 (Ganjil)</option>
+                  <option value="2">Semester 2 (Genap)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">Tahun Ajaran</label>
+                <select
+                  value={tahunAjaran}
+                  onChange={e => setTahunAjaran(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-semibold"
+                >
+                  {getTahunAjaranOptions(tahunAjaran).map(thn => (
+                    <option key={thn} value={thn}>{thn}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 border-t border-amber-200/50 dark:border-amber-800/30 text-xs">
+              <div className="flex items-center gap-2">
+                <Clock size={13} className="text-amber-600" />
+                <span className="font-bold">Masa Berlaku:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={expiryDays}
+                  onChange={e => setExpiryDays(Math.max(1, Math.min(90, parseInt(e.target.value, 10) || 7)))}
+                  className="w-14 px-2 py-0.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-center font-bold"
+                />
+                <span className="text-gray-500">Hari</span>
+              </div>
+              <button
+                type="button"
+                onClick={fetchStaffShortcuts}
+                disabled={loadingStaff}
+                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                {loadingStaff ? <RefreshCw size={14} className="animate-spin" /> : <Award size={14} />}
+                <span>{loadingStaff ? 'Membuat Pintasan...' : 'Buat & Tampilkan Pintasan Staf'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Templat Pesan WA Staf */}
+          <div className="bg-amber-50/30 dark:bg-amber-950/15 border border-amber-200/70 dark:border-amber-800/40 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col gap-1">
+              <label className="text-xs font-bold text-amber-900 dark:text-amber-300">
+                ✏️ Edit Templat Pesan WhatsApp Pintasan Staf Madin
+              </label>
+              <span className="text-[10px] text-gray-400 leading-relaxed">
+                Placeholder: &#123;nama_staff&#125;, &#123;wilayah&#125;, &#123;semester&#125;, &#123;tahun_ajaran&#125;, &#123;total_kelas&#125;, &#123;total_dinilai&#125;, &#123;total_target&#125;, &#123;persentase&#125;, &#123;daftar_kelas&#125;, &#123;link_input_nilai&#125;, &#123;masa_berlaku&#125;, &#123;batas_waktu&#125;
+              </span>
+            </div>
+            <textarea
+              rows={5}
+              value={effectiveStaffTemplate}
+              onChange={e => {
+                setEffectiveStaffTemplate(e.target.value);
+                if (typeof window !== 'undefined') {
+                  localStorage.setItem('wa_template_input_nilai_staff', e.target.value);
+                }
+              }}
+              onBlur={() => saveTemplate('wa_template_input_nilai_staff', effectiveStaffTemplate)}
+              className="w-full px-3.5 py-2.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 outline-none resize-none font-mono leading-relaxed"
+            />
+            <div className="flex items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => resetTemplate('wa_template_input_nilai_staff', DEFAULT_INPUT_NILAI_STAFF_TEMPLATE, setEffectiveStaffTemplate)}
+                className="text-xs text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+              >
+                ⟳ Reset Default
+              </button>
+              {saveStatus['wa_template_input_nilai_staff'] === 'saved' && (
+                <span className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
+                  <CheckCircle2 size={13} /> Tersimpan ✓
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => saveTemplate('wa_template_input_nilai_staff', effectiveStaffTemplate)}
+                className="px-5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Simpan Templat
+              </button>
+            </div>
+          </div>
+
+          {staffErrorMsg && (
+            <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-xs font-bold flex items-center gap-2">
+              <AlertCircle size={15} /> <span>{staffErrorMsg}</span>
+            </div>
+          )}
+
+          {loadingStaff ? (
+            <div className="p-10 text-center bg-gray-50 dark:bg-gray-900/40 rounded-2xl border border-gray-200 dark:border-gray-800">
+              <RefreshCw className="animate-spin text-amber-600 mx-auto mb-2" size={22} />
+              <p className="text-xs font-bold text-gray-600 dark:text-gray-300">Menyiapkan tautan pintasan staf...</p>
+            </div>
+          ) : !hasFetchedStaff ? (
+            <div className="p-10 text-center bg-gray-50 dark:bg-gray-900/30 rounded-2xl border border-dashed border-gray-200 dark:border-gray-700 text-xs text-gray-500">
+              <Award size={26} className="mx-auto mb-2 text-amber-500 opacity-60" />
+              <p className="font-bold text-gray-700 dark:text-gray-300">Belum Ditampilkan</p>
+              <p>Klik <strong>&quot;Buat &amp; Tampilkan Pintasan Staf&quot;</strong> untuk membuat tautan Matriks Kelas sesuai wilayah masing-masing staf.</p>
+            </div>
+          ) : staffData.length === 0 ? (
+            <div className="p-8 text-center text-xs text-gray-500 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700">
+              Tidak ditemukan akun staf untuk filter wilayah ini.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {staffData.map(st => {
+                const { msg, previewUrl, phone, rawPhone, waUrl } = generateStaffWaContent(st);
+                const isCopied = copiedId === st.id;
+                const isSent = Boolean(sentWaIds[st.id]);
+                return (
+                  <div
+                    key={st.id}
+                    className={`p-4 rounded-2xl bg-white dark:bg-gray-800 border transition-all space-y-3 shadow-2xs ${
+                      isSent ? 'border-emerald-300 dark:border-emerald-700/70' : 'border-gray-200 dark:border-gray-700'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-extrabold text-sm text-gray-900 dark:text-white truncate">{st.nama}</div>
+                        <div className="text-[11px] text-gray-500 flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span className="font-mono">@{st.username}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            {st.wilayah_label}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-xl text-xs font-black bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
+                        {st.persentase_selesai}%
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-gray-600 dark:text-gray-300 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span>{st.total_kelas} kelas · {st.total_santri} santri</span>
+                        <span className="font-bold">{st.total_filled_cells}/{st.total_target_cells} sel terisi</span>
+                      </div>
+                      <div className="w-full h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                        <div className="h-full bg-amber-500 rounded-full" style={{ width: `${st.persentase_selesai}%` }} />
+                      </div>
+                    </div>
+
+                    {/* Input nomor WA manual jika belum ada di database */}
+                    <div className="flex items-center gap-2">
+                      <Phone size={13} className="text-gray-400 shrink-0" />
+                      <input
+                        type="text"
+                        value={rawPhone}
+                        onChange={e => setStaffPhoneOverrides(prev => ({ ...prev, [st.user_id]: e.target.value }))}
+                        placeholder="No. WA staf (mis. 081234...)"
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs font-mono"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <a
+                        href={previewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-w-[90px] inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-bold"
+                      >
+                        <ExternalLink size={12} /> Buka
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(st.id, previewUrl)}
+                        className="flex-1 min-w-[90px] inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        {isCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                        {isCopied ? 'Tersalin' : 'Salin Link'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(`${st.id}_msg`, msg)}
+                        className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-bold cursor-pointer"
+                        title="Salin pesan WA"
+                      >
+                        {copiedId === `${st.id}_msg` ? <Check size={12} /> : <MessageCircle size={12} />}
+                      </button>
+                      <a
+                        href={waUrl}
+                        target={phone.length >= 10 ? '_blank' : undefined}
+                        rel="noopener noreferrer"
+                        onClick={e => {
+                          if (phone.length < 10) {
+                            e.preventDefault();
+                            alert('Masukkan nomor WhatsApp staf terlebih dahulu (minimal 10 digit).');
+                            return;
+                          }
+                          setSentWaIds(prev => ({ ...prev, [st.id]: true }));
+                        }}
+                        className={`flex-1 min-w-[100px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-[11px] font-bold text-white shadow-xs ${
+                          phone.length >= 10
+                            ? 'bg-emerald-600 hover:bg-emerald-500'
+                            : 'bg-gray-400 cursor-not-allowed'
+                        }`}
+                      >
+                        <MessageCircle size={12} /> {isSent ? 'Kirim Ulang' : 'Kirim WA'}
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
       {/* 1. Filter Section (Persis Foto 2, Tema Amber sesuai Foto 1) */}
       <div className="bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/40 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
         <div className="flex items-center justify-between border-b border-amber-200/50 dark:border-amber-800/30 pb-3">
@@ -1012,6 +1373,8 @@ export default function TabInputNilaiGuru({
             </>
           )}
         </div>
+      )}
+      </>
       )}
     </div>
   );

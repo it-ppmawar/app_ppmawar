@@ -7,6 +7,7 @@ import { calcPredikatFromInput } from '@/lib/penilaian/calcNilai';
 import { residualZeroConditionSql } from '@/lib/penilaian/nilaiSql';
 import { buildDateWhereClause, resolveSemesterDateRange } from '@/lib/penilaian/semesterPeriode';
 import { getSemesterPeriodeConfig } from '@/lib/penilaian/semesterPeriodeServer';
+import { getEffectiveStaffWilayah } from '@/lib/penilaian/penilaianRbac';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,10 +21,8 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const { payload, role, guruId, muridId, userId, username } = auth;
-    const tokenAsrama = payload.namaAsrama || null;
-    const { resolveAsrama } = await import('@/lib/auth/resolveAsrama');
-    const namaAsrama = await resolveAsrama(Number(userId || 0), role, username || '', tokenAsrama);
+    const { payload, role, guruId, muridId, userId, username, isQuickToken } = auth;
+    const staffWilayah = await getEffectiveStaffWilayah({ role, userId, username, payload, isQuickToken });
     const kelasId = searchParams.get('kelas_id') || 'SEMUA';
     const mapelName = searchParams.get('mapel');
     const semester = searchParams.get('semester') || '1';
@@ -50,13 +49,9 @@ export async function GET(request: Request) {
         whereKelas = `WHERE 0=1`;
       }
     } else if (role === 'staff') {
-      const asr = (namaAsrama || payload.asrama || '').toLowerCase();
-      const isPutra = asr === 'putra' || asr.includes('putra') || asr.includes('asrama a') || asr === 'a';
-      const isPutri = asr === 'putri' || asr.includes('putri') || asr.includes('asrama b') || asr.includes('asrama c') || asr.includes('asrama d') || asr.includes('asrama e') || asr.includes('asrama f') || ['b', 'c', 'd', 'e', 'f'].includes(asr.trim());
-
-      if (isPutra) {
+      if (staffWilayah === 'putra') {
         whereKelas = "WHERE LOWER(k.nama_kelas) LIKE '%putra%'";
-      } else if (isPutri) {
+      } else if (staffWilayah === 'putri') {
         whereKelas = "WHERE LOWER(k.nama_kelas) LIKE '%putri%'";
       }
     } else if (role === 'wali_murid' || role === 'santri') {
@@ -119,8 +114,15 @@ export async function GET(request: Request) {
         const params: any[] = [kelasId];
 
         if (role === 'guru' && guruId) {
-          query += ` AND guru_id = ?`;
-          params.push(guruId);
+          // Wali kelas boleh melihat dan mengelola seluruh mata pelajaran di kelas perwaliannya
+          const [waliCheck] = await pool.execute<RowDataPacket[]>(
+            'SELECT 1 FROM kelas_madin WHERE kelas_id = ? AND guru_id = ? LIMIT 1',
+            [kelasId, guruId]
+          );
+          if (waliCheck.length === 0) {
+            query += ` AND guru_id = ?`;
+            params.push(guruId);
+          }
         }
 
         query += ` ORDER BY mata_pelajaran ASC`;
@@ -161,9 +163,8 @@ export async function GET(request: Request) {
                          OR km1.guru_id = ?)`;
           paramsMurid = [guruId, guruId, guruId];
         } else if (role === 'staff') {
-          const asr = (namaAsrama || payload.asrama || '').toLowerCase();
-          const isPutra = asr === 'putra' || asr.includes('putra') || asr.includes('asrama a') || asr === 'a';
-          const isPutri = asr === 'putri' || asr.includes('putri') || asr.includes('asrama b') || asr.includes('asrama c') || asr.includes('asrama d') || asr.includes('asrama e') || asr.includes('asrama f') || ['b', 'c', 'd', 'e', 'f'].includes(asr.trim());
+          const isPutra = staffWilayah === 'putra';
+          const isPutri = staffWilayah === 'putri';
           if (forRaport) {
             if (isPutra) {
               whereMurid = `WHERE (LOWER(COALESCE(km1.nama_kelas, km2.nama_kelas, '')) LIKE '%putra%' OR ((m.kelas_madin_id IS NULL AND m.kelas_madin_2_id IS NULL) AND m.jenis_kelamin = 'Laki-laki'))`;

@@ -5,6 +5,8 @@ import { resolveToken } from '@/lib/auth/shortToken';
 import { ensurePenilaianDB } from '@/lib/ensurePenilaianDB';
 import { getSemesterPeriodeConfig } from '@/lib/penilaian/semesterPeriodeServer';
 
+import { getEffectiveStaffWilayah, isNamaKelasInWilayah } from '@/lib/penilaian/penilaianRbac';
+
 export const dynamic = 'force-dynamic';
 
 const noCacheHeaders = {
@@ -33,6 +35,110 @@ export async function GET(request: Request) {
     }
     if (payload.purpose && payload.purpose !== 'penilaian_input') {
       return NextResponse.json({ error: 'Tautan ini tidak ditujukan untuk penginputan nilai' }, { status: 403, headers: noCacheHeaders });
+    }
+
+    const tokenRole = String(payload.role || 'guru').toLowerCase();
+    const periodeConfig = await getSemesterPeriodeConfig();
+
+    // Ambil tanggal kadaluarsa token (dari payload atau app_short_tokens)
+    let expDateFormatted = payload.exp_date_formatted || '';
+    const durationLabel = payload.duration_label || '';
+    if (!expDateFormatted && !token.startsWith('s_') && !token.startsWith('eyJ')) {
+      try {
+        const [tokRows] = await pool.execute<RowDataPacket[]>(
+          'SELECT expires_at FROM app_short_tokens WHERE token = ? LIMIT 1',
+          [token]
+        );
+        if (tokRows.length > 0 && tokRows[0].expires_at) {
+          expDateFormatted = new Intl.DateTimeFormat('id-ID', {
+            timeZone: 'Asia/Jakarta',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          }).format(new Date(tokRows[0].expires_at));
+        }
+      } catch (_) {}
+    }
+
+    // Mode Pintasan Staf Madin (akses Matriks Kelas penuh sesuai wilayah)
+    if (tokenRole === 'staff') {
+      const userId = payload.user_id || payload.userId;
+      let staffNama = payload.nama || payload.username || 'Staf Madrasah Diniyah';
+      let staffUsername = payload.username || '';
+      let staffNip = '-';
+
+      if (userId) {
+        try {
+          const [uRows] = await pool.execute<RowDataPacket[]>(
+            "SELECT id, username, nama, COALESCE(nip, '-') as nip, COALESCE(asrama, '') as asrama FROM users WHERE id = ? LIMIT 1",
+            [userId]
+          );
+          if (uRows.length > 0) {
+            staffNama = uRows[0].nama || staffNama;
+            staffUsername = uRows[0].username || staffUsername;
+            staffNip = uRows[0].nip || '-';
+          }
+        } catch (_) {}
+      }
+
+      const wilayah = await getEffectiveStaffWilayah({
+        role: 'staff',
+        userId: userId || 0,
+        username: staffUsername,
+        payload,
+        isQuickToken: true,
+      });
+
+      const [kRows] = await pool.execute<RowDataPacket[]>(
+        'SELECT kelas_id, nama_kelas FROM kelas_madin ORDER BY nama_kelas ASC'
+      );
+      const filteredKelas = kRows.filter(k => isNamaKelasInWilayah(k.nama_kelas, wilayah));
+      const [jRows] = await pool.execute<RowDataPacket[]>(
+        `SELECT DISTINCT jm.kelas_madin_id as kelas_id, jm.mata_pelajaran, COALESCE(km.kitab, '') as kitab
+         FROM jadwal_madin jm
+         LEFT JOIN kurikulum_madin km ON LOWER(TRIM(jm.mata_pelajaran)) = LOWER(TRIM(km.mata_pelajaran))
+         WHERE jm.mata_pelajaran IS NOT NULL AND TRIM(jm.mata_pelajaran) != ''
+         ORDER BY jm.mata_pelajaran ASC`
+      );
+      const mapelByKelas: Record<number, Array<{ mata_pelajaran: string; kitab: string }>> = {};
+      jRows.forEach(r => {
+        const kId = Number(r.kelas_id);
+        if (!mapelByKelas[kId]) mapelByKelas[kId] = [];
+        const mp = String(r.mata_pelajaran || '').trim();
+        if (!mapelByKelas[kId].some(x => x.mata_pelajaran.toLowerCase() === mp.toLowerCase())) {
+          mapelByKelas[kId].push({ mata_pelajaran: mp, kitab: String(r.kitab || '') });
+        }
+      });
+
+      const classes = filteredKelas.map(k => ({
+        kelas_id: Number(k.kelas_id),
+        nama_kelas: k.nama_kelas,
+        is_wali_kelas: true,
+        mapels: mapelByKelas[Number(k.kelas_id)] || [],
+      }));
+
+      return NextResponse.json({
+        success: true,
+        data: {
+          role: 'staff',
+          is_staff: true,
+          user_id: userId || null,
+          username: staffUsername,
+          wilayah: wilayah || 'semua',
+          wilayah_label: wilayah === 'putra' ? 'Putra' : wilayah === 'putri' ? 'Putri' : 'Putra & Putri',
+          guru_id: null,
+          nama: staffNama,
+          nip: staffNip,
+          no_hp: '',
+          foto: '',
+          classes,
+          semester: payload.semester || periodeConfig.semester_aktif,
+          tahun_ajaran: payload.tahun_ajaran || periodeConfig.tahun_ajaran_aktif,
+          kategori: payload.kategori || 'madin',
+          exp_date_formatted: expDateFormatted,
+          duration_label: durationLabel,
+        }
+      }, { headers: noCacheHeaders });
     }
 
     const guruId = payload.guru_id || payload.guruId;
@@ -129,31 +235,11 @@ export async function GET(request: Request) {
 
     const classes = Object.values(classMap).sort((a, b) => a.nama_kelas.localeCompare(b.nama_kelas, 'id'));
 
-    // Ambil tanggal kadaluarsa token (dari payload atau app_short_tokens)
-    let expDateFormatted = payload.exp_date_formatted || '';
-    const durationLabel = payload.duration_label || '';
-    if (!expDateFormatted && !token.startsWith('s_') && !token.startsWith('eyJ')) {
-      try {
-        const [tokRows] = await pool.execute<RowDataPacket[]>(
-          'SELECT expires_at FROM app_short_tokens WHERE token = ? LIMIT 1',
-          [token]
-        );
-        if (tokRows.length > 0 && tokRows[0].expires_at) {
-          expDateFormatted = new Intl.DateTimeFormat('id-ID', {
-            timeZone: 'Asia/Jakarta',
-            day: 'numeric',
-            month: 'long',
-            year: 'numeric',
-          }).format(new Date(tokRows[0].expires_at));
-        }
-      } catch (_) {}
-    }
-
-    const periodeConfig = await getSemesterPeriodeConfig();
-
     return NextResponse.json({
       success: true,
       data: {
+        role: 'guru',
+        is_staff: false,
         guru_id: guru.guru_id,
         nama: guru.nama,
         nip: guru.nip,

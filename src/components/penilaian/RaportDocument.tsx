@@ -301,20 +301,18 @@ export default function RaportDocument({
             <table className="w-full table-fixed text-left border-collapse text-[9px] print:text-[7.5px] leading-tight">
               <colgroup>
                 <col style={{ width: '4%' }} />
-                <col style={{ width: '20%' }} />
-                <col style={{ width: '5%' }} />
+                <col style={{ width: '24%' }} />
                 <col style={{ width: '6%' }} />
-                <col style={{ width: '6%' }} />
-                <col style={{ width: '6%' }} />
-                <col style={{ width: '6%' }} />
-                <col style={{ width: '7%' }} />
                 <col style={{ width: '8%' }} />
-                <col style={{ width: '14%' }} />
+                <col style={{ width: '8%' }} />
+                <col style={{ width: '9%' }} />
+                <col style={{ width: '8%' }} />
+                <col style={{ width: '15%' }} />
                 <col style={{ width: '18%' }} />
               </colgroup>
               <thead>
                 <tr className="bg-gray-100 border-b border-gray-400 font-bold text-gray-800">
-                  {['No', 'Mata Pelajaran', 'KKM', 'Harian', 'Lisan', 'UTS', 'UAS', 'Nilai Akhir', 'Predikat', 'Kehadiran', 'Keterangan'].map((label) => (
+                  {['No', 'Mata Pelajaran', 'KKM', 'Harian', 'UAS', 'Nilai Akhir', 'Predikat', 'Kehadiran', 'Keterangan'].map((label) => (
                     <th key={label} className="py-1.5 px-1 print:py-1 print:px-0.5 text-center border-r border-gray-300 last:border-r-0">
                       {label}
                       {label === 'Mata Pelajaran' && (
@@ -329,7 +327,7 @@ export default function RaportDocument({
               </thead>
               <tbody>
                 {listNilai.length === 0 ? (
-                  <tr><td colSpan={11} className="py-4 text-center text-gray-500 italic">Belum ada mata pelajaran pada jadwal kelas ini.</td></tr>
+                  <tr><td colSpan={9} className="py-4 text-center text-gray-500 italic">Belum ada mata pelajaran pada jadwal kelas ini.</td></tr>
                 ) : listNilai.map((n: any, idx: number) => {
                   const hasFinal = !isEmptyScoreVal(n.nilai_akhir) && String(n.nilai_akhir).trim() !== '-';
                   const finalNumber = hasFinal ? Number(n.nilai_akhir) : NaN;
@@ -353,7 +351,7 @@ export default function RaportDocument({
                         <div className="italic text-gray-600 break-words">{displayValue(n.kitab)}</div>
                       </td>
                       <td className="py-1.5 px-1 print:py-1 print:px-0.5 text-center border-r border-gray-300">{batasLabel}</td>
-                      {['nilai_harian', 'nilai_lisan', 'nilai_uts', 'nilai_uas', 'nilai_akhir'].map((field) => (
+                      {['nilai_harian', 'nilai_uas', 'nilai_akhir'].map((field) => (
                         <td key={field} className={`py-1.5 px-1 print:py-1 print:px-0.5 text-center border-r border-gray-300 ${field === 'nilai_akhir' ? 'font-bold' : ''}`}>
                           {displayValue(n[field])}
                         </td>
@@ -371,7 +369,7 @@ export default function RaportDocument({
               </tbody>
               <tfoot>
                 <tr className="bg-gray-100 border-t border-gray-400 font-bold">
-                  <td colSpan={7} className="py-1.5 px-2 print:py-1 print:px-1 text-right border-r border-gray-300 uppercase">Nilai Rata-rata Akhir</td>
+                  <td colSpan={5} className="py-1.5 px-2 print:py-1 print:px-1 text-right border-r border-gray-300 uppercase">Nilai Rata-rata Akhir</td>
                   <td className="py-1.5 px-1 print:py-1 print:px-0.5 text-center text-emerald-800 border-r border-gray-300">{rataRata}</td>
                   <td className="py-1.5 px-1 print:py-1 print:px-0.5 text-center border-r border-gray-300">
                     {rataRata !== '-' ? calcPredikatFromInput(rataRata, '-') : '-'}
