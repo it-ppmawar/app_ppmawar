@@ -76,6 +76,7 @@ export function exportPenilaianList(params: ExportPenilaianParams): { url: strin
     ...(isSemuaKelasMode ? ['Kelas'] : []),
     'Hadir',
     'Harian',
+    'Lisan',
     'UAS',
     'Nilai Akhir',
     'Predikat',
@@ -86,6 +87,7 @@ export function exportPenilaianList(params: ExportPenilaianParams): { url: strin
     const s = scores[m.murid_id] || {};
     const hadir = `${m.kehadiran_persen ?? 100}%`;
     const harian = formatScoreCell(s.harian ?? m.nilai_harian);
+    const lisan = formatScoreCell(s.lisan ?? m.nilai_lisan);
     const uas = formatScoreCell(s.uas ?? m.nilai_uas);
     const akhir = formatScoreCell(s.akhir ?? m.nilai_akhir);
     const predikat = formatScoreCell(s.predikat ?? m.predikat);
@@ -100,6 +102,7 @@ export function exportPenilaianList(params: ExportPenilaianParams): { url: strin
       ...(isSemuaKelasMode ? [sanitizeTextForPDF(m.nama_kelas || cleanKelas)] : []),
       hadir,
       harian,
+      lisan,
       uas,
       akhir,
       predikat,

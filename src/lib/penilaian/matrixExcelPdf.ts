@@ -35,13 +35,14 @@ export interface MatrixMuridRow {
 
 export interface MatrixCellData {
   harian: string;
+  lisan: string;
   uas: string;
   akhir: string;
   predikat: string;
   catatan: string;
 }
 
-export type MatrixScoreMode = 'akhir' | 'harian' | 'uas';
+export type MatrixScoreMode = 'akhir' | 'harian' | 'lisan' | 'uas';
 
 function safeFileSegment(text: string): string {
   return sanitizeTextForPDF(text || 'Kelas')
@@ -73,6 +74,7 @@ export function computeMuridMatrixSummary(
     if (!cell) continue;
     const hasAny =
       !isEmptyScoreVal(cell.harian) ||
+      !isEmptyScoreVal(cell.lisan) ||
       !isEmptyScoreVal(cell.uas) ||
       !isEmptyScoreVal(cell.akhir);
     if (hasAny) filledCount++;
@@ -127,7 +129,13 @@ export function exportMatrixPenilaianPDF(params: {
   });
   const pageWidth = doc.internal.pageSize.getWidth();
   const modeLabel =
-    mode === 'harian' ? 'NILAI HARIAN (50%)' : mode === 'uas' ? 'NILAI UAS (50%)' : 'NILAI AKHIR';
+    mode === 'harian'
+      ? 'NILAI HARIAN'
+      : mode === 'lisan'
+        ? 'NILAI LISAN'
+        : mode === 'uas'
+          ? 'NILAI UAS'
+          : 'NILAI AKHIR';
   const semLabel = semester === '1' ? '1 (Ganjil)' : '2 (Genap)';
 
   doc.setFont('helvetica', 'bold');
@@ -174,7 +182,14 @@ export function exportMatrixPenilaianPDF(params: {
     const scores = mapels.map(col => {
       const c = row[col.key];
       if (!c) return '-';
-      const raw = mode === 'harian' ? c.harian : mode === 'uas' ? c.uas : c.akhir;
+      const raw =
+        mode === 'harian'
+          ? c.harian
+          : mode === 'lisan'
+            ? c.lisan
+            : mode === 'uas'
+              ? c.uas
+              : c.akhir;
       return formatNum(raw);
     });
     return [
@@ -198,7 +213,14 @@ export function exportMatrixPenilaianPDF(params: {
       let count = 0;
       for (const m of murids) {
         const c = cells[m.murid_id]?.[col.key];
-        const raw = mode === 'harian' ? c?.harian : mode === 'uas' ? c?.uas : c?.akhir;
+        const raw =
+          mode === 'harian'
+            ? c?.harian
+            : mode === 'lisan'
+              ? c?.lisan
+              : mode === 'uas'
+                ? c?.uas
+                : c?.akhir;
         if (!isEmptyScoreVal(raw)) {
           const n = Number(raw);
           if (Number.isFinite(n)) {
@@ -310,10 +332,12 @@ function buildMatrixSheet(
 ) {
   const modeTitle =
     mode === 'harian'
-      ? 'NILAI HARIAN (50%)'
-      : mode === 'uas'
-        ? 'NILAI UAS (50%)'
-        : 'NILAI AKHIR (OTOMATIS / MANUAL)';
+      ? 'NILAI HARIAN'
+      : mode === 'lisan'
+        ? 'NILAI UJIAN LISAN'
+        : mode === 'uas'
+          ? 'NILAI UAS'
+          : 'NILAI AKHIR (OTOMATIS / MANUAL)';
   const semLabel = semester === '1' ? 'Semester 1 (Ganjil)' : 'Semester 2 (Genap)';
 
   const headerRow = [
@@ -330,7 +354,14 @@ function buildMatrixSheet(
     const vals = mapels.map(col => {
       const c = row[col.key];
       if (!c) return '';
-      const raw = mode === 'harian' ? c.harian : mode === 'uas' ? c.uas : c.akhir;
+      const raw =
+        mode === 'harian'
+          ? c.harian
+          : mode === 'lisan'
+            ? c.lisan
+            : mode === 'uas'
+              ? c.uas
+              : c.akhir;
       if (isEmptyScoreVal(raw)) return '';
       const n = Number(raw);
       return Number.isFinite(n) ? n : '';
@@ -356,7 +387,7 @@ function buildMatrixSheet(
     [`Kelas: ${kelasNama} | ${semLabel} | Tahun Ajaran: ${tahunAjaran}`],
     isTemplate
       ? ['Isi angka 0-100 pada sel mapel. Jangan ubah kolom NIS, Nama Santri, dan baris header mapel. Sel kosong tidak menghapus data lama.']
-      : ['Pondok Pesantren Matholi\'ul Anwar — Madrasah Diniyah (Bobot: 50% Harian + 50% UAS)'],
+      : ["Pondok Pesantren Matholi'ul Anwar — Madrasah Diniyah (Komponen: Harian, Lisan, UAS — rata-rata seimbang)"],
     [],
     headerRow,
     ...dataRows,
@@ -394,6 +425,11 @@ export function exportMatrixPenilaianExcel(params: {
     wb,
     buildMatrixSheet(mapels, murids, cells, 'harian', kelasNama, semester, tahunAjaran, false, false),
     'Harian'
+  );
+  XLSX.utils.book_append_sheet(
+    wb,
+    buildMatrixSheet(mapels, murids, cells, 'lisan', kelasNama, semester, tahunAjaran, false, false),
+    'Lisan'
   );
   XLSX.utils.book_append_sheet(
     wb,
@@ -445,6 +481,11 @@ export function downloadMatrixTemplateExcel(params: {
   );
   XLSX.utils.book_append_sheet(
     wb,
+    buildMatrixSheet(targetMapels, murids, cells, 'lisan', kelasNama, semester, tahunAjaran, false, true),
+    'Lisan'
+  );
+  XLSX.utils.book_append_sheet(
+    wb,
     buildMatrixSheet(targetMapels, murids, cells, 'uas', kelasNama, semester, tahunAjaran, false, true),
     'UAS'
   );
@@ -458,9 +499,10 @@ export function downloadMatrixTemplateExcel(params: {
     ['PETUNJUK PENGISIAN TEMPLAT NILAI MATRIKS KELAS'],
     [`Kelas: ${kelasNama} | Semester ${semester} | Tahun Ajaran: ${tahunAjaran}`],
     [],
-    ['1. Gunakan sheet "Harian" untuk menginput Nilai Harian (bobot 50%).'],
-    ['2. Gunakan sheet "UAS" untuk menginput Nilai UAS (bobot 50%).'],
-    ['3. Sheet "Nilai Akhir" bersifat opsional (override manual). Jika dibiarkan kosong, sistem menghitung otomatis 50% Harian + 50% UAS.'],
+    ['1. Gunakan sheet "Harian" untuk Nilai Harian.'],
+    ['2. Gunakan sheet "Lisan" untuk Nilai Ujian Lisan (kosongkan untuk mapel non-lisan).'],
+    ['3. Gunakan sheet "UAS" untuk Nilai UAS.'],
+    ['4. Sheet "Nilai Akhir" bersifat opsional (override manual). Jika dibiarkan kosong, sistem menghitung rata-rata seimbang komponen yang terisi (Harian, Lisan, UAS).'],
     ['4. Masukkan angka rentang 0 sampai 100 (boleh desimal, misalnya 85.5).'],
     ['5. Jangan mengubah header nama mata pelajaran serta kolom NIS / Nama Santri agar pencocokan berjalan tepat.'],
     ['6. Nilai yang sudah tersimpan saat ini sudah dimuat sebagai isi awal. Sel kosong tidak menghapus data lama.'],
@@ -484,6 +526,7 @@ export interface MatrixImportChange {
   mapel_key: string;
   mata_pelajaran: string;
   harian: string;
+  lisan: string;
   uas: string;
   akhir: string;
   predikat: string;
@@ -542,6 +585,7 @@ export async function parseMatrixImportExcel(params: {
     murid: MatrixMuridRow;
     col: MatrixMapelCol;
     harian?: string;
+    lisan?: string;
     uas?: string;
     akhir?: string;
   }>();
@@ -560,6 +604,7 @@ export async function parseMatrixImportExcel(params: {
 
     let field: MatrixScoreMode | null = null;
     if (sLower.includes('harian')) field = 'harian';
+    else if (sLower.includes('lisan')) field = 'lisan';
     else if (sLower.includes('uas')) field = 'uas';
     else if (sLower.includes('akhir') || sLower.includes('leger')) field = 'akhir';
     else if (wb.SheetNames.length === 1) field = 'akhir';
@@ -580,7 +625,7 @@ export async function parseMatrixImportExcel(params: {
     }
     if (headerIdx < 0) continue;
 
-    sheetsParsed.push(`${sheetName} → ${field === 'harian' ? 'Harian' : field === 'uas' ? 'UAS' : 'Nilai Akhir'}`);
+    sheetsParsed.push(`${sheetName} → ${field === 'harian' ? 'Harian' : field === 'lisan' ? 'Lisan' : field === 'uas' ? 'UAS' : 'Nilai Akhir'}`);
     const headerRow = rows[headerIdx].map((c: any) => String(c || '').trim());
     const nisColIdx = headerRow.findIndex(h => h.toLowerCase() === 'nis');
     const nameColIdx = headerRow.findIndex(h => ['nama santri', 'nama', 'santri'].includes(h.toLowerCase()));
@@ -647,6 +692,7 @@ export async function parseMatrixImportExcel(params: {
   for (const item of mergedUpdates.values()) {
     const existing = existingCells[item.murid.murid_id]?.[item.col.key] || {
       harian: '',
+      lisan: '',
       uas: '',
       akhir: '',
       predikat: '',
@@ -654,13 +700,14 @@ export async function parseMatrixImportExcel(params: {
     };
 
     const nextHarian = item.harian !== undefined ? item.harian : existing.harian;
+    const nextLisan = item.lisan !== undefined ? item.lisan : existing.lisan;
     const nextUas = item.uas !== undefined ? item.uas : existing.uas;
 
     let nextAkhir = existing.akhir;
     if (item.akhir !== undefined) {
       nextAkhir = item.akhir;
-    } else if (item.harian !== undefined || item.uas !== undefined) {
-      const auto = calcNilaiAkhir({ harian: nextHarian, uas: nextUas });
+    } else if (item.harian !== undefined || item.lisan !== undefined || item.uas !== undefined) {
+      const auto = calcNilaiAkhir({ harian: nextHarian, lisan: nextLisan, uas: nextUas });
       nextAkhir = auto !== null ? String(auto) : '';
     }
 
@@ -672,6 +719,7 @@ export async function parseMatrixImportExcel(params: {
 
     const changed =
       nextHarian !== existing.harian ||
+      nextLisan !== existing.lisan ||
       nextUas !== existing.uas ||
       nextAkhir !== existing.akhir;
     if (!changed) continue;
@@ -682,6 +730,7 @@ export async function parseMatrixImportExcel(params: {
       mapel_key: item.col.key,
       mata_pelajaran: item.col.mata_pelajaran,
       harian: nextHarian,
+      lisan: nextLisan,
       uas: nextUas,
       akhir: nextAkhir,
       predikat: nextPred,

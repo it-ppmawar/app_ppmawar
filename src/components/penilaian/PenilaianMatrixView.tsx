@@ -49,7 +49,7 @@ interface PenilaianMatrixViewProps {
   getFotoUrl?: (fotoName: string | null, nis?: string) => string;
 }
 
-const EMPTY_CELL: MatrixCellData = { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
+const EMPTY_CELL: MatrixCellData = { harian: '', lisan: '', uas: '', akhir: '', predikat: '', catatan: '' };
 
 const AVATAR_COLORS = [
   '#2563eb', '#16a34a', '#9333ea', '#dc2626', '#ea580c',
@@ -258,8 +258,8 @@ export default function PenilaianMatrixView({
       const existing = rowPrev[mapel.key] || EMPTY_CELL;
       const updated: MatrixCellData = { ...existing, [mode]: cleaned };
 
-      if (mode === 'harian' || mode === 'uas') {
-        const auto = calcNilaiAkhir({ harian: updated.harian, uas: updated.uas });
+      if (mode === 'harian' || mode === 'lisan' || mode === 'uas') {
+        const auto = calcNilaiAkhir({ harian: updated.harian, lisan: updated.lisan, uas: updated.uas });
         if (auto !== null) {
           updated.akhir = String(auto);
           updated.predikat = auto === 0 ? 'E' : calcPredikat(auto);
@@ -341,6 +341,7 @@ export default function PenilaianMatrixView({
           mata_pelajaran: entry.mata_pelajaran,
           kitab: entry.kitab || null,
           harian: c.harian !== '' ? c.harian : null,
+          lisan: c.lisan !== '' ? c.lisan : null,
           uas: c.uas !== '' ? c.uas : null,
           akhir: c.akhir !== '' ? c.akhir : null,
           predikat: c.predikat || null,
@@ -392,7 +393,7 @@ export default function PenilaianMatrixView({
           akhir: draft.akhir !== ''
             ? draft.akhir
             : (() => {
-                const auto = calcNilaiAkhir({ harian: draft.harian, uas: draft.uas });
+                const auto = calcNilaiAkhir({ harian: draft.harian, lisan: draft.lisan, uas: draft.uas });
                 return auto !== null ? String(auto) : '';
               })(),
           predikat: draft.predikat || calcPredikatFromInput(draft.akhir, ''),
@@ -417,6 +418,7 @@ export default function PenilaianMatrixView({
               mata_pelajaran: mapel.mata_pelajaran,
               kitab: mapel.kitab || null,
               harian: payloadCell.harian !== '' ? payloadCell.harian : null,
+              lisan: payloadCell.lisan !== '' ? payloadCell.lisan : null,
               uas: payloadCell.uas !== '' ? payloadCell.uas : null,
               akhir: payloadCell.akhir !== '' ? payloadCell.akhir : null,
               predikat: payloadCell.predikat || null,
@@ -576,6 +578,7 @@ export default function PenilaianMatrixView({
             murid_id: c.murid_id,
             mata_pelajaran: c.mata_pelajaran,
             harian: c.harian !== '' ? c.harian : null,
+            lisan: c.lisan !== '' ? c.lisan : null,
             uas: c.uas !== '' ? c.uas : null,
             akhir: c.akhir !== '' ? c.akhir : null,
             predikat: c.predikat || null,
@@ -614,8 +617,8 @@ export default function PenilaianMatrixView({
       visibleMurids.forEach(m => {
         const c = cells[m.murid_id]?.[col.key];
         if (!c) return;
-        const raw = scoreMode === 'harian' ? c.harian : scoreMode === 'uas' ? c.uas : c.akhir;
-        if (!isEmptyScoreVal(c.harian) || !isEmptyScoreVal(c.uas) || !isEmptyScoreVal(c.akhir)) {
+        const raw = scoreMode === 'harian' ? c.harian : scoreMode === 'lisan' ? c.lisan : scoreMode === 'uas' ? c.uas : c.akhir;
+        if (!isEmptyScoreVal(c.harian) || !isEmptyScoreVal(c.lisan) || !isEmptyScoreVal(c.uas) || !isEmptyScoreVal(c.akhir)) {
           filled++;
         }
         if (!isEmptyScoreVal(raw)) {
@@ -649,10 +652,12 @@ export default function PenilaianMatrixView({
 
   const modeLabelText =
     scoreMode === 'harian'
-      ? 'Harian (50%)'
-      : scoreMode === 'uas'
-        ? 'UAS (50%)'
-        : 'Nilai Akhir';
+      ? 'Harian'
+      : scoreMode === 'lisan'
+        ? 'Lisan'
+        : scoreMode === 'uas'
+          ? 'UAS'
+          : 'Nilai Akhir';
 
   return (
     <div className="space-y-4">
@@ -801,7 +806,7 @@ export default function PenilaianMatrixView({
             <h3 className="font-extrabold text-gray-800 dark:text-gray-100 text-base sm:text-lg flex items-center flex-wrap gap-2">
               <span>Matriks Nilai — {selectedKelasInfo?.nama_kelas || 'Pilih Kelas'}</span>
               <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800/60">
-                50% Harian + 50% UAS
+                Harian · Lisan · UAS
               </span>
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -889,8 +894,9 @@ export default function PenilaianMatrixView({
           <div className="flex items-center gap-1 bg-white dark:bg-gray-800 p-1 rounded-xl border border-gray-200 dark:border-gray-700 w-full lg:w-auto">
             {([
               { id: 'akhir', label: 'Nilai Akhir' },
-              { id: 'harian', label: 'Harian (50%)' },
-              { id: 'uas', label: 'UAS (50%)' },
+              { id: 'harian', label: 'Harian' },
+              { id: 'lisan', label: 'Lisan' },
+              { id: 'uas', label: 'UAS' },
             ] as const).map(tab => (
               <button
                 key={tab.id}
@@ -1092,7 +1098,7 @@ export default function PenilaianMatrixView({
                       {/* Sel Mapel */}
                       {mapels.map((col, cIdx) => {
                         const cell = cells[m.murid_id]?.[col.key] || EMPTY_CELL;
-                        const val = scoreMode === 'harian' ? cell.harian : scoreMode === 'uas' ? cell.uas : cell.akhir;
+                        const val = scoreMode === 'harian' ? cell.harian : scoreMode === 'lisan' ? cell.lisan : scoreMode === 'uas' ? cell.uas : cell.akhir;
                         const isDirty = Boolean(dirtyMap[cellKey(m.murid_id, col.key)]);
                         const numVal = !isEmptyScoreVal(val) ? Number(val) : NaN;
                         const isBelowKkm = Number.isFinite(numVal) && numVal < kkm;
@@ -1142,7 +1148,7 @@ export default function PenilaianMatrixView({
                                 title={
                                   !col.can_edit
                                     ? `Read-only (${col.guru_nama || 'Guru lain'})`
-                                    : `${m.nama} — ${col.mata_pelajaran} | Harian: ${cell.harian || '-'} · UAS: ${cell.uas || '-'} · Akhir: ${cell.akhir || '-'}${cell.catatan ? ` · Catatan: ${cell.catatan}` : ''}`
+                                    : `${m.nama} — ${col.mata_pelajaran} | Harian: ${cell.harian || '-'} · Lisan: ${cell.lisan || '-'} · UAS: ${cell.uas || '-'} · Akhir: ${cell.akhir || '-'}${cell.catatan ? ` · Catatan: ${cell.catatan}` : ''}`
                                 }
                               />
                               {col.can_edit && (
@@ -1272,9 +1278,9 @@ export default function PenilaianMatrixView({
               </button>
             </div>
             <div className="p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-600 dark:text-gray-300 mb-1">Nilai Harian (50%)</label>
+                  <label className="block text-[11px] font-bold text-gray-600 dark:text-gray-300 mb-1">Harian</label>
                   <input
                     type="number"
                     min="0"
@@ -1286,18 +1292,41 @@ export default function PenilaianMatrixView({
                       setDetailTarget(prev => {
                         if (!prev) return prev;
                         const next = { ...prev.draft, harian: val };
-                        const auto = calcNilaiAkhir({ harian: next.harian, uas: next.uas });
+                        const auto = calcNilaiAkhir({ harian: next.harian, lisan: next.lisan, uas: next.uas });
                         next.akhir = auto !== null ? String(auto) : '';
                         next.predikat = auto !== null ? (auto === 0 ? 'E' : calcPredikat(auto)) : '';
                         return { ...prev, draft: next };
                       });
                     }}
                     placeholder="-"
-                    className="w-full px-3 py-2 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 font-bold text-sm text-center focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full px-2.5 py-2 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 font-bold text-sm text-center focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-600 dark:text-gray-300 mb-1">Nilai UAS (50%)</label>
+                  <label className="block text-[11px] font-bold text-amber-600 dark:text-amber-400 mb-1">Ujian Lisan</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="any"
+                    value={detailTarget.draft.lisan}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setDetailTarget(prev => {
+                        if (!prev) return prev;
+                        const next = { ...prev.draft, lisan: val };
+                        const auto = calcNilaiAkhir({ harian: next.harian, lisan: next.lisan, uas: next.uas });
+                        next.akhir = auto !== null ? String(auto) : '';
+                        next.predikat = auto !== null ? (auto === 0 ? 'E' : calcPredikat(auto)) : '';
+                        return { ...prev, draft: next };
+                      });
+                    }}
+                    placeholder="-"
+                    className="w-full px-2.5 py-2 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 font-bold text-sm text-center focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 dark:text-gray-300 mb-1">UAS</label>
                   <input
                     type="number"
                     min="0"
@@ -1309,16 +1338,18 @@ export default function PenilaianMatrixView({
                       setDetailTarget(prev => {
                         if (!prev) return prev;
                         const next = { ...prev.draft, uas: val };
-                        const auto = calcNilaiAkhir({ harian: next.harian, uas: next.uas });
+                        const auto = calcNilaiAkhir({ harian: next.harian, lisan: next.lisan, uas: next.uas });
                         next.akhir = auto !== null ? String(auto) : '';
                         next.predikat = auto !== null ? (auto === 0 ? 'E' : calcPredikat(auto)) : '';
                         return { ...prev, draft: next };
                       });
                     }}
                     placeholder="-"
-                    className="w-full px-3 py-2 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 font-bold text-sm text-center focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full px-2.5 py-2 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 font-bold text-sm text-center focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-amber-700 dark:text-amber-400 mb-1">Nilai Akhir (Otomatis/Manual)</label>
                   <input
@@ -1429,7 +1460,7 @@ export default function PenilaianMatrixView({
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
               <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 text-blue-900 dark:text-blue-200 space-y-1">
                 <p className="font-bold">Gunakan templat resmi kelas ini agar pencocokan akurat.</p>
-                <p className="text-[11px] opacity-85">Mendukung berkas multi-sheet (<strong>Harian</strong>, <strong>UAS</strong>, <strong>Nilai Akhir</strong>) maupun berkas 1 sheet. Sel kosong tidak menghapus data lama.</p>
+                <p className="text-[11px] opacity-85">Mendukung berkas multi-sheet (<strong>Harian</strong>, <strong>Lisan</strong>, <strong>UAS</strong>, <strong>Nilai Akhir</strong>) maupun berkas 1 sheet. Sel kosong tidak menghapus data lama.</p>
                 <button
                   type="button"
                   onClick={handleDownloadTemplate}

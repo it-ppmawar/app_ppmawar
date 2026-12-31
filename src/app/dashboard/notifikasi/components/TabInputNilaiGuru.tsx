@@ -24,7 +24,7 @@ Berikut kami sampaikan tautan pintasan resmi untuk Penginputan Nilai Santri & Le
 📝 *Tautan Pintasan Pengisian Nilai (Langsung Buka):*
 {link_input_nilai}
 
-⚠️ _Catatan: Tautan pintasan ini bersifat resmi, aman, dan berlaku selama {masa_berlaku} (sampai {batas_waktu}). Ustadz/Ustadzah dapat langsung memasukkan nilai Harian (50%), UAS (50%), dan catatan santri melalui tautan di atas (termasuk tampilan Matriks Kelas)._
+⚠️ _Catatan: Tautan pintasan ini bersifat resmi, aman, dan berlaku selama {masa_berlaku} (sampai {batas_waktu}). Ustadz/Ustadzah dapat langsung memasukkan nilai Harian, Lisan, UAS, dan catatan santri melalui tautan di atas (termasuk tampilan Matriks Kelas)._
 
 Demikian informasi ini kami sampaikan. Atas keikhlasan, dedikasi, dan bimbingan Ustadz/Ustadzah dalam mendidik para santri, kami haturkan jazakumullah khairan katsiran.
 

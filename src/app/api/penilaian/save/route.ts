@@ -159,18 +159,19 @@ export async function POST(request: Request) {
       const uas = !isEmptyVal(item.nilai_uas) ? parseClampedScore(item.nilai_uas) : null;
 
       // Fleksibilitas: Jika nilai_akhir diubah manual, gunakan nilai manual tersebut.
-      // Jika tidak, hitung otomatis 50% Harian + 50% UAS (atau komponen yang terisi jika baru salah satu).
+      // Jika tidak, hitung rata-rata seimbang komponen aktif (Harian, Lisan, UAS — tanpa UTS).
       let nilaiAkhir: number | null = null;
       if (!isEmptyVal(item.nilai_akhir)) {
         nilaiAkhir = parseClampedScore(item.nilai_akhir);
       } else {
         nilaiAkhir = calcNilaiAkhir({
           harian: item.nilai_harian,
+          lisan: item.nilai_lisan,
           uas: item.nilai_uas,
         });
       }
 
-      const hasAnyComponent = harian !== null || uas !== null || nilaiAkhir !== null;
+      const hasAnyComponent = harian !== null || lisan !== null || uas !== null || nilaiAkhir !== null;
       const predikat = !isEmptyPredikat(item.predikat)
         ? String(item.predikat).trim().toUpperCase()
         : (hasAnyComponent && nilaiAkhir !== null ? (nilaiAkhir === 0 ? 'E' : calcPredikat(nilaiAkhir)) : '-');
@@ -202,7 +203,7 @@ export async function POST(request: Request) {
           kurikulum_id = VALUES(kurikulum_id),
           kitab = VALUES(kitab),
           nilai_harian = VALUES(nilai_harian),
-          nilai_lisan = COALESCE(VALUES(nilai_lisan), nilai_lisan),
+          nilai_lisan = VALUES(nilai_lisan),
           nilai_uts = COALESCE(VALUES(nilai_uts), nilai_uts),
           nilai_uas = VALUES(nilai_uas),
           nilai_akhir = VALUES(nilai_akhir),

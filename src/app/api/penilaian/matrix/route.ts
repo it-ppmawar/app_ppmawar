@@ -306,6 +306,7 @@ export async function GET(request: Request) {
     // 7. Bangun cells mapel × murid
     const cells: Record<number, Record<string, {
       harian: string;
+      lisan: string;
       uas: string;
       akhir: string;
       predikat: string;
@@ -336,12 +337,13 @@ export async function GET(request: Request) {
       }
 
       const h = !isEmptyScoreVal(row.nilai_harian) ? String(Number(row.nilai_harian)) : '';
+      const l = !isEmptyScoreVal(row.nilai_lisan) ? String(Number(row.nilai_lisan)) : '';
       const uas = !isEmptyScoreVal(row.nilai_uas) ? String(Number(row.nilai_uas)) : '';
       let akhir = !isEmptyScoreVal(row.nilai_akhir) ? String(Number(row.nilai_akhir)) : '';
       let predikat = !isEmptyPredikat(row.predikat) ? String(row.predikat).trim().toUpperCase() : '';
 
-      if (!akhir && (h || uas)) {
-        const auto = calcNilaiAkhir({ harian: h, uas });
+      if (!akhir && (h || l || uas)) {
+        const auto = calcNilaiAkhir({ harian: h, lisan: l, uas });
         if (auto !== null) {
           akhir = String(auto);
           predikat = auto === 0 ? 'E' : calcPredikat(auto);
@@ -354,13 +356,14 @@ export async function GET(request: Request) {
       if (!cells[mId]) cells[mId] = {};
       cells[mId][key] = {
         harian: h,
+        lisan: l,
         uas,
         akhir,
         predikat: predikat || '',
         catatan: String(row.catatan || ''),
       };
 
-      if (h !== '' || uas !== '' || akhir !== '') {
+      if (h !== '' || l !== '' || uas !== '' || akhir !== '') {
         if (!filledPerMapel[key]) filledPerMapel[key] = new Set();
         filledPerMapel[key].add(mId);
       }
@@ -488,6 +491,7 @@ export async function POST(request: Request) {
       }
 
       const harianRaw = item?.harian ?? item?.nilai_harian;
+      const lisanRaw = item?.lisan ?? item?.nilai_lisan;
       const uasRaw = item?.uas ?? item?.nilai_uas;
       const akhirRaw = item?.akhir ?? item?.nilai_akhir;
       const catatanRaw = item?.catatan;
@@ -496,12 +500,14 @@ export async function POST(request: Request) {
       const isClearedOrEmpty =
         (
           isEmptyScoreVal(harianRaw) &&
+          isEmptyScoreVal(lisanRaw) &&
           isEmptyScoreVal(uasRaw) &&
           isEmptyScoreVal(akhirRaw) &&
           isEmptyScoreVal(catatanRaw)
         ) ||
         isResidualZeroScoreRow({
           harian: harianRaw,
+          lisan: lisanRaw,
           uas: uasRaw,
           akhir: akhirRaw,
           predikat: predikatRaw,
@@ -518,27 +524,29 @@ export async function POST(request: Request) {
       }
 
       const harian = !isEmptyScoreVal(harianRaw) ? parseClampedScore(harianRaw) : null;
+      const lisan = !isEmptyScoreVal(lisanRaw) ? parseClampedScore(lisanRaw) : null;
       const uas = !isEmptyScoreVal(uasRaw) ? parseClampedScore(uasRaw) : null;
 
       let nilaiAkhir: number | null = null;
       if (!isEmptyScoreVal(akhirRaw)) {
         nilaiAkhir = parseClampedScore(akhirRaw);
       } else {
-        nilaiAkhir = calcNilaiAkhir({ harian, uas });
+        nilaiAkhir = calcNilaiAkhir({ harian, lisan, uas });
       }
 
-      const hasAnyComponent = harian !== null || uas !== null || nilaiAkhir !== null;
+      const hasAnyComponent = harian !== null || lisan !== null || uas !== null || nilaiAkhir !== null;
       const predikat = !isEmptyPredikat(predikatRaw)
         ? String(predikatRaw).trim().toUpperCase()
         : (hasAnyComponent && nilaiAkhir !== null ? (nilaiAkhir === 0 ? 'E' : calcPredikat(nilaiAkhir)) : '-');
 
       await pool.execute(`
         INSERT INTO nilai_santri
-          (murid_id, kelas_madin_id, mata_pelajaran, kitab, semester, tahun_ajaran, nilai_harian, nilai_uas, nilai_akhir, predikat, catatan, guru_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (murid_id, kelas_madin_id, mata_pelajaran, kitab, semester, tahun_ajaran, nilai_harian, nilai_lisan, nilai_uas, nilai_akhir, predikat, catatan, guru_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
           kelas_madin_id = VALUES(kelas_madin_id),
           nilai_harian = VALUES(nilai_harian),
+          nilai_lisan = VALUES(nilai_lisan),
           nilai_uas = VALUES(nilai_uas),
           nilai_akhir = VALUES(nilai_akhir),
           predikat = VALUES(predikat),
@@ -553,6 +561,7 @@ export async function POST(request: Request) {
         semester,
         tahun_ajaran,
         harian,
+        lisan,
         uas,
         nilaiAkhir,
         predikat,

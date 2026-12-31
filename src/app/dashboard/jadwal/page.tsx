@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { CalendarDays, Clock, MapPin, User, Edit, Trash2, CheckSquare, FileText, Download, Upload, X, Search, ChevronDown, Check } from 'lucide-react';
+import { CalendarDays, Clock, MapPin, User, Edit, Trash2, CheckSquare, FileText, Download, Upload, X, Search, ChevronDown, Check, Grid3X3, List } from 'lucide-react';
 import { downloadTemplate } from '@/lib/downloadTemplate';
+import TabelJadwalView from '@/components/jadwal/TabelJadwalView';
 
 // Custom direct time input — memungkinkan ketik langsung jam & menit di HP tanpa popup radio dialog panjang
 function TimeInput({
@@ -112,6 +113,27 @@ export default function JadwalPage() {
   const [rooms, setRooms] = useState<any[]>([]);
 
   const [activeTab, setActiveTab] = useState<'quran' | 'madin' | 'kegiatan'>('quran');
+  const [viewMode, setViewMode] = useState<'list' | 'tabel'>('list');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const v = (sp.get('view') || '').toLowerCase();
+      if (v === 'tabel' || v === 'grid' || v === 'table') {
+        setViewMode('tabel');
+      }
+    }
+  }, []);
+
+  const switchViewMode = (mode: 'list' | 'tabel') => {
+    setViewMode(mode);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (mode === 'tabel') url.searchParams.set('view', 'tabel');
+      else url.searchParams.delete('view');
+      window.history.replaceState({}, '', url.toString());
+    }
+  };
 
   const [selectedJadwal, setSelectedJadwal] = useState<number[]>([]);
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
@@ -617,12 +639,13 @@ export default function JadwalPage() {
         <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-extrabold flex items-center gap-3">
-              <CalendarDays size={28} /> Jadwal Kegiatan
+              <CalendarDays size={28} /> Jadwal &amp; Tabel Kegiatan
             </h1>
-            <p className="text-green-600 dark:text-green-300 text-sm mt-1 font-medium max-w-md">
-              Manajemen dan Informasi lengkap jadwal Anda.
+            <p className="text-emerald-100/90 dark:text-emerald-200/80 text-sm mt-1 font-medium max-w-md">
+              Kelola jadwal kelas Qur&apos;an, Madin, dan kegiatan asrama dalam tampilan daftar maupun tabel grid spreadsheet.
             </p>
           </div>
+          {viewMode === 'list' && (
           <div className="flex flex-wrap w-full md:w-auto gap-2 self-start md:self-center">
             <button onClick={() => handleExport('pdf', true)} className="flex-1 md:flex-none justify-center px-3 py-2 bg-white/10 text-white border border-white/20 rounded-xl text-xs font-bold hover:bg-white/20 transition-colors flex items-center gap-1.5" title="Preview PDF">
               <FileText size={14} /> Preview
@@ -654,9 +677,42 @@ export default function JadwalPage() {
               </>
             )}
           </div>
+          )}
         </div>
       </div>
 
+      {/* Sub-tab Switcher: Daftar Jadwal vs Tabel Grid */}
+      <div className="bg-white dark:bg-gray-800 p-1.5 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm grid grid-cols-2 gap-1.5 max-w-md mx-auto">
+        <button
+          type="button"
+          onClick={() => switchViewMode('list')}
+          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+            viewMode === 'list'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/40'
+          }`}
+        >
+          <List size={15} />
+          <span>Daftar Jadwal</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => switchViewMode('tabel')}
+          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+            viewMode === 'tabel'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/40'
+          }`}
+        >
+          <Grid3X3 size={15} />
+          <span>Tabel Grid</span>
+        </button>
+      </div>
+
+      {viewMode === 'tabel' ? (
+        <TabelJadwalView embedded />
+      ) : (
+      <>
       {/* Tabs — Only show tabs relevant to the user's schedules (admin/staff see all) */}
       {availableTabs.length > 0 && (
         <div className="flex bg-white dark:bg-gray-800 p-1.5 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-x-auto">
@@ -1512,6 +1568,8 @@ export default function JadwalPage() {
             </div>
           )}
         </div>
+      )}
+      </>
       )}
     </div>
   );

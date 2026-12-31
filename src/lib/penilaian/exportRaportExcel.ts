@@ -46,7 +46,7 @@ export function exportRaportToExcel(raportData: any, overrides?: RaportExcelOver
     ['Nama Wali Santri', raportData.santri?.nama_wali || '-'],
     [],
     ['A. NILAI HASIL BELAJAR'],
-    ['No', 'Mata Pelajaran', 'Kitab yang Dipelajari', 'KKM', 'Harian', 'UAS', 'Nilai Akhir', 'Predikat', 'Keterangan'],
+    ['No', 'Mata Pelajaran', 'Kitab yang Dipelajari', 'KKM', 'Harian', 'Ujian Lisan', 'UAS', 'Nilai Akhir', 'Predikat', 'Keterangan'],
     ...listNilai.map((n: any, i: number) => {
       const hasFinal = !isEmptyScoreVal(n.nilai_akhir) && String(n.nilai_akhir).trim() !== '-';
       const finalNumber = hasFinal ? Number(n.nilai_akhir) : NaN;
@@ -63,6 +63,7 @@ export function exportRaportToExcel(raportData: any, overrides?: RaportExcelOver
         n.kitab || '-',
         batasNilaiTuntas,
         !isEmptyScoreVal(n.nilai_harian) ? n.nilai_harian : '-',
+        !isEmptyScoreVal(n.nilai_lisan) ? n.nilai_lisan : '-',
         !isEmptyScoreVal(n.nilai_uas) ? n.nilai_uas : '-',
         n.nilai_akhir,
         n.predikat,
@@ -70,7 +71,7 @@ export function exportRaportToExcel(raportData: any, overrides?: RaportExcelOver
       ];
     }),
     [],
-    ['', '', '', '', '', 'Nilai Rata-Rata Akhir:', raportData.ringkasan_nilai?.rata_rata, '', `Dari ${raportData.ringkasan_nilai?.total_mapel} mata pelajaran`],
+    ['', '', '', '', '', '', 'Nilai Rata-Rata Akhir:', raportData.ringkasan_nilai?.rata_rata, '', `Dari ${raportData.ringkasan_nilai?.total_mapel} mata pelajaran`],
     [],
     ['B. REKAPITULASI PRESENSI'],
     ['Hadir', (raportData.rekap_absensi?.hadir ?? 0) + ' kali'],
@@ -90,7 +91,7 @@ export function exportRaportToExcel(raportData: any, overrides?: RaportExcelOver
   ];
 
   const ws = XLSX.utils.aoa_to_sheet(nilaiRows);
-  ws['!cols'] = [{ wch: 28 }, { wch: 28 }, { wch: 30 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 20 }];
+  ws['!cols'] = [{ wch: 28 }, { wch: 28 }, { wch: 30 }, { wch: 8 }, { wch: 11 }, { wch: 12 }, { wch: 11 }, { wch: 12 }, { wch: 10 }, { wch: 20 }];
   XLSX.utils.book_append_sheet(wb, ws, 'Raport Santri');
 
   const namaSantri = (raportData.santri?.nama || 'Santri')

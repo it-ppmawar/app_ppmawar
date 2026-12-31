@@ -597,8 +597,9 @@ export default function QuizBModal({
                     onChange={(e) => setTargetField(e.target.value as any)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs sm:text-sm font-semibold text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs"
                   >
-                    <option value="harian">Nilai Harian (50%)</option>
-                    <option value="uas">Nilai UAS (50%)</option>
+                    <option value="harian">Nilai Harian</option>
+                    <option value="lisan">Nilai Ujian Lisan</option>
+                    <option value="uas">Nilai UAS</option>
                   </select>
                   <p className="text-[11px] text-gray-400 mt-1">
                     Kolom target di rapor santri
@@ -658,8 +659,9 @@ export default function QuizBModal({
                     onChange={(e) => setManualTargetField(e.target.value as any)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs sm:text-sm font-semibold text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs"
                   >
-                    <option value="harian">Nilai Harian (50%)</option>
-                    <option value="uas">Nilai UAS (50%)</option>
+                    <option value="harian">Nilai Harian</option>
+                    <option value="lisan">Nilai Ujian Lisan</option>
+                    <option value="uas">Nilai UAS</option>
                   </select>
                 </div>
               </div>

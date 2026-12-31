@@ -226,6 +226,7 @@ export default function PenilaianRaportPage() {
     try {
       setSavingEditModal(true);
       const harian = scoreItem.nilai_harian !== null && scoreItem.nilai_harian !== '' ? Number(scoreItem.nilai_harian) : null;
+      const lisan = scoreItem.nilai_lisan !== null && scoreItem.nilai_lisan !== undefined && scoreItem.nilai_lisan !== '' ? Number(scoreItem.nilai_lisan) : null;
       const uas = scoreItem.nilai_uas !== null && scoreItem.nilai_uas !== '' ? Number(scoreItem.nilai_uas) : null;
       const akhir = scoreItem.nilai_akhir !== null && scoreItem.nilai_akhir !== '' ? Number(scoreItem.nilai_akhir) : null;
 
@@ -239,6 +240,7 @@ export default function PenilaianRaportPage() {
             murid_id: editModalSantri.murid_id,
             kelas_madin_id: editModalSantri.kelas_madin_id,
             nilai_harian: harian,
+            nilai_lisan: lisan,
             nilai_uas: uas,
             nilai_akhir: akhir,
             predikat: scoreItem.predikat,
@@ -270,15 +272,17 @@ export default function PenilaianRaportPage() {
     setScores(prev => {
       const next = { ...prev };
       appliedList.forEach(item => {
-        const existing = next[item.murid_id] || { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
+        const existing = next[item.murid_id] || { harian: '', lisan: '', uas: '', akhir: '', predikat: '', catatan: '' };
         const valStr = String(item.skor);
         const updated = { ...existing };
 
-        if (item.targetField === 'uas') updated.uas = valStr;
+        if (item.targetField === 'lisan') updated.lisan = valStr;
+        else if (item.targetField === 'uas') updated.uas = valStr;
         else updated.harian = valStr;
 
         const autoFinal = calcNilaiAkhir({
           harian: updated.harian,
+          lisan: updated.lisan,
           uas: updated.uas,
         });
         if (autoFinal !== null) {
@@ -295,12 +299,13 @@ export default function PenilaianRaportPage() {
     });
   };
 
-  const updateEditModalComponent = (sIdx: number, field: 'nilai_harian' | 'nilai_uas', val: string) => {
+  const updateEditModalComponent = (sIdx: number, field: 'nilai_harian' | 'nilai_lisan' | 'nilai_uas', val: string) => {
     setEditModalScores(prev => prev.map((item, idx) => {
       if (idx !== sIdx) return item;
       const nextItem = { ...item, [field]: val };
       const autoFinal = calcNilaiAkhir({
         harian: nextItem.nilai_harian,
+        lisan: nextItem.nilai_lisan,
         uas: nextItem.nilai_uas,
       });
       return {
@@ -316,7 +321,7 @@ export default function PenilaianRaportPage() {
       setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortField(field);
-      setSortOrder(['harian', 'uas', 'akhir', 'kehadiran'].includes(field) ? 'desc' : 'asc');
+      setSortOrder(['harian', 'lisan', 'uas', 'akhir', 'kehadiran'].includes(field) ? 'desc' : 'asc');
     }
   };
 
@@ -351,6 +356,12 @@ export default function PenilaianRaportPage() {
       } else if (sortField === 'harian') {
         const rawA = curA.harian !== undefined && curA.harian !== '' ? curA.harian : a.nilai_harian;
         const rawB = curB.harian !== undefined && curB.harian !== '' ? curB.harian : b.nilai_harian;
+        const numA = rawA !== null && rawA !== undefined && rawA !== '' && rawA !== '-' ? parseFloat(String(rawA)) : -1;
+        const numB = rawB !== null && rawB !== undefined && rawB !== '' && rawB !== '-' ? parseFloat(String(rawB)) : -1;
+        res = numA - numB;
+      } else if (sortField === 'lisan') {
+        const rawA = curA.lisan !== undefined && curA.lisan !== '' ? curA.lisan : a.nilai_lisan;
+        const rawB = curB.lisan !== undefined && curB.lisan !== '' ? curB.lisan : b.nilai_lisan;
         const numA = rawA !== null && rawA !== undefined && rawA !== '' && rawA !== '-' ? parseFloat(String(rawA)) : -1;
         const numB = rawB !== null && rawB !== undefined && rawB !== '' && rawB !== '-' ? parseFloat(String(rawB)) : -1;
         res = numA - numB;
@@ -399,6 +410,7 @@ export default function PenilaianRaportPage() {
         m.jenis_kelamin || '',
         String(m.kehadiran_persen ?? ''),
         String(cur.harian ?? m.nilai_harian ?? ''),
+        String(cur.lisan ?? m.nilai_lisan ?? ''),
         String(cur.uas ?? m.nilai_uas ?? ''),
         String(cur.akhir ?? m.nilai_akhir ?? ''),
         String(cur.predikat ?? m.predikat ?? ''),
@@ -607,13 +619,14 @@ export default function PenilaianRaportPage() {
             // Abaikan baris residu lama (seluruh skor 0/kosong tanpa predikat A–E dan tanpa catatan)
             const isResidual = isResidualZeroScoreRow(m);
             const h = !isResidual && !isEmptyScoreVal(m.nilai_harian) ? String(m.nilai_harian) : '';
+            const l = !isResidual && !isEmptyScoreVal(m.nilai_lisan) ? String(m.nilai_lisan) : '';
             const a = !isResidual && !isEmptyScoreVal(m.nilai_uas) ? String(m.nilai_uas) : '';
             let finalVal = !isResidual && !isEmptyScoreVal(m.nilai_akhir) ? String(m.nilai_akhir) : '';
             let pred = !isResidual ? (m.predikat || '') : '';
 
             // Jika belum ada nilai akhir tersimpan tetapi komponen terisi, hitung preview
-            if (!finalVal && (h || a)) {
-              const autoFinal = calcNilaiAkhir({ harian: h, uas: a });
+            if (!finalVal && (h || l || a)) {
+              const autoFinal = calcNilaiAkhir({ harian: h, lisan: l, uas: a });
               if (autoFinal !== null) {
                 finalVal = String(autoFinal);
                 pred = autoFinal === 0 ? 'E' : calcPredikat(autoFinal);
@@ -625,6 +638,7 @@ export default function PenilaianRaportPage() {
 
             initialScores[m.murid_id] = {
               harian: h,
+              lisan: l,
               uas: a,
               akhir: finalVal,
               predikat: pred,
@@ -740,15 +754,16 @@ export default function PenilaianRaportPage() {
   }, [activeTab, selectedMuridId, semester, tahunAjaran]);
 
   // Handle Score Input dengan otomatisasi sekaligus fleksibilitas manual override
-  const handleScoreChange = (muridId: number, field: 'harian' | 'uas' | 'akhir' | 'predikat' | 'catatan', val: string) => {
+  const handleScoreChange = (muridId: number, field: 'harian' | 'lisan' | 'uas' | 'akhir' | 'predikat' | 'catatan', val: string) => {
     setScores(prev => {
-      const existing = prev[muridId] || { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
+      const existing = prev[muridId] || { harian: '', lisan: '', uas: '', akhir: '', predikat: '', catatan: '' };
       const updated = { ...existing, [field]: val };
 
-      // Jika yang diubah adalah komponen Harian atau UAS, hitung otomatis nilai akhir & predikat (50% / 50%)
-      if (field === 'harian' || field === 'uas') {
+      // Jika yang diubah adalah komponen Harian, Lisan, atau UAS, hitung otomatis nilai akhir & predikat (rata-rata seimbang tanpa UTS)
+      if (field === 'harian' || field === 'lisan' || field === 'uas') {
         const autoFinal = calcNilaiAkhir({
           harian: updated.harian,
+          lisan: updated.lisan,
           uas: updated.uas,
         });
 
@@ -784,10 +799,11 @@ export default function PenilaianRaportPage() {
     setSaveSuccessMsg('');
     try {
       const payloadScores = muridList.map(m => {
-        const s = scores[m.murid_id] || { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
+        const s = scores[m.murid_id] || { harian: '', lisan: '', uas: '', akhir: '', predikat: '', catatan: '' };
         return {
           murid_id: m.murid_id,
           nilai_harian: s.harian !== '' ? s.harian : null,
+          nilai_lisan: s.lisan !== '' ? s.lisan : null,
           nilai_uas: s.uas !== '' ? s.uas : null,
           nilai_akhir: s.akhir !== '' ? s.akhir : null,
           predikat: s.predikat || null,
@@ -883,7 +899,7 @@ export default function PenilaianRaportPage() {
   );
 
   const renderSantriRow = (m: any, idx: number) => {
-    const cur = scores[m.murid_id] || { harian: '', uas: '', akhir: '', predikat: '', catatan: '' };
+    const cur = scores[m.murid_id] || { harian: '', lisan: '', uas: '', akhir: '', predikat: '', catatan: '' };
     const fotoUrl = getFotoUrl(m.foto);
 
     return (
@@ -981,6 +997,9 @@ export default function PenilaianRaportPage() {
             <td className="py-3 px-2 text-center font-semibold text-gray-700 dark:text-gray-300">
               {cur.harian !== '' ? cur.harian : '-'}
             </td>
+            <td className="py-3 px-2 text-center font-semibold text-amber-700 dark:text-amber-300">
+              {cur.lisan !== '' ? cur.lisan : '-'}
+            </td>
             <td className="py-3 px-2 text-center font-semibold text-gray-700 dark:text-gray-300">
               {cur.uas !== '' ? cur.uas : '-'}
             </td>
@@ -1015,6 +1034,18 @@ export default function PenilaianRaportPage() {
                 value={cur.harian}
                 onChange={(e) => handleScoreChange(m.murid_id, 'harian', e.target.value)}
                 placeholder="0"
+                className="w-16 sm:w-18 text-center py-1.5 px-2 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700 font-semibold text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs"
+              />
+            </td>
+            <td className="py-2 px-2 text-center">
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="any"
+                value={cur.lisan || ''}
+                onChange={(e) => handleScoreChange(m.murid_id, 'lisan', e.target.value)}
+                placeholder="-"
                 className="w-16 sm:w-18 text-center py-1.5 px-2 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700 font-semibold text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs"
               />
             </td>
@@ -1118,7 +1149,7 @@ export default function PenilaianRaportPage() {
               Penilaian &amp; Raport Digital
             </h1>
             <p className="text-amber-100/80 text-xs sm:text-sm mt-1 max-w-xl mx-auto md:mx-0">
-              Pusat input nilai Harian &amp; UAS, tampilan Matriks Kelas, otomatisasi rekap presensi &amp; kedisiplinan, serta cetak lembar raport resmi santri.
+              Pusat input nilai Harian, Lisan &amp; UAS, tampilan Matriks Kelas, otomatisasi rekap presensi &amp; kedisiplinan, serta cetak lembar raport resmi santri.
             </p>
           </div>
 
@@ -1280,7 +1311,7 @@ export default function PenilaianRaportPage() {
               <div className="px-4 pb-4 text-xs text-amber-900 dark:text-amber-200">
                 <ol className="list-decimal list-inside space-y-1 text-amber-800/90 dark:text-amber-300/90 pl-1 leading-relaxed">
                   <li>Pilih <strong>Kelas Madin</strong> dan <strong>Mata Pelajaran</strong> pada filter di bawah, atau beralih ke sub-tab <strong>Matriks Kelas</strong> untuk mengisi seluruh mapel sekaligus dalam satu grid.</li>
-                  <li>Ketik nilai pada kolom <strong>Harian (50%)</strong> dan <strong>UAS (50%)</strong>. Nilai Akhir &amp; Predikat terhitung otomatis seketika, dan dapat diedit manual bila diperlukan.</li>
+                  <li>Ketik nilai pada kolom <strong>Harian</strong>, <strong>Ujian Lisan</strong> (opsional), dan <strong>UAS</strong>. Nilai Akhir dihitung dari rata-rata seimbang komponen yang terisi (50%/50% jika Lisan kosong, atau dibagi 3 jika Lisan diisi), dan tetap dapat diedit manual bila diperlukan.</li>
                   <li>Klik tombol <strong>&quot;Simpan Semua Nilai&quot;</strong> di kanan atas tabel untuk menyimpan seluruh nilai santri sekelas sekaligus.</li>
                   <li>Beralih ke tab <strong>&quot;Raport Santri&quot;</strong> untuk melihat atau mencetak lembar raport resmi yang telah terintegrasi dengan data presensi dan kedisiplinan santri.</li>
                 </ol>
@@ -1448,7 +1479,7 @@ export default function PenilaianRaportPage() {
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 lg:mt-0.5 max-w-xl mx-auto lg:mx-0">
                   {isLegerMode
                     ? 'Mode Leger Kolektif: Menampilkan rata-rata akumulasi nilai santri & presensi seluruh sesi dari semua mata pelajaran kelas ini.'
-                    : 'Kalkulasi otomatis: 50% Harian + 50% UAS. Nilai Akhir & Predikat fleksibel dapat diubah manual.'}
+                    : 'Kalkulasi otomatis: rata-rata seimbang Harian, Lisan (opsional), dan UAS — tanpa UTS. Nilai Akhir & Predikat fleksibel dapat diubah manual.'}
                 </p>
               </div>
 
@@ -1695,7 +1726,28 @@ export default function PenilaianRaportPage() {
                               )}
                             </div>
                             <span className="text-[10px] font-normal text-gray-500 dark:text-gray-400">
-                              {isLegerMode ? '(Rerata)' : '(50%)'}
+                              {isLegerMode ? '(Rerata)' : '(50%/33%)'}
+                            </span>
+                          </div>
+                        </th>
+
+                        {/* Kolom Ujian Lisan */}
+                        <th
+                          onClick={() => handleSort('lisan')}
+                          className="py-2.5 px-2 min-w-[78px] text-center cursor-pointer select-none hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors whitespace-nowrap"
+                          title="Klik untuk mengurutkan Nilai Ujian Lisan"
+                        >
+                          <div className="flex flex-col items-center justify-center leading-tight">
+                            <div className="inline-flex items-center gap-1">
+                              <span>Lisan</span>
+                              {sortField === 'lisan' ? (
+                                sortOrder === 'asc' ? <ArrowUp size={12} className="text-amber-600 dark:text-amber-400" /> : <ArrowDown size={12} className="text-amber-600 dark:text-amber-400" />
+                              ) : (
+                                <ArrowUpDown size={11} className="opacity-30" />
+                              )}
+                            </div>
+                            <span className="text-[10px] font-normal text-amber-600 dark:text-amber-400">
+                              {isLegerMode ? '(Rerata)' : '(Opsional)'}
                             </span>
                           </div>
                         </th>
@@ -1716,7 +1768,7 @@ export default function PenilaianRaportPage() {
                               )}
                             </div>
                             <span className="text-[10px] font-normal text-gray-500 dark:text-gray-400">
-                              {isLegerMode ? '(Rerata)' : '(50%)'}
+                              {isLegerMode ? '(Rerata)' : '(50%/33%)'}
                             </span>
                           </div>
                         </th>
@@ -1792,7 +1844,7 @@ export default function PenilaianRaportPage() {
                     <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                       {filteredAndSortedMurid.length === 0 ? (
                         <tr>
-                          <td colSpan={11} className="py-10 text-center text-gray-500 dark:text-gray-400">
+                          <td colSpan={12} className="py-10 text-center text-gray-500 dark:text-gray-400">
                             <AlertCircle size={24} className="mx-auto text-amber-500 mb-2" />
                             <p className="font-semibold text-xs sm:text-sm">Tidak ditemukan data santri yang cocok dengan &quot;{searchQuery}&quot;</p>
                             <button
@@ -1814,7 +1866,7 @@ export default function PenilaianRaportPage() {
                                 className="bg-amber-50/90 dark:bg-amber-950/40 border-y border-amber-200 dark:border-amber-800/60 cursor-pointer hover:bg-amber-100/80 dark:hover:bg-amber-900/50 transition-colors select-none"
                                 title={isCollapsed ? 'Klik untuk membuka daftar santri kelas ini' : 'Klik untuk menutup daftar santri kelas ini'}
                               >
-                                <td colSpan={11} className="py-2.5 px-4">
+                                <td colSpan={12} className="py-2.5 px-4">
                                   <KelasGroupHeaderContent
                                     namaKelas={sec.namaKelas}
                                     count={sec.items.length}
@@ -2055,10 +2107,11 @@ export default function PenilaianRaportPage() {
                       </div>
 
                       {/* Baris Input Nilai */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
                         {([
-                          { field: 'nilai_harian', label: 'Harian (50%)', placeholder: '0' },
-                          { field: 'nilai_uas', label: 'UAS (50%)', placeholder: '0' },
+                          { field: 'nilai_harian', label: 'Harian', placeholder: '0' },
+                          { field: 'nilai_lisan', label: 'Lisan', placeholder: '-' },
+                          { field: 'nilai_uas', label: 'UAS', placeholder: '0' },
                         ] as const).map(({ field, label, placeholder }) => (
                           <div key={field}>
                             <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">{label}</label>

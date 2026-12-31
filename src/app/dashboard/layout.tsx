@@ -954,8 +954,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         </div>
                       </li>
                       <li>
-                        <Link href="/dashboard/tabel-jadwal" onClick={() => setShowSidebar(false)} className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${pathname === '/dashboard/tabel-jadwal' ? 'bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-400 font-bold' : 'hover:bg-teal-50 dark:hover:bg-teal-900/20 text-teal-600 dark:text-teal-400 font-bold'}`}>
-                          <CalendarDays size={18} /> <span className="text-sm">Tabel Jadwal</span>
+                        <Link href="/dashboard/jadwal" onClick={() => setShowSidebar(false)} className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${(pathname === '/dashboard/jadwal' || pathname === '/dashboard/tabel-jadwal') ? 'bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-400 font-bold' : 'hover:bg-teal-50 dark:hover:bg-teal-900/20 text-teal-600 dark:text-teal-400 font-bold'}`}>
+                          <CalendarDays size={18} /> <span className="text-sm">Jadwal &amp; Tabel Grid</span>
                         </Link>
                       </li>
                       <li>
@@ -1112,13 +1112,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                               </span>
                               <div className="flex-1 h-[1px] bg-gray-200/70 dark:bg-gray-700/50"></div>
                             </div>
-                          </li>
-                        )}
-                        {(['admin', 'staff', 'pengurus_asrama'].includes(userRoleLower) || isPengasuhRole) && (
-                          <li>
-                            <Link href="/dashboard/jadwal" onClick={() => setShowSidebar(false)} className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${pathname === '/dashboard/jadwal' ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-bold' : 'hover:bg-blue-50 dark:hover:bg-blue-900/20 text-blue-600 dark:text-blue-400 font-bold'}`}>
-                              <Calendar size={18} /> <span className="text-sm">Kelola Jadwal</span>
-                            </Link>
                           </li>
                         )}
                         {(['admin', 'staff', 'pengurus_asrama', 'guru'].includes(userRoleLower) || isPengasuhRole) && (

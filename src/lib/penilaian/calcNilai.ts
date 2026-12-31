@@ -89,9 +89,10 @@ export function parseClampedScore(v: unknown): number {
 }
 
 /**
- * Kalkulasi otomatis Nilai Akhir (50% Harian + 50% UAS):
- * - Jika Harian dan UAS keduanya terisi: rata-rata seimbang 50% Harian + 50% UAS
- * - Jika hanya salah satu yang terisi: gunakan komponen yang terisi agar nilai sementara tidak anjlok setengahnya
+ * Kalkulasi otomatis Nilai Akhir tanpa UTS (rata-rata seimbang komponen aktif yang terisi):
+ * - Jika Harian, Lisan, dan UAS terisi: (H + L + U) / 3
+ * - Jika hanya Harian dan UAS terisi (mapel non-lisan): (H + U) / 2 (50% / 50%)
+ * - Jika baru sebagian terisi: rata-rata dari komponen yang terisi agar nilai sementara tidak anjlok
  */
 export function calcNilaiAkhir(params: {
   harian: unknown;
@@ -99,18 +100,14 @@ export function calcNilaiAkhir(params: {
   uts?: unknown;
   uas: unknown;
 }): number | null {
-  const hasH = !isEmptyScoreVal(params.harian);
-  const hasA = !isEmptyScoreVal(params.uas);
+  const values: number[] = [];
+  if (!isEmptyScoreVal(params.harian)) values.push(parseClampedScore(params.harian));
+  if (!isEmptyScoreVal(params.lisan)) values.push(parseClampedScore(params.lisan));
+  if (!isEmptyScoreVal(params.uas)) values.push(parseClampedScore(params.uas));
 
-  if (!hasH && !hasA) return null;
-
-  const h = hasH ? parseClampedScore(params.harian) : 0;
-  const a = hasA ? parseClampedScore(params.uas) : 0;
-
-  if (hasH && hasA) {
-    return Math.round(((h + a) * 0.5) * 100) / 100;
-  }
-  return Math.round((hasH ? h : a) * 100) / 100;
+  if (values.length === 0) return null;
+  const sum = values.reduce((acc, v) => acc + v, 0);
+  return Math.round((sum / values.length) * 100) / 100;
 }
 
 export const DEFAULT_PENGATURAN_NILAI = {
