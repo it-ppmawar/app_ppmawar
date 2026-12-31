@@ -114,7 +114,14 @@ export default function PenilaianMatrixView({
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyIncomplete, setOnlyIncomplete] = useState(false);
   const [selectedMapelKeys, setSelectedMapelKeys] = useState<string[]>([]);
-  const [zoomPhoto, setZoomPhoto] = useState<{ url: string; nama: string } | null>(null);
+  const [zoomPhoto, setZoomPhoto] = useState<{
+    url: string;
+    nama: string;
+    nis?: string;
+    kelas?: string;
+    hadir?: number;
+    failed?: boolean;
+  } | null>(null);
   const matrixCardRef = useRef<HTMLDivElement>(null);
 
   // Modal Detail Sel (edit lengkap Harian, UAS, Akhir, Predikat, Catatan + Hapus)
@@ -1114,16 +1121,23 @@ export default function PenilaianMatrixView({
                         isRowMatch ? 'bg-amber-50/70 dark:bg-amber-950/30' : ''
                       }`}
                     >
-                      {/* Kolom Foto (sticky kiri di HP & desktop, klik untuk zoom layar penuh) */}
+                      {/* Kolom Foto (sticky kiri di HP & desktop, klik untuk lihat foto/inisial & nama lengkap layar penuh) */}
                       <td className="sticky left-0 z-10 bg-white dark:bg-gray-800 py-2 px-2 text-center border-r border-gray-200 dark:border-gray-700 w-[50px] min-w-[50px] max-w-[50px]">
                         <button
                           type="button"
-                          onClick={() => fotoSrc && setZoomPhoto({ url: fotoSrc, nama: m.nama })}
-                          className={`w-8 h-8 rounded-full overflow-hidden shrink-0 border border-gray-200 dark:border-gray-700 relative inline-flex items-center justify-center text-white text-[10px] font-bold ${
-                            fotoSrc ? 'cursor-pointer hover:opacity-85 hover:scale-105 active:scale-95 transition-all' : ''
-                          }`}
+                          onClick={() =>
+                            setZoomPhoto({
+                              url: fotoSrc,
+                              nama: m.nama,
+                              nis: m.nis,
+                              kelas: m.nama_kelas || selectedKelasInfo?.nama_kelas,
+                              hadir: m.kehadiran_persen ?? 100,
+                              failed: !fotoSrc,
+                            })
+                          }
+                          className="w-8 h-8 rounded-full overflow-hidden shrink-0 border border-gray-200 dark:border-gray-700 relative inline-flex items-center justify-center text-white text-[10px] font-bold cursor-pointer hover:opacity-85 hover:scale-105 active:scale-95 transition-all"
                           style={{ backgroundColor: getAvatarColor(m.nama) }}
-                          title={fotoSrc ? 'Klik untuk memperbesar foto' : m.nama}
+                          title={`Klik untuk melihat foto & nama lengkap: ${m.nama}`}
                         >
                           <span>{getInitials(m.nama)}</span>
                           {fotoSrc && (
@@ -1674,29 +1688,53 @@ export default function PenilaianMatrixView({
         onDownload={() => handleExportPdf(false)}
       />
 
-      {/* Modal Zoom Foto Santri Layar Penuh */}
+      {/* Modal Zoom Foto / Inisial & Identitas Santri Layar Penuh */}
       {zoomPhoto && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm cursor-zoom-out"
           onClick={() => setZoomPhoto(null)}
         >
           <div
-            className="relative max-w-3xl max-h-[90vh] flex flex-col items-center gap-2"
+            className="relative max-w-sm sm:max-w-md w-full max-h-[90vh] flex flex-col items-center gap-3"
             onClick={e => e.stopPropagation()}
           >
-            <img
-              src={zoomPhoto.url}
-              alt={zoomPhoto.nama}
-              className="max-w-full max-h-[82vh] object-contain rounded-2xl shadow-2xl border border-white/15"
-            />
-            <span className="text-white text-xs sm:text-sm font-bold bg-black/60 px-3 py-1 rounded-full">
-              {zoomPhoto.nama}
-            </span>
+            {zoomPhoto.url && !zoomPhoto.failed ? (
+              <img
+                src={zoomPhoto.url}
+                alt={zoomPhoto.nama}
+                onError={() => setZoomPhoto(prev => (prev ? { ...prev, failed: true } : prev))}
+                className="max-w-full max-h-[70vh] object-contain rounded-2xl shadow-2xl border border-white/15 bg-white"
+              />
+            ) : (
+              <div className="w-full py-10 px-6 rounded-3xl bg-gray-900/90 border border-white/15 shadow-2xl flex flex-col items-center justify-center gap-3">
+                <div
+                  className="w-40 h-40 sm:w-48 sm:h-48 rounded-full flex items-center justify-center text-white text-5xl sm:text-6xl font-black shadow-xl border-4 border-white/20 select-none"
+                  style={{ backgroundColor: getAvatarColor(zoomPhoto.nama) }}
+                >
+                  {getInitials(zoomPhoto.nama)}
+                </div>
+                <span className="text-[11px] font-semibold text-gray-300/90">
+                  Belum ada foto santri
+                </span>
+              </div>
+            )}
+
+            <div className="w-full text-center bg-black/65 border border-white/15 rounded-2xl px-4 py-2.5 space-y-0.5">
+              <div className="text-white text-sm sm:text-base font-black tracking-wide leading-snug">
+                {zoomPhoto.nama}
+              </div>
+              <div className="text-[11px] font-mono text-gray-300 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+                <span>NIS: {zoomPhoto.nis || '-'}</span>
+                {zoomPhoto.kelas && <span>· {zoomPhoto.kelas}</span>}
+                {zoomPhoto.hadir !== undefined && <span>· Hadir {zoomPhoto.hadir}%</span>}
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={() => setZoomPhoto(null)}
               className="absolute -top-3 -right-3 bg-white text-black rounded-full w-8 h-8 flex items-center justify-center font-bold hover:scale-110 transition-transform shadow-lg cursor-pointer"
-              aria-label="Tutup foto"
+              aria-label="Tutup pratinjau santri"
             >
               ✕
             </button>
