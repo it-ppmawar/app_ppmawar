@@ -41,6 +41,8 @@ export default function TabelJadwalView({ embedded = false }: { embedded?: boole
 
   // Global search highlight state
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedGuruFilterIds, setSelectedGuruFilterIds] = useState<number[]>([]);
+  const gridContainerRef = useRef<HTMLDivElement>(null);
 
   // Primary Tab: quran | madin | kegiatan
   const [activeTab, setActiveTab] = useState<'quran' | 'madin' | 'kegiatan'>('quran');
@@ -107,6 +109,20 @@ export default function TabelJadwalView({ embedded = false }: { embedded?: boole
       setLevelTab('WUSTHO');
     }
   }, [genderMode]);
+
+  // Reset filter guru terpilih saat kategori / filter utama berubah
+  useEffect(() => {
+    setSelectedGuruFilterIds([]);
+  }, [activeTab, genderMode, levelTab, activeAsrama, kegiatanLevelTab, waktuFilter]);
+
+  const toggleGuruFilter = (guruId: number) => {
+    setSelectedGuruFilterIds(prev =>
+      prev.includes(guruId) ? prev.filter(id => id !== guruId) : [...prev, guruId]
+    );
+    if (gridContainerRef.current) {
+      gridContainerRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
 
   // Initial Data Fetching
   useEffect(() => {
@@ -1009,6 +1025,25 @@ export default function TabelJadwalView({ embedded = false }: { embedded?: boole
       </div>
 
       {/* Main Grid Table */}
+      <div ref={gridContainerRef} className="scroll-mt-20 space-y-2.5">
+      {selectedGuruFilterIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2 px-4 py-2.5 rounded-2xl bg-green-50 dark:bg-green-950/40 border border-green-300 dark:border-green-800 text-xs">
+          <span className="font-bold text-green-800 dark:text-green-300">
+            Filter Pengampu Aktif:{' '}
+            {sortedGurus
+              .filter(g => selectedGuruFilterIds.includes(g.id))
+              .map(g => `${teacherCodeMap[g.id] || '?'} (${g.nama})`)
+              .join(', ')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedGuruFilterIds([])}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-green-600 hover:bg-green-700 text-white font-bold text-[11px] cursor-pointer"
+          >
+            <X size={12} /> Tampilkan Semua
+          </button>
+        </div>
+      )}
       {loading ? (
         <div className="text-center py-12 text-gray-500 dark:text-gray-400 font-medium">
           Membuat spreadsheet jadwal...
@@ -1062,7 +1097,16 @@ export default function TabelJadwalView({ embedded = false }: { embedded?: boole
 
               {/* Body */}
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {activeRows.map((rowItem) => {
+                {activeRows
+                  .filter(rowItem => {
+                    if (selectedGuruFilterIds.length === 0) return true;
+                    return DAYS.some(hari => {
+                      if (activeTab === 'madin' && hari === 'Senin') return false;
+                      const list = schedulesMap[`${hari}_${rowItem.id}`] || [];
+                      return list.some(sch => selectedGuruFilterIds.includes(sch.guru_id));
+                    });
+                  })
+                  .map((rowItem) => {
                   return (
                     <tr
                       key={rowItem.id}
@@ -1079,7 +1123,13 @@ export default function TabelJadwalView({ embedded = false }: { embedded?: boole
 
                       {/* Day cells */}
                       {DAYS.map((hari) => {
-                        const schedule = getCellSchedule(hari, rowItem.id);
+                        const rawSchedule = getCellSchedule(hari, rowItem.id);
+                        const schedule =
+                          selectedGuruFilterIds.length === 0
+                            ? rawSchedule
+                            : (schedulesMap[`${hari}_${rowItem.id}`] || []).find(sch =>
+                                selectedGuruFilterIds.includes(sch.guru_id)
+                              ) || null;
                         const teacherCode = schedule ? teacherCodeMap[schedule.guru_id] || '?' : '';
                         const isSeninMadin = activeTab === 'madin' && hari === 'Senin';
 
@@ -1156,13 +1206,29 @@ export default function TabelJadwalView({ embedded = false }: { embedded?: boole
           </div>
         </div>
       )}
+      </div>
 
-      {/* Teacher Codes Panel */}
+      {/* Teacher Codes Panel (klik untuk menampilkan jadwal guru terpilih saja) */}
       <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 border border-gray-100 dark:border-gray-700 shadow-sm space-y-4">
-        <h3 className="text-sm font-extrabold text-gray-800 dark:text-gray-200 border-b border-gray-100 dark:border-gray-700 pb-3 flex items-center gap-2">
-          <User size={18} className="text-green-600 dark:text-green-400" />
-          <span>KODE GURU & ASATIDZAH</span>
-        </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 dark:border-gray-700 pb-3">
+          <h3 className="text-sm font-extrabold text-gray-800 dark:text-gray-200 flex items-center justify-center sm:justify-start gap-2">
+            <User size={18} className="text-green-600 dark:text-green-400" />
+            <span>KODE GURU & ASATIDZAH</span>
+          </h3>
+          {selectedGuruFilterIds.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setSelectedGuruFilterIds([])}
+              className="inline-flex items-center justify-center gap-1 px-3 py-1 rounded-full bg-green-100 hover:bg-green-200 dark:bg-green-950/60 text-green-800 dark:text-green-300 text-xs font-bold cursor-pointer self-center sm:self-auto"
+            >
+              <X size={12} /> Tampilkan Semua Guru
+            </button>
+          ) : (
+            <span className="text-[11px] text-gray-400 font-medium text-center sm:text-right">
+              Ketuk kartu guru untuk menampilkan jadwal yang sesuai saja
+            </span>
+          )}
+        </div>
         {sortedGurus.length === 0 ? (
           <p className="text-gray-500 text-xs dark:text-gray-400">Belum ada data guru pengajar.</p>
         ) : (
@@ -1180,19 +1246,31 @@ export default function TabelJadwalView({ embedded = false }: { embedded?: boole
               .map((g) => {
               const code = teacherCodeMap[g.id];
               if (!code) return null;
+              const isSelected = selectedGuruFilterIds.includes(g.id);
               return (
-                <div
+                <button
                   key={g.id}
-                  className="flex items-center gap-2.5 bg-gray-50 dark:bg-gray-700/40 p-2.5 rounded-xl border border-gray-200/40 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700/80 transition-colors"
+                  type="button"
+                  onClick={() => toggleGuruFilter(g.id)}
+                  className={`text-left flex items-center gap-2.5 p-2.5 rounded-xl border transition-all cursor-pointer active:scale-[0.98] ${
+                    isSelected
+                      ? 'bg-green-50 dark:bg-green-950/50 border-green-500 ring-2 ring-green-400/50 shadow-sm'
+                      : 'bg-gray-50 dark:bg-gray-700/40 border-gray-200/40 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700/80 hover:border-green-400'
+                  }`}
                 >
-                  <span className="flex items-center justify-center shrink-0 font-extrabold rounded-lg bg-green-500 text-white text-[10px] shadow-sm whitespace-nowrap px-2 h-7 min-w-[28px]">
+                  <span
+                    className={`flex items-center justify-center shrink-0 font-extrabold rounded-lg text-white text-[10px] shadow-sm whitespace-nowrap px-2 h-7 min-w-[28px] ${
+                      isSelected ? 'bg-green-700' : 'bg-green-500'
+                    }`}
+                  >
                     {code}
                   </span>
-                  <div className="leading-tight min-w-0">
+                  <div className="leading-tight min-w-0 flex-1">
                     <p className="font-bold text-gray-800 dark:text-gray-200 truncate text-xs">{g.nama}</p>
                     <p className="text-[9px] text-gray-400 mt-0.5">ID: {g.id}</p>
                   </div>
-                </div>
+                  {isSelected && <Check size={15} className="text-green-600 dark:text-green-400 shrink-0" />}
+                </button>
               );
             })}
           </div>

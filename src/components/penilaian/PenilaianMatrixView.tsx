@@ -113,6 +113,9 @@ export default function PenilaianMatrixView({
   const [scoreMode, setScoreMode] = useState<MatrixScoreMode>('akhir');
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyIncomplete, setOnlyIncomplete] = useState(false);
+  const [selectedMapelKeys, setSelectedMapelKeys] = useState<string[]>([]);
+  const [zoomPhoto, setZoomPhoto] = useState<{ url: string; nama: string } | null>(null);
+  const matrixCardRef = useRef<HTMLDivElement>(null);
 
   // Modal Detail Sel (edit lengkap Harian, UAS, Akhir, Predikat, Catatan + Hapus)
   const [detailTarget, setDetailTarget] = useState<{
@@ -169,6 +172,10 @@ export default function PenilaianMatrixView({
         setJenjangTab(prev => (prev === 'ALL' ? 'ALL' : sel.jenjang));
       }
       setMapels(json.mapels || []);
+      setSelectedMapelKeys(prev => {
+        const nextSet = new Set<string>((json.mapels || []).map((mp: MatrixMapelCol) => mp.key));
+        return prev.filter(k => nextSet.has(k));
+      });
       setMurids(json.murids || []);
       setCells(json.cells || {});
       setDirtyMap({});
@@ -650,6 +657,21 @@ export default function PenilaianMatrixView({
     return count > 0 ? (Math.round((sum / count) * 10) / 10).toString() : '-';
   }, [visibleMurids, mapels, cells]);
 
+  const toggleMapelFilter = (key: string) => {
+    setSelectedMapelKeys(prev =>
+      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
+    );
+    if (matrixCardRef.current) {
+      matrixCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+
+  const displayedMapels = useMemo(() => {
+    if (selectedMapelKeys.length === 0) return mapels;
+    const set = new Set(selectedMapelKeys);
+    return mapels.filter(mp => set.has(mp.key));
+  }, [mapels, selectedMapelKeys]);
+
   const modeLabelText =
     scoreMode === 'harian'
       ? 'Harian'
@@ -663,8 +685,8 @@ export default function PenilaianMatrixView({
     <div className="space-y-4">
       {/* 1. Navigasi Kelas Bertingkat (ala Tabel Jadwal foto 2) */}
       <div className="bg-white dark:bg-gray-800 rounded-3xl p-4 sm:p-5 border border-gray-100 dark:border-gray-700 shadow-sm space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+        <div className="flex flex-col items-center text-center sm:flex-row sm:text-left sm:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs font-extrabold uppercase tracking-wider text-gray-500 dark:text-gray-400">
             <Grid3X3 size={15} className="text-amber-600 dark:text-amber-400" />
             <span>Klasifikasi Kelas Madin</span>
             {permissions.role === 'staff' && permissions.wilayah && (
@@ -683,7 +705,7 @@ export default function PenilaianMatrixView({
             type="button"
             onClick={() => fetchMatrix(selectedKelasId)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-xs font-bold text-gray-700 dark:text-gray-200 transition-all cursor-pointer self-start sm:self-auto"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-xs font-bold text-gray-700 dark:text-gray-200 transition-all cursor-pointer self-center sm:self-auto"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
             <span>Muat Ulang</span>
@@ -710,40 +732,42 @@ export default function PenilaianMatrixView({
           </div>
         )}
 
-        {/* Baris 2: Jenjang ULA / WUSTHO / MAK */}
+        {/* Baris 2: Jenjang (Semua Jenjang 1 baris tersendiri di atas ULA / WUSTHO / MAK / LAINNYA) */}
         {availableJenjang.length > 1 && (
-          <div className="flex flex-wrap gap-1.5 bg-gray-50 dark:bg-gray-900/50 p-1 rounded-xl border border-gray-200/50 dark:border-gray-700">
+          <div className="bg-gray-50 dark:bg-gray-900/50 p-1.5 rounded-xl border border-gray-200/50 dark:border-gray-700 space-y-1.5">
             <button
               type="button"
               onClick={() => setJenjangTab('ALL')}
-              className={`flex-1 min-w-[70px] py-1.5 px-3 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${
+              className={`w-full py-2 px-3 text-xs font-extrabold rounded-lg transition-all cursor-pointer text-center ${
                 jenjangTab === 'ALL'
                   ? 'bg-white dark:bg-gray-800 text-amber-700 dark:text-amber-400 shadow-xs border border-amber-200/70 dark:border-amber-700/60'
-                  : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
+                  : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 bg-gray-100/60 dark:bg-gray-800/40'
               }`}
             >
               Semua Jenjang
             </button>
-            {availableJenjang.map(j => (
-              <button
-                key={j}
-                type="button"
-                onClick={() => setJenjangTab(j)}
-                className={`flex-1 min-w-[70px] py-1.5 px-3 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${
-                  jenjangTab === j
-                    ? 'bg-white dark:bg-gray-800 text-amber-700 dark:text-amber-400 shadow-xs border border-amber-200/70 dark:border-amber-700/60'
-                    : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
-                }`}
-              >
-                {j}
-              </button>
-            ))}
+            <div className="grid grid-cols-2 sm:flex gap-1.5">
+              {availableJenjang.map(j => (
+                <button
+                  key={j}
+                  type="button"
+                  onClick={() => setJenjangTab(j)}
+                  className={`flex-1 py-1.5 px-2.5 text-[11px] font-bold rounded-lg transition-all cursor-pointer text-center ${
+                    jenjangTab === j
+                      ? 'bg-white dark:bg-gray-800 text-amber-700 dark:text-amber-400 shadow-xs border border-amber-200/70 dark:border-amber-700/60'
+                      : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
+                  }`}
+                >
+                  {j}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
-        {/* Baris 3: Pil pilih Kelas Spesifik beserta badge progres */}
+        {/* Baris 3: Pil pilih Kelas Spesifik beserta badge progres (rata tengah di HP) */}
         {displayedKelas.length > 0 && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap justify-center sm:justify-start gap-2">
             {displayedKelas.map(k => {
               const active = k.kelas_id === selectedKelasId;
               const pctColor =
@@ -799,19 +823,33 @@ export default function PenilaianMatrixView({
       )}
 
       {/* 2. Panel Grid Matriks Kelas */}
-      <div className="bg-white dark:bg-gray-800 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden">
+      <div ref={matrixCardRef} className="bg-white dark:bg-gray-800 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden scroll-mt-20">
         {/* Header & Tombol Aksi */}
         <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-gray-700 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h3 className="font-extrabold text-gray-800 dark:text-gray-100 text-base sm:text-lg flex items-center flex-wrap gap-2">
-              <span>Matriks Nilai — {selectedKelasInfo?.nama_kelas || 'Pilih Kelas'}</span>
+          <div className="space-y-1 text-center xl:text-left">
+            <h3 className="font-extrabold text-gray-800 dark:text-gray-100 text-base sm:text-lg flex flex-col sm:flex-row items-center justify-center xl:justify-start flex-wrap gap-1.5 sm:gap-2">
+              <span>Matriks Nilai | {selectedKelasInfo?.nama_kelas || 'Pilih Kelas'}</span>
               <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800/60">
                 Harian · Lisan · UAS
               </span>
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              {murids.length} santri · {mapels.length} mata pelajaran · KKM: {kkm}. Ketik langsung seperti Excel (Enter/panah untuk pindah sel), atau klik dua kali / ikon pensil pada sel untuk detail &amp; catatan.
+              {murids.length} santri · {selectedMapelKeys.length > 0 ? `${displayedMapels.length} dari ${mapels.length}` : mapels.length} mata pelajaran · KKM: {kkm}. Ketik langsung seperti Excel (Enter/panah untuk pindah sel), atau klik dua kali / ikon pensil pada sel untuk detail &amp; catatan.
             </p>
+            {selectedMapelKeys.length > 0 && (
+              <div className="pt-1 flex items-center justify-center xl:justify-start gap-1.5 flex-wrap">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-green-100 dark:bg-green-950/60 text-green-800 dark:text-green-300 border border-green-300 dark:border-green-800 text-[10.5px] font-bold">
+                  Filter Mapel: {displayedMapels.map(mp => mp.mata_pelajaran).join(', ')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMapelKeys([])}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-[10.5px] font-bold cursor-pointer"
+                >
+                  <X size={11} /> Tampilkan Semua
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 shrink-0">
@@ -991,14 +1029,258 @@ export default function PenilaianMatrixView({
             <p className="text-sm font-bold">Belum ada mata pelajaran pada jadwal kelas ini.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto overscroll-x-contain max-h-[70vh] overflow-y-auto">
+          <>
+          {/* Tampilan HP (< md): 2 scroll horizontal independen (Nama Santri terpisah dari Mapel/Nilai) */}
+          <div className="md:hidden max-h-[70vh] overflow-y-auto overscroll-x-contain">
+            <div className="flex items-stretch w-full">
+              {/* Panel Kiri: No + Foto + Nama Santri + NIS (scroll horizontal sendiri) */}
+              <div className="w-[168px] shrink-0 overflow-x-auto border-r-2 border-amber-200 dark:border-amber-800/70 bg-white dark:bg-gray-800">
+                <table className="w-max min-w-full border-collapse text-xs">
+                  <thead className="sticky top-0 z-20 bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-200 border-b-2 border-gray-200 dark:border-gray-700">
+                    <tr className="h-[68px]">
+                      <th className="py-2 px-2.5 text-left font-extrabold whitespace-nowrap">
+                        NO · NAMA SANTRI
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                    {visibleMurids.map((m, rIdx) => {
+                      const fotoSrc = getFotoUrl ? getFotoUrl(m.foto || null, m.nis) : '';
+                      const isRowMatch = qLower && (m.nama.toLowerCase().includes(qLower) || (m.nis || '').toLowerCase().includes(qLower));
+                      return (
+                        <tr
+                          key={m.murid_id}
+                          className={`h-[60px] ${isRowMatch ? 'bg-amber-50/70 dark:bg-amber-950/30' : 'bg-white dark:bg-gray-800'}`}
+                        >
+                          <td className="py-1.5 px-2.5 align-middle">
+                            <div className="flex items-center gap-2 whitespace-nowrap">
+                              <span className="text-[11px] font-bold text-gray-400 w-5 text-right shrink-0">{rIdx + 1}.</span>
+                              <button
+                                type="button"
+                                onClick={() => fotoSrc && setZoomPhoto({ url: fotoSrc, nama: m.nama })}
+                                className={`w-7 h-7 rounded-full overflow-hidden shrink-0 border border-gray-200 dark:border-gray-700 relative flex items-center justify-center text-white text-[10px] font-bold ${
+                                  fotoSrc ? 'cursor-pointer active:scale-95' : ''
+                                }`}
+                                style={{ backgroundColor: getAvatarColor(m.nama) }}
+                                title={fotoSrc ? 'Ketuk untuk memperbesar foto' : m.nama}
+                              >
+                                <span>{getInitials(m.nama)}</span>
+                                {fotoSrc && (
+                                  <img
+                                    src={fotoSrc}
+                                    alt={m.nama}
+                                    className="absolute inset-0 w-full h-full object-cover"
+                                    onError={e => { e.currentTarget.style.display = 'none'; }}
+                                  />
+                                )}
+                              </button>
+                              <div className="leading-tight pr-2">
+                                <div className="font-bold text-gray-800 dark:text-gray-100 text-[11.5px] whitespace-nowrap">
+                                  {m.nama}
+                                </div>
+                                <div className="text-[9.5px] font-mono text-gray-400 whitespace-nowrap">
+                                  {m.nis || '-'} · Hadir {m.kehadiran_persen ?? 100}%
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-amber-100/90 dark:bg-amber-950/70 border-t-2 border-amber-300/70 dark:border-amber-800/70 font-extrabold text-amber-950 dark:text-amber-200">
+                    <tr className="h-[44px]">
+                      <td className="px-2.5 text-left whitespace-nowrap">
+                        Rata-rata ({modeLabelText})
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {/* Panel Kanan: Seluruh Mapel + Ringkasan (scroll horizontal sendiri, independen dari panel kiri) */}
+              <div className="flex-1 min-w-0 overflow-x-auto">
+                <table className="w-full border-collapse text-xs">
+                  <thead className="sticky top-0 z-20 bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-200 border-b-2 border-gray-200 dark:border-gray-700">
+                    <tr className="h-[68px]">
+                      {displayedMapels.map(col => {
+                        const isColHighlighted = highlightedMapelKeys.has(col.key);
+                        const stat = columnStats[col.key] || { filled: 0, avg: '-' };
+                        return (
+                          <th
+                            key={col.key}
+                            className={`py-1.5 px-1.5 text-center border-r border-gray-200 dark:border-gray-700 min-w-[92px] max-w-[115px] align-middle ${
+                              isColHighlighted
+                                ? 'bg-amber-200/80 dark:bg-amber-900/60'
+                                : !col.can_edit
+                                  ? 'bg-gray-200/60 dark:bg-gray-800/80'
+                                  : ''
+                            }`}
+                          >
+                            <div className="flex flex-col items-center gap-0.5 leading-tight">
+                              <div className="font-extrabold text-[10.5px] line-clamp-2 break-words flex items-center justify-center gap-0.5">
+                                {!col.can_edit && <Lock size={9} className="shrink-0 text-gray-400" />}
+                                <span>{col.mata_pelajaran}</span>
+                              </div>
+                              <div className="flex items-center justify-center gap-1 flex-wrap">
+                                {col.guru_code && (
+                                  <span className="px-1 py-0.5 rounded bg-green-100 dark:bg-green-900/40 text-green-800 dark:text-green-300 text-[9px] font-black border border-green-200 dark:border-green-800/50">
+                                    {col.guru_code}
+                                  </span>
+                                )}
+                                <span
+                                  className={`px-1 py-0.5 rounded text-[9px] font-bold ${
+                                    stat.filled >= visibleMurids.length && visibleMurids.length > 0
+                                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                      : stat.filled > 0
+                                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                        : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+                                  }`}
+                                >
+                                  {stat.filled}/{visibleMurids.length}
+                                </span>
+                              </div>
+                            </div>
+                          </th>
+                        );
+                      })}
+                      <th className="py-1.5 px-2 text-center font-extrabold border-r border-gray-200 dark:border-gray-700 min-w-[66px] bg-amber-50/90 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 whitespace-nowrap">
+                        Lengkap
+                      </th>
+                      <th className="py-1.5 px-2 text-center font-extrabold border-r border-gray-200 dark:border-gray-700 min-w-[62px] bg-amber-100/90 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200 whitespace-nowrap">
+                        Rerata
+                      </th>
+                      <th className="py-1.5 px-2 text-center font-extrabold min-w-[52px] bg-amber-100/90 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200 whitespace-nowrap">
+                        Pred.
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                    {visibleMurids.map((m, rIdx) => {
+                      const summary = computeMuridMatrixSummary(m.murid_id, mapels, cells);
+                      const isRowMatch = qLower && (m.nama.toLowerCase().includes(qLower) || (m.nis || '').toLowerCase().includes(qLower));
+                      return (
+                        <tr key={m.murid_id} className={`h-[60px] ${isRowMatch ? 'bg-amber-50/40 dark:bg-amber-950/20' : ''}`}>
+                          {displayedMapels.map((col, cIdx) => {
+                            const cell = cells[m.murid_id]?.[col.key] || EMPTY_CELL;
+                            const val = scoreMode === 'harian' ? cell.harian : scoreMode === 'lisan' ? cell.lisan : scoreMode === 'uas' ? cell.uas : cell.akhir;
+                            const isDirty = Boolean(dirtyMap[cellKey(m.murid_id, col.key)]);
+                            const numVal = !isEmptyScoreVal(val) ? Number(val) : NaN;
+                            const isBelowKkm = Number.isFinite(numVal) && numVal < kkm;
+                            const isTuntas = Number.isFinite(numVal) && numVal >= kkm;
+                            const isHighlighted = highlightedMapelKeys.has(col.key);
+
+                            let cellBg = 'bg-white dark:bg-gray-800';
+                            if (!col.can_edit) cellBg = 'bg-gray-50/90 dark:bg-gray-900/50';
+                            else if (isDirty) cellBg = 'bg-blue-50 dark:bg-blue-950/40';
+                            else if (isHighlighted) cellBg = 'bg-amber-50 dark:bg-amber-950/30';
+                            else if (isBelowKkm) cellBg = 'bg-rose-50/60 dark:bg-rose-950/25';
+                            else if (isTuntas) cellBg = 'bg-emerald-50/40 dark:bg-emerald-950/15';
+
+                            return (
+                              <td
+                                key={col.key}
+                                onDoubleClick={() => {
+                                  if (col.can_edit) setDetailTarget({ murid: m, mapel: col, draft: { ...cell } });
+                                }}
+                                className={`p-1 border-r border-gray-100 dark:border-gray-700/80 text-center align-middle ${cellBg}`}
+                              >
+                                <div className="flex items-center justify-center gap-0.5">
+                                  <input
+                                    type="number"
+                                    inputMode="decimal"
+                                    min="0"
+                                    max="100"
+                                    step="any"
+                                    data-matrix-pos={`m-${rIdx}-${cIdx}`}
+                                    value={val}
+                                    disabled={!col.can_edit}
+                                    onChange={e => handleCellInput(m, col, scoreMode, e.target.value)}
+                                    placeholder="-"
+                                    className={`w-12 text-center py-1 px-0.5 rounded-lg text-xs font-extrabold border focus:outline-none ${
+                                      !col.can_edit
+                                        ? 'bg-transparent border-transparent text-gray-500 dark:text-gray-400'
+                                        : isDirty
+                                          ? 'bg-white dark:bg-gray-900 border-blue-400 text-blue-700 dark:text-blue-300'
+                                          : isBelowKkm
+                                            ? 'bg-white/80 dark:bg-gray-900/70 border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300'
+                                            : isTuntas
+                                              ? 'bg-white/80 dark:bg-gray-900/70 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300'
+                                              : 'bg-gray-50/70 dark:bg-gray-900/50 border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-100'
+                                    }`}
+                                  />
+                                  {col.can_edit && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDetailTarget({ murid: m, mapel: col, draft: { ...cell } })}
+                                      className="p-0.5 text-amber-600/80 hover:text-amber-600 rounded cursor-pointer"
+                                      title="Detail nilai"
+                                    >
+                                      <Edit3 size={10} />
+                                    </button>
+                                  )}
+                                </div>
+                                {scoreMode === 'akhir' && cell.predikat && cell.predikat !== '-' && (
+                                  <div className="text-[9px] font-black leading-none mt-0.5 text-gray-500 dark:text-gray-400">
+                                    {cell.predikat}{cell.catatan ? ' •' : ''}
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
+                          <td className="py-1.5 px-1.5 text-center border-r border-gray-200 dark:border-gray-700 bg-amber-50/30 dark:bg-amber-950/15 font-bold">
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
+                                summary.totalMapel > 0 && summary.filledCount >= summary.totalMapel
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : summary.filledCount > 0
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                    : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'
+                              }`}
+                            >
+                              {summary.filledCount}/{summary.totalMapel}
+                            </span>
+                          </td>
+                          <td className="py-1.5 px-1.5 text-center border-r border-gray-200 dark:border-gray-700 bg-amber-50/60 dark:bg-amber-950/25 font-black text-amber-900 dark:text-amber-200">
+                            {summary.average !== null ? summary.average : '-'}
+                          </td>
+                          <td className="py-1.5 px-1.5 text-center bg-amber-50/60 dark:bg-amber-950/25 font-black text-amber-800 dark:text-amber-300">
+                            {summary.predikat}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-amber-100/80 dark:bg-amber-950/60 border-t-2 border-amber-300/70 dark:border-amber-800/70 font-extrabold text-amber-950 dark:text-amber-200">
+                    <tr className="h-[44px]">
+                      {displayedMapels.map(col => (
+                        <td key={col.key} className="px-1 text-center border-r border-amber-200/70 dark:border-amber-800/50">
+                          {columnStats[col.key]?.avg || '-'}
+                        </td>
+                      ))}
+                      <td className="px-1 text-center border-r border-amber-200/70 dark:border-amber-800/50">—</td>
+                      <td className="px-1 text-center border-r border-amber-200/70 dark:border-amber-800/50">
+                        {classAverageFinal}
+                      </td>
+                      <td className="px-1 text-center">
+                        {classAverageFinal !== '-' ? calcPredikatFromInput(classAverageFinal, '-') : '-'}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          {/* Tampilan Desktop (>= md): 1 tabel klasik lega dengan kolom Nama sticky */}
+          <div className="hidden md:block overflow-x-auto overscroll-x-contain max-h-[70vh] overflow-y-auto">
             <table className="w-full border-collapse text-xs">
               <thead className="sticky top-0 z-20 bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-200 border-b-2 border-gray-200 dark:border-gray-700">
                 <tr>
                   <th className="sticky left-0 z-30 bg-gray-100 dark:bg-gray-900 py-2.5 px-3 text-left font-extrabold border-r border-gray-200 dark:border-gray-700 min-w-[230px] max-w-[260px]">
                     NO · NAMA SANTRI
                   </th>
-                  {mapels.map(col => {
+                  {displayedMapels.map(col => {
                     const isColHighlighted = highlightedMapelKeys.has(col.key);
                     const stat = columnStats[col.key] || { filled: 0, avg: '-' };
                     return (
@@ -1069,21 +1351,25 @@ export default function PenilaianMatrixView({
                       <td className="sticky left-0 z-10 bg-white dark:bg-gray-800 py-2 px-3 border-r border-gray-200 dark:border-gray-700">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="text-[11px] font-bold text-gray-400 w-5 text-right shrink-0">{rIdx + 1}.</span>
-                          <div
-                            className="w-7 h-7 rounded-full overflow-hidden shrink-0 border border-gray-200 dark:border-gray-700 relative flex items-center justify-center text-white text-[10px] font-bold"
+                          <button
+                            type="button"
+                            onClick={() => fotoSrc && setZoomPhoto({ url: fotoSrc, nama: m.nama })}
+                            className={`w-7 h-7 rounded-full overflow-hidden shrink-0 border border-gray-200 dark:border-gray-700 relative flex items-center justify-center text-white text-[10px] font-bold ${
+                              fotoSrc ? 'cursor-pointer hover:opacity-85 hover:scale-105 transition-all' : ''
+                            }`}
                             style={{ backgroundColor: getAvatarColor(m.nama) }}
+                            title={fotoSrc ? 'Klik untuk memperbesar foto' : m.nama}
                           >
-                            {fotoSrc ? (
+                            <span>{getInitials(m.nama)}</span>
+                            {fotoSrc && (
                               <img
                                 src={fotoSrc}
                                 alt={m.nama}
-                                className="w-full h-full object-cover"
+                                className="absolute inset-0 w-full h-full object-cover"
                                 onError={e => { e.currentTarget.style.display = 'none'; }}
                               />
-                            ) : (
-                              getInitials(m.nama)
                             )}
-                          </div>
+                          </button>
                           <div className="min-w-0 flex-1 leading-tight">
                             <div className="font-bold text-gray-800 dark:text-gray-100 truncate text-[11.5px]" title={m.nama}>
                               {m.nama}
@@ -1096,7 +1382,7 @@ export default function PenilaianMatrixView({
                       </td>
 
                       {/* Sel Mapel */}
-                      {mapels.map((col, cIdx) => {
+                      {displayedMapels.map((col, cIdx) => {
                         const cell = cells[m.murid_id]?.[col.key] || EMPTY_CELL;
                         const val = scoreMode === 'harian' ? cell.harian : scoreMode === 'lisan' ? cell.lisan : scoreMode === 'uas' ? cell.uas : cell.akhir;
                         const isDirty = Boolean(dirtyMap[cellKey(m.murid_id, col.key)]);
@@ -1203,7 +1489,7 @@ export default function PenilaianMatrixView({
                   <td className="sticky left-0 z-10 bg-amber-100 dark:bg-amber-950 py-2.5 px-3 border-r border-amber-200 dark:border-amber-800 text-left">
                     Rata-rata Kelas ({modeLabelText})
                   </td>
-                  {mapels.map(col => (
+                  {displayedMapels.map(col => (
                     <td key={col.key} className="py-2 px-1 text-center border-r border-amber-200/70 dark:border-amber-800/50">
                       {columnStats[col.key]?.avg || '-'}
                     </td>
@@ -1219,27 +1505,56 @@ export default function PenilaianMatrixView({
               </tfoot>
             </table>
           </div>
+          </>
         )}
       </div>
 
-      {/* 3. Panel Kode Guru & Pengampu Mapel (mengikuti pola Tabel Jadwal foto 2) */}
+      {/* 3. Panel Kode Guru & Pengampu Mapel (klik untuk menyaring kolom mapel) */}
       {mapels.length > 0 && (
         <div className="bg-white dark:bg-gray-800 rounded-3xl p-4 sm:p-5 border border-gray-100 dark:border-gray-700 shadow-sm space-y-3">
-          <h4 className="text-xs sm:text-sm font-extrabold text-gray-800 dark:text-gray-100 flex items-center gap-2 border-b border-gray-100 dark:border-gray-700 pb-2.5">
-            <User size={16} className="text-green-600 dark:text-green-400" />
-            <span>KODE PENGAMPU &amp; PROGRES PER MAPEL</span>
-          </h4>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 dark:border-gray-700 pb-2.5">
+            <h4 className="text-xs sm:text-sm font-extrabold text-gray-800 dark:text-gray-100 flex items-center justify-center sm:justify-start gap-2">
+              <User size={16} className="text-green-600 dark:text-green-400" />
+              <span>KODE PENGAMPU &amp; PROGRES PER MAPEL</span>
+            </h4>
+            <div className="flex items-center justify-center sm:justify-end gap-2">
+              {selectedMapelKeys.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMapelKeys([])}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 text-[11px] font-bold cursor-pointer"
+                >
+                  <X size={12} /> Tampilkan Semua ({mapels.length} Mapel)
+                </button>
+              ) : (
+                <span className="text-[10.5px] text-gray-400 font-medium">
+                  Ketuk kartu mapel untuk menampilkan kolom terkait saja
+                </span>
+              )}
+            </div>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 text-xs">
             {mapels.map(mp => {
               const filled = columnStats[mp.key]?.filled ?? mp.filled_count ?? 0;
               const total = visibleMurids.length || mp.total_santri || 0;
               const pct = total > 0 ? Math.round((filled / total) * 100) : 0;
+              const isSelected = selectedMapelKeys.includes(mp.key);
               return (
-                <div
+                <button
                   key={mp.key}
-                  className="flex items-center gap-2.5 bg-gray-50 dark:bg-gray-900/50 p-2.5 rounded-xl border border-gray-200/60 dark:border-gray-700"
+                  type="button"
+                  onClick={() => toggleMapelFilter(mp.key)}
+                  className={`text-left flex items-center gap-2.5 p-2.5 rounded-xl border transition-all cursor-pointer active:scale-[0.98] ${
+                    isSelected
+                      ? 'bg-green-50 dark:bg-green-950/50 border-green-500 ring-2 ring-green-400/50 shadow-xs'
+                      : 'bg-gray-50 dark:bg-gray-900/50 border-gray-200/60 dark:border-gray-700 hover:border-green-400'
+                  }`}
                 >
-                  <span className="flex items-center justify-center shrink-0 font-extrabold rounded-lg bg-green-600 text-white text-[10px] shadow-2xs px-2 h-7 min-w-[28px]">
+                  <span
+                    className={`flex items-center justify-center shrink-0 font-extrabold rounded-lg text-[10px] shadow-2xs px-2 h-7 min-w-[28px] ${
+                      isSelected ? 'bg-green-700 text-white' : 'bg-green-600 text-white'
+                    }`}
+                  >
                     {mp.guru_code || '*'}
                   </span>
                   <div className="min-w-0 flex-1 leading-tight">
@@ -1251,7 +1566,10 @@ export default function PenilaianMatrixView({
                       {mp.guru_nama || 'Belum diatur'} · <strong>{filled}/{total}</strong> ({pct}%)
                     </div>
                   </div>
-                </div>
+                  {isSelected && (
+                    <CheckCircle size={15} className="text-green-600 dark:text-green-400 shrink-0" />
+                  )}
+                </button>
               );
             })}
           </div>
@@ -1582,6 +1900,36 @@ export default function PenilaianMatrixView({
         onClose={() => setPdfPreview(null)}
         onDownload={() => handleExportPdf(false)}
       />
+
+      {/* Modal Zoom Foto Santri Layar Penuh */}
+      {zoomPhoto && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm cursor-zoom-out"
+          onClick={() => setZoomPhoto(null)}
+        >
+          <div
+            className="relative max-w-3xl max-h-[90vh] flex flex-col items-center gap-2"
+            onClick={e => e.stopPropagation()}
+          >
+            <img
+              src={zoomPhoto.url}
+              alt={zoomPhoto.nama}
+              className="max-w-full max-h-[82vh] object-contain rounded-2xl shadow-2xl border border-white/15"
+            />
+            <span className="text-white text-xs sm:text-sm font-bold bg-black/60 px-3 py-1 rounded-full">
+              {zoomPhoto.nama}
+            </span>
+            <button
+              type="button"
+              onClick={() => setZoomPhoto(null)}
+              className="absolute -top-3 -right-3 bg-white text-black rounded-full w-8 h-8 flex items-center justify-center font-bold hover:scale-110 transition-transform shadow-lg cursor-pointer"
+              aria-label="Tutup foto"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

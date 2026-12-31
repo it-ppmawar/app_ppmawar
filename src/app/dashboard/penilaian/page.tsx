@@ -1255,7 +1255,7 @@ export default function PenilaianRaportPage() {
           {inputViewMode === 'matrix' ? (
             <div className="space-y-4">
               {/* Baris ringkas pilih Semester & Tahun Ajaran untuk Matriks Kelas */}
-              <div className="bg-white dark:bg-gray-800 rounded-2xl p-4 border border-gray-100 dark:border-gray-700 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="bg-white dark:bg-gray-800 rounded-2xl p-3.5 sm:p-4 border border-gray-100 dark:border-gray-700 shadow-sm grid grid-cols-2 gap-2.5 sm:gap-3">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">Semester</label>
                   <select

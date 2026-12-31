@@ -1429,7 +1429,7 @@ function PenilaianInputContent() {
 
         {activeTab === 'input' && inputViewMode === 'matrix' && (
           <div className="space-y-4">
-            <div className="bg-white dark:bg-[#0b1429] border border-slate-200/80 dark:border-gray-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 shadow-xs">
+            <div className="bg-white dark:bg-[#0b1429] border border-slate-200/80 dark:border-gray-800 rounded-2xl p-3.5 sm:p-4 grid grid-cols-2 gap-2.5 sm:gap-3 shadow-xs">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 dark:text-gray-400 mb-1">Semester</label>
                 <select

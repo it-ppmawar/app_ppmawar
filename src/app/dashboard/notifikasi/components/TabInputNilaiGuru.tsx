@@ -457,8 +457,8 @@ export default function TabInputNilaiGuru({
                 </h3>
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+              <div className="col-span-2 sm:col-span-1">
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">Wilayah Madin</label>
                 <select
                   value={kategori}
@@ -591,7 +591,6 @@ export default function TabInputNilaiGuru({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {staffData.map(st => {
                 const { msg, previewUrl, phone, rawPhone, waUrl } = generateStaffWaContent(st);
-                const isCopied = copiedId === st.id;
                 const isSent = Boolean(sentWaIds[st.id]);
                 return (
                   <div
@@ -637,30 +636,23 @@ export default function TabInputNilaiGuru({
                       />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div className="grid grid-cols-3 gap-2 pt-1">
                       <a
                         href={previewUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 min-w-[90px] inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-bold"
+                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-bold whitespace-nowrap"
                       >
-                        <ExternalLink size={12} /> Buka
+                        <ExternalLink size={12} className="shrink-0" /> <span>Buka</span>
                       </a>
                       <button
                         type="button"
-                        onClick={() => handleCopyText(st.id, previewUrl)}
-                        className="flex-1 min-w-[90px] inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold cursor-pointer"
-                      >
-                        {isCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                        {isCopied ? 'Tersalin' : 'Salin Link'}
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => handleCopyText(`${st.id}_msg`, msg)}
-                        className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-bold cursor-pointer"
-                        title="Salin pesan WA"
+                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                        title="Salin pesan WhatsApp lengkap"
                       >
-                        {copiedId === `${st.id}_msg` ? <Check size={12} /> : <MessageCircle size={12} />}
+                        {copiedId === `${st.id}_msg` ? <Check size={12} className="text-emerald-600 shrink-0" /> : <Copy size={12} className="shrink-0" />}
+                        <span>{copiedId === `${st.id}_msg` ? 'Tersalin' : 'Salin Pesan'}</span>
                       </button>
                       <a
                         href={waUrl}
@@ -674,7 +666,7 @@ export default function TabInputNilaiGuru({
                           }
                           setSentWaIds(prev => ({ ...prev, [st.id]: true }));
                         }}
-                        className={`flex-1 min-w-[100px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-[11px] font-bold text-white shadow-xs ${
+                        className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-bold text-white shadow-xs whitespace-nowrap ${
                           phone.length >= 10
                             ? 'bg-emerald-600 hover:bg-emerald-500'
                             : 'bg-gray-400 cursor-not-allowed'
