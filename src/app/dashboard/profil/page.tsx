@@ -144,154 +144,202 @@ export default function ProfilPage() {
     }
   };
 
+  const isPengasuh = !!(user?.is_pengasuh || user?.isPengasuh || user?.role === 'pengasuh');
+  const isPengurusAsrama = !!(user?.is_pengurus_asrama || user?.isPengurusAsrama || user?.role === 'pengurus_asrama');
+  const formattedRole = user?.role ? String(user.role).replace(/_/g, ' ') : '';
+
   return (
-    <div className="max-w-md mx-auto animate-[fadeIn_0.5s_ease-out]">
-      <div className="bg-gradient-to-r from-green-800 to-green-900 rounded-t-3xl p-8 text-white shadow-lg text-center relative">
-        <div className="relative inline-block mt-4">
-          <div className="w-28 h-28 bg-white rounded-full mx-auto flex items-center justify-center border-4 border-white/20 shadow-xl overflow-hidden relative group">
-            {avatar ? (
-              <img src={avatar} alt="Profil" className="w-full h-full object-cover" />
-            ) : (
-              <User size={48} className="text-gray-300" />
-            )}
-            <label className="absolute inset-0 bg-black/50 hidden group-hover:flex flex-col items-center justify-center cursor-pointer transition-all">
-              <Camera size={24} className="text-white mb-1" />
-              <span className="text-[10px] font-bold">Ubah Foto</span>
+    <div className="max-w-lg mx-auto animate-[fadeIn_0.5s_ease-out]">
+      <div className="bg-gradient-to-br from-[#064e3b] to-[#022c22] rounded-3xl shadow-lg border border-green-800/50 overflow-hidden relative transition-colors duration-300">
+        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-green-400 via-emerald-500 to-green-600"></div>
+
+        {/* Hero Identitas */}
+        <div className="px-6 pt-8 pb-6 sm:px-8 text-center relative z-10">
+          <div className="relative inline-block">
+            <div className="w-24 h-24 bg-green-800 rounded-full mx-auto flex items-center justify-center border-4 border-[#064e3b] ring-2 ring-emerald-500/30 shadow-lg overflow-hidden relative group transition-transform hover:scale-105">
+              {avatar ? (
+                <img src={avatar} alt="Profil" className="w-full h-full object-cover" />
+              ) : (
+                <User size={44} className="text-green-300" />
+              )}
+              <label className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 cursor-pointer transition-opacity">
+                <Camera size={20} className="text-white mb-1" />
+                <span className="text-[9px] text-white font-bold uppercase tracking-wide">Ubah Foto</span>
+                <input type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
+              </label>
+            </div>
+            {/* Tombol Kamera Ekstra untuk HP */}
+            <label
+              className="absolute bottom-0 right-0 w-8 h-8 bg-emerald-600 hover:bg-emerald-500 rounded-full flex items-center justify-center border-2 border-[#064e3b] shadow-lg cursor-pointer z-10 sm:hidden transition-colors"
+              aria-label="Ubah Foto Profil"
+            >
+              <Camera size={14} className="text-white" />
               <input type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
             </label>
           </div>
-          {/* Tombol Kamera Ekstra untuk HP */}
-          <label className="absolute bottom-0 right-0 w-8 h-8 bg-green-500 rounded-full flex items-center justify-center border-2 border-white shadow-lg cursor-pointer z-10 sm:hidden">
-            <Camera size={14} className="text-white" />
-            <input type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
-          </label>
-        </div>
-        <h2 className="text-2xl font-bold mt-4 capitalize drop-shadow-sm">{user?.real_name || user?.username || 'Memuat...'}</h2>
-        <p className="text-green-200 text-xs font-medium uppercase tracking-wider mt-1">{user?.role || ''}</p>
-      </div>
-
-      <div className="bg-white dark:bg-gray-800 rounded-b-3xl shadow-md border border-gray-100 dark:border-gray-700 p-6">
-        {!isEditing ? (
-          <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1">Username</label>
-              <div className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-gray-700 dark:text-gray-200 font-medium flex justify-between items-center">
-                {user?.username || '-'}
-                {(user?.role === 'admin' || user?.role === 'staff') && (
-                  <button onClick={() => setIsEditing(true)} className="text-green-600 dark:text-green-400 text-xs font-bold hover:underline">
-                    UBAH
-                  </button>
-                )}
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1">Role / Peran</label>
-              <div className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-gray-700 dark:text-gray-200 font-medium capitalize">
-                {user?.role || '-'}
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1">Keamanan</label>
-              <div className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-3 flex justify-between items-center">
-                <span className="text-gray-500 dark:text-gray-400 font-medium tracking-[0.2em]">••••••••</span>
-                {user?.role !== 'tamu' && (
-                  <button onClick={() => setIsEditing(true)} className="text-green-600 dark:text-green-400 text-xs font-bold hover:underline">
-                    UBAH PASSWORD
-                  </button>
-                )}
-              </div>
-            </div>
-            
-            {/* Keamanan Tambahan: WebAuthn */}
-            {(user?.role === 'guru' || user?.role === 'wali_murid') && (
-              <div>
-                <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1">Biometrik (Sidik Jari / Passkey)</label>
-                <div className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-3 flex justify-between items-center">
-                  <span className="text-gray-600 dark:text-gray-300 font-medium text-sm flex items-center gap-2">
-                    <Fingerprint className="h-4 w-4" /> Login Cepat & Aman
-                  </span>
-                  <button onClick={handleRegisterFingerprint} className={`text-xs font-bold hover:underline px-3 py-1.5 rounded-lg border transition-colors ${
-                    user?.has_fingerprint
-                      ? 'text-blue-700 dark:text-blue-400 bg-blue-100 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800'
-                      : 'text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30 border-green-200 dark:border-green-800'
-                  }`}>
-                    {user?.has_fingerprint ? 'PERBARUI' : 'DAFTARKAN'}
-                  </button>
-                </div>
-              </div>
+          <h2
+            dir="auto"
+            className="text-green-300 font-extrabold mt-4 text-2xl drop-shadow-sm capitalize"
+            style={{ fontFamily: '"Amiri", "Cairo", "Noto Naskh Arabic", system-ui, sans-serif', wordBreak: 'break-word' }}
+          >
+            {user?.real_name || user?.username || 'Memuat...'}
+          </h2>
+          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2">
+            {formattedRole && (
+              <span className="bg-[#022c22]/80 text-green-300 text-[10px] px-3 py-1 rounded-full font-bold border border-green-800/50 uppercase tracking-wide">
+                {formattedRole}
+              </span>
+            )}
+            {isPengasuh && user?.role !== 'pengasuh' && (
+              <span className="bg-emerald-900/80 text-emerald-300 text-[10px] px-3 py-1 rounded-full font-bold border border-emerald-700/50 uppercase tracking-wide">
+                + PENGASUH {user?.asrama ? `(${user.asrama})` : ''}
+              </span>
+            )}
+            {isPengurusAsrama && user?.role !== 'pengurus_asrama' && (
+              <span className="bg-teal-900/80 text-teal-300 text-[10px] px-3 py-1 rounded-full font-bold border border-teal-700/50 uppercase tracking-wide">
+                + PENGURUS {user?.asrama ? `(${user.asrama})` : ''}
+              </span>
             )}
           </div>
-        ) : (
-          <form onSubmit={handleUpdateProfile} className="space-y-4 animate-[fadeIn_0.3s_ease-out]">
-            {(user?.role === 'admin' || user?.role === 'staff') ? (
+        </div>
+
+        <div className="mx-6 sm:mx-8 h-px bg-gradient-to-r from-transparent via-green-500/30 to-transparent" />
+
+        {/* Detail & Pengaturan Akun */}
+        <div className="p-6 sm:p-8 relative z-10">
+          {!isEditing ? (
+            <div className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">Username Baru</label>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-200/75 mb-1.5">Username</label>
+                <div className="w-full bg-[#0f172a]/75 backdrop-blur-sm border border-green-800/50 rounded-2xl px-4 py-3 text-emerald-50 font-medium flex justify-between items-center gap-3">
+                  <span className="truncate">{user?.username || '-'}</span>
+                  {(user?.role === 'admin' || user?.role === 'staff') && (
+                    <button
+                      onClick={() => setIsEditing(true)}
+                      className="text-green-300 hover:text-white bg-green-900/60 hover:bg-emerald-700/70 border border-green-700/50 text-[11px] font-bold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      UBAH
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-200/75 mb-1.5">Role / Peran</label>
+                <div className="w-full bg-[#0f172a]/75 backdrop-blur-sm border border-green-800/50 rounded-2xl px-4 py-3 text-emerald-50 font-medium capitalize">
+                  {formattedRole || '-'}
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-200/75 mb-1.5">Keamanan</label>
+                <div className="w-full bg-[#0f172a]/75 backdrop-blur-sm border border-green-800/50 rounded-2xl px-4 py-3 flex justify-between items-center gap-3">
+                  <span className="text-emerald-200/70 font-medium tracking-[0.2em]">••••••••</span>
+                  {user?.role !== 'tamu' && (
+                    <button
+                      onClick={() => setIsEditing(true)}
+                      className="text-green-300 hover:text-white bg-green-900/60 hover:bg-emerald-700/70 border border-green-700/50 text-[11px] font-bold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      UBAH PASSWORD
+                    </button>
+                  )}
+                </div>
+              </div>
+              
+              {/* Keamanan Tambahan: WebAuthn */}
+              {(user?.role === 'guru' || user?.role === 'wali_murid') && (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-200/75 mb-1.5">Biometrik (Sidik Jari / Passkey)</label>
+                  <div className="w-full bg-[#0f172a]/75 backdrop-blur-sm border border-green-800/50 rounded-2xl px-4 py-3 flex justify-between items-center gap-3">
+                    <span className="text-emerald-50 font-medium text-sm flex items-center gap-2">
+                      <Fingerprint className="h-4 w-4 text-green-300 shrink-0" /> Login Cepat & Aman
+                    </span>
+                    <button
+                      onClick={handleRegisterFingerprint}
+                      className={`text-[11px] font-bold px-3 py-1.5 rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                        user?.has_fingerprint
+                          ? 'text-blue-300 hover:text-white bg-blue-500/15 hover:bg-blue-500/25 border-blue-400/30'
+                          : 'text-green-300 hover:text-white bg-green-900/60 hover:bg-emerald-700/70 border-green-700/50'
+                      }`}
+                    >
+                      {user?.has_fingerprint ? 'PERBARUI' : 'DAFTARKAN'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <form onSubmit={handleUpdateProfile} className="space-y-4 animate-[fadeIn_0.3s_ease-out]">
+              {(user?.role === 'admin' || user?.role === 'staff') ? (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-200/75 mb-1.5">Username Baru</label>
+                  <input 
+                    type="text" 
+                    value={formData.newUsername}
+                    onChange={e => setFormData({...formData, newUsername: e.target.value})}
+                    className="w-full bg-[#0f172a]/80 border border-green-700/60 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/30 rounded-2xl px-4 py-3 text-white placeholder-emerald-200/35 outline-none transition"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-200/55 mb-1.5">Username</label>
+                  <input 
+                    type="text" 
+                    disabled
+                    value={user?.username}
+                    className="w-full bg-[#0f172a]/45 border border-green-900/50 rounded-2xl px-4 py-3 text-emerald-200/50 outline-none cursor-not-allowed"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-200/75 mb-1.5">
+                  Password Baru <span className="text-emerald-200/50 font-normal normal-case tracking-normal">(Kosongkan jika tidak ingin mengubah)</span>
+                </label>
                 <input 
-                  type="text" 
-                  value={formData.newUsername}
-                  onChange={e => setFormData({...formData, newUsername: e.target.value})}
-                  className="w-full bg-white dark:bg-gray-900 border border-green-300 dark:border-green-800 focus:ring-2 focus:ring-green-500 rounded-xl p-3 text-gray-800 dark:text-gray-200 outline-none transition"
+                  type="password" 
+                  placeholder="Minimal 6 karakter"
+                  value={formData.newPassword}
+                  onChange={e => setFormData({...formData, newPassword: e.target.value})}
+                  className="w-full bg-[#0f172a]/80 border border-green-700/60 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/30 rounded-2xl px-4 py-3 text-white placeholder-emerald-200/35 outline-none transition"
                 />
               </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-bold text-gray-400 dark:text-gray-500 mb-1">Username</label>
+              <div className="bg-amber-950/35 p-4 rounded-2xl border border-amber-500/30">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1.5">Password Saat Ini (Wajib)</label>
                 <input 
-                  type="text" 
-                  disabled
-                  value={user?.username}
-                  className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl p-3 text-gray-400 outline-none cursor-not-allowed"
+                  type="password" 
+                  required
+                  placeholder="Masukkan password lama untuk konfirmasi"
+                  value={formData.currentPassword}
+                  onChange={e => setFormData({...formData, currentPassword: e.target.value})}
+                  className="w-full bg-[#0f172a]/80 border border-amber-500/40 focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30 rounded-2xl px-4 py-3 text-white placeholder-amber-200/35 outline-none transition"
                 />
               </div>
-            )}
-            <div>
-              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">Password Baru <span className="text-gray-400 font-normal">(Kosongkan jika tidak ingin mengubah)</span></label>
-              <input 
-                type="password" 
-                placeholder="Minimal 6 karakter"
-                value={formData.newPassword}
-                onChange={e => setFormData({...formData, newPassword: e.target.value})}
-                className="w-full bg-white dark:bg-gray-900 border border-green-300 dark:border-green-800 focus:ring-2 focus:ring-green-500 rounded-xl p-3 text-gray-800 dark:text-gray-200 outline-none transition"
-              />
+              <div className="flex gap-2 pt-2">
+                <button 
+                  type="submit" 
+                  disabled={loading}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold py-3 rounded-2xl transition shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {loading ? 'Menyimpan...' : <><Save size={18}/> Simpan Perubahan</>}
+                </button>
+                <button 
+                  type="button" 
+                  onClick={() => { setIsEditing(false); setFormData(prev => ({ ...prev, currentPassword: '', newPassword: '' })); }}
+                  className="bg-[#0f172a]/70 hover:bg-[#0f172a] border border-green-800/50 text-emerald-100 font-bold py-3 px-5 rounded-2xl transition cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          )}
+          <div className="mt-8 pt-6 border-t border-green-800/40 text-center space-y-3">
+            <button 
+              onClick={handleClearCache}
+              className="text-xs font-bold text-red-300 hover:text-red-200 border border-red-500/30 bg-red-950/40 hover:bg-red-900/50 px-5 py-2.5 rounded-full transition-colors cursor-pointer"
+            >
+              Bersihkan Cache & Perbarui Aplikasi
+            </button>
+            <div className="text-xs text-emerald-200/55">
+              Versi Aplikasi: 1.0.1 (PWA)
             </div>
-            <div className="bg-orange-50 dark:bg-orange-900/20 p-4 rounded-xl border border-orange-200 dark:border-orange-800/50">
-              <label className="block text-xs font-bold text-orange-800 dark:text-orange-400 mb-1">Password Saat Ini (Wajib)</label>
-              <input 
-                type="password" 
-                required
-                placeholder="Masukkan password lama untuk konfirmasi"
-                value={formData.currentPassword}
-                onChange={e => setFormData({...formData, currentPassword: e.target.value})}
-                className="w-full bg-white dark:bg-gray-900 border border-orange-300 dark:border-orange-700 focus:ring-2 focus:ring-orange-500 rounded-xl p-3 text-gray-800 dark:text-gray-200 outline-none transition"
-              />
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button 
-                type="submit" 
-                disabled={loading}
-                className="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-xl transition shadow-md flex items-center justify-center gap-2"
-              >
-                {loading ? 'Menyimpan...' : <><Save size={18}/> Simpan Perubahan</>}
-              </button>
-              <button 
-                type="button" 
-                onClick={() => { setIsEditing(false); setFormData(prev => ({ ...prev, currentPassword: '', newPassword: '' })); }}
-                className="bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 font-bold py-3 px-4 rounded-xl transition"
-              >
-                Batal
-              </button>
-            </div>
-          </form>
-        )}
-        <div className="mt-8 text-center space-y-4">
-          <button 
-            onClick={handleClearCache}
-            className="text-xs font-bold text-red-500 hover:text-red-700 hover:underline border border-red-200 dark:border-red-900/30 bg-red-50 dark:bg-red-900/10 px-4 py-2 rounded-full transition-colors"
-          >
-            Bersihkan Cache & Perbarui Aplikasi
-          </button>
-          <div className="text-xs text-gray-400">
-            Versi Aplikasi: 1.0.1 (PWA)
           </div>
         </div>
       </div>
