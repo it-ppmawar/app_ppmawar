@@ -81,6 +81,17 @@ export async function GET(req: NextRequest) {
     });
   } catch (err: any) {
     console.error('[TTS Proxy Error]', err);
+    // Saat admin memaksa provider tertentu (uji suara di Pengaturan), kembalikan 400 agar
+    // sidecar Rust meneruskan pesan error asli ke layar (tidak diam-diam jatuh ke Google Translate).
+    if (forceProvider) {
+      return NextResponse.json(
+        {
+          error: err.message || 'Failed to fetch TTS',
+          force_provider_failed: true,
+        },
+        { status: 400 }
+      );
+    }
     return NextResponse.json({ error: err.message || 'Failed to fetch TTS' }, { status: 500 });
   }
 }

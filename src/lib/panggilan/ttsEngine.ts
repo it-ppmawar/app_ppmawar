@@ -260,8 +260,11 @@ function pcmToWav(pcm: Buffer, sampleRate: number, channels = 1, bitsPerSample =
 async function discoverGeminiTtsModel(apiKey: string, exclude: string): Promise<string | null> {
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(apiKey)}`,
-      { signal: AbortSignal.timeout(10_000) }
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
+      {
+        headers: { 'x-goog-api-key': apiKey },
+        signal: AbortSignal.timeout(10_000),
+      }
     );
     if (!res.ok) return null;
     const json = (await res.json()) as {
@@ -358,11 +361,7 @@ async function synthesizeGemini(
   let sampleRate = 24000;
 
   for (const chunk of chunks) {
-    const genderHint =
-      voice === 'wanita'
-        ? 'using a natural adult female voice'
-        : 'using a natural adult male voice';
-    const styledPrompt = `Read the following announcement aloud ${langHint} ${genderHint}, with a clear, calm, warm and natural tone at a steady pace:\n\n${chunk}`;
+    const styledPrompt = `Read the following announcement aloud ${langHint}, with a clear, calm, warm and natural tone at a steady pace:\n\n${chunk}`;
     let result = await callGeminiTts(model, apiKey, styledPrompt, voiceName);
 
     // Model sudah dipensiunkan / diganti nama → cari otomatis model TTS terbaru
@@ -376,8 +375,8 @@ async function synthesizeGemini(
       }
     }
 
-    // Sesekali model TTS gagal memproduksi audio dengan instruksi gaya → ulangi dengan teks murni
-    if (result.status === 200 && !result.pcm) {
+    // Sesekali model TTS gagal memproduksi audio / menolak instruksi gaya → ulangi dengan teks murni
+    if ((result.status === 200 && !result.pcm) || result.status === 400) {
       result = await callGeminiTts(model, apiKey, chunk, voiceName);
     }
     if (result.status === 500 || result.status === 503) {
@@ -567,11 +566,10 @@ export async function synthesizeTtsAudio(params: {
       }
     }
 
-    // 1. Cek cache dulu (hemat kuota!) — kunci cache Gemini menyertakan versi, model & nama suara
-    //    agar perubahan suara/model dan perbaikan prompt otomatis membuat audio baru.
+    // 1. Cek cache dulu (hemat kuota!) — pertahankan format kunci awal agar rekaman Gemini yang sudah berhasil tetap terpakai
     const cacheVoiceText =
       provider === 'gemini'
-        ? `v2|${cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL}|${voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria}|${cleanText}`
+        ? `${voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria}|${cleanText}`
         : cleanText;
     if (!params.refresh) {
       const cached = await readCachedAudio(provider, lang, voice, cacheVoiceText);
