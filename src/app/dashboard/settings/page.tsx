@@ -159,6 +159,7 @@ export default function SettingsPage() {
   const [showGeminiTtsKey, setShowGeminiTtsKey] = useState(false);
   const [testingTtsKey, setTestingTtsKey] = useState<string | null>(null);
   const [ttsForceProvider, setTtsForceProvider] = useState<'' | 'gemini' | 'google-cloud' | 'azure' | 'fallback-translate'>('');
+  const [ttsRefreshCache, setTtsRefreshCache] = useState(false);
   const [ttsTestResult, setTtsTestResult] = useState<{
     ok: boolean;
     label: string;
@@ -2512,9 +2513,13 @@ export default function SettingsPage() {
                   text: params.text,
                   lang: params.lang,
                   voice: params.voice,
+                  _t: String(Date.now()),
                 });
                 if (ttsForceProvider) {
                   qs.set('force_provider', ttsForceProvider);
+                }
+                if (ttsRefreshCache) {
+                  qs.set('refresh', '1');
                 }
                 const res = await fetch(`/api/tts?${qs.toString()}`, { cache: 'no-store' });
                 const provider = res.headers.get('X-TTS-Provider') || 'tidak diketahui';
@@ -2535,6 +2540,9 @@ export default function SettingsPage() {
                 }
 
                 const arrayBuffer = await res.arrayBuffer();
+                if (ttsRefreshCache) {
+                  setTtsRefreshCache(false);
+                }
                 setTtsTestResult({
                   ok: true,
                   label: params.label,
@@ -2822,17 +2830,31 @@ export default function SettingsPage() {
                         Klik &quot;Simpan Semua Pengaturan&quot; terlebih dahulu setelah mengubah kunci API di atas.
                       </span>
                     </div>
-                    <select
-                      value={ttsForceProvider}
-                      onChange={e => setTtsForceProvider(e.target.value as '' | 'gemini' | 'google-cloud' | 'azure' | 'fallback-translate')}
-                      className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                    >
-                      <option value="">Mode: Otomatis (Prioritas)</option>
-                      <option value="gemini">Paksa Gemini TTS</option>
-                      <option value="google-cloud">Paksa Google Cloud</option>
-                      <option value="azure">Paksa Azure Speech</option>
-                      <option value="fallback-translate">Paksa Fallback Hangat</option>
-                    </select>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <label
+                        title="Lewati cache server & buat ulang rekaman baru (misal bila satu hasil suara terdengar kurang pas)"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-[11px] font-semibold cursor-pointer select-none"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={ttsRefreshCache}
+                          onChange={e => setTtsRefreshCache(e.target.checked)}
+                          className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-400"
+                        />
+                        Buat ulang (lewati cache)
+                      </label>
+                      <select
+                        value={ttsForceProvider}
+                        onChange={e => setTtsForceProvider(e.target.value as '' | 'gemini' | 'google-cloud' | 'azure' | 'fallback-translate')}
+                        className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                      >
+                        <option value="">Mode: Otomatis (Prioritas)</option>
+                        <option value="gemini">Paksa Gemini TTS</option>
+                        <option value="google-cloud">Paksa Google Cloud</option>
+                        <option value="azure">Paksa Azure Speech</option>
+                        <option value="fallback-translate">Paksa Fallback Hangat</option>
+                      </select>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

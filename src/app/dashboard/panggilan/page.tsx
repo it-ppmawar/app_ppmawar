@@ -701,8 +701,8 @@ export default function PanggilanSantriPage() {
 
     try {
       const voiceParam = jenis === 'wanita' ? 'wanita' : 'pria';
-      const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
-      const res = await fetch(ttsUrl);
+      const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}&_t=${Date.now()}`;
+      const res = await fetch(ttsUrl, { cache: 'no-store' });
       if (!res.ok) {
         if (res.status === 400) {
           const errJson = await res.json().catch(() => null);
@@ -722,15 +722,22 @@ export default function PanggilanSantriPage() {
       const ctx = new AudioCtx();
       if (ctx.state === 'suspended') await ctx.resume();
 
-      const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+      const audioBuffer = await ctx.decodeAudioData(arrayBuffer).catch((decodeErr) => {
+        ctx.close().catch(() => {});
+        throw decodeErr;
+      });
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
       source.playbackRate.value = isNativeVoice ? 0.95 : 0.9;
 
-      source.onended = () => setIsPlayingPreview(false);
+      source.onended = () => {
+        ctx.close().catch(() => {});
+        setIsPlayingPreview(false);
+      };
       connectTtsVoiceNode(ctx, source, ctx.destination, 1.0, voiceParam, isNativeVoice);
       source.start(0);
-    } catch (_) {
+    } catch (err) {
+      console.warn('[handlePreviewTTS] Proxy gagal, fallback ke WebSpeech:', err);
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         window.speechSynthesis.resume();

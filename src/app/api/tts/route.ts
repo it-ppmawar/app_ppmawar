@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
   const lang = searchParams.get('lang') || searchParams.get('tl') || 'id';
   const voice = searchParams.get('voice') || searchParams.get('gender') || 'pria';
   const requestedProvider = searchParams.get('force_provider') || '';
+  const requestedRefresh = searchParams.get('refresh') === '1';
 
   if (!text.trim()) {
     return NextResponse.json({ error: 'Text is required' }, { status: 400 });
@@ -29,21 +30,28 @@ export async function GET(req: NextRequest) {
   }
 
   let forceProvider: TtsProviderId | null = null;
-  if (
+  let refreshCache = false;
+  const wantsValidForceProvider =
     requestedProvider === 'gemini' ||
     requestedProvider === 'google-cloud' ||
     requestedProvider === 'azure' ||
-    requestedProvider === 'fallback-translate'
-  ) {
+    requestedProvider === 'fallback-translate';
+  if (wantsValidForceProvider || requestedRefresh) {
     try {
       const cookieStore = await cookies();
       const token = cookieStore.get('token')?.value;
       const payload = token ? (verifyToken(token) as any) : null;
       if (payload && payload.role === 'admin') {
-        forceProvider = requestedProvider;
+        if (wantsValidForceProvider) {
+          forceProvider = requestedProvider;
+        }
+        if (requestedRefresh) {
+          refreshCache = true;
+        }
       }
     } catch {
       forceProvider = null;
+      refreshCache = false;
     }
   }
 
@@ -53,15 +61,17 @@ export async function GET(req: NextRequest) {
       lang,
       voice,
       forceProvider,
+      refresh: refreshCache,
     });
 
     return new NextResponse(new Uint8Array(result.buffer), {
       status: 200,
       headers: {
         'Content-Type': result.contentType,
-        'Cache-Control': result.nativeVoice
-          ? 'public, max-age=86400, s-maxage=86400'
-          : 'private, max-age=300',
+        // Server sudah menyimpan cache audio per provider/model/suara; matikan cache HTTP browser/CDN
+        // agar perubahan mesin atau karakter suara di Pengaturan langsung sinkron di semua halaman.
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Expose-Headers': 'X-TTS-Provider, X-TTS-Voice-Native, X-TTS-Cache',
         'X-TTS-Provider': result.provider,

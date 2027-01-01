@@ -358,7 +358,11 @@ async function synthesizeGemini(
   let sampleRate = 24000;
 
   for (const chunk of chunks) {
-    const styledPrompt = `Read the following announcement aloud ${langHint}, with a clear, calm, warm and natural tone at a steady pace:\n\n${chunk}`;
+    const genderHint =
+      voice === 'wanita'
+        ? 'using a natural adult female voice'
+        : 'using a natural adult male voice';
+    const styledPrompt = `Read the following announcement aloud ${langHint} ${genderHint}, with a clear, calm, warm and natural tone at a steady pace:\n\n${chunk}`;
     let result = await callGeminiTts(model, apiKey, styledPrompt, voiceName);
 
     // Model sudah dipensiunkan / diganti nama → cari otomatis model TTS terbaru
@@ -515,6 +519,7 @@ export async function synthesizeTtsAudio(params: {
   lang: string;
   voice?: string | null;
   forceProvider?: TtsProviderId | null;
+  refresh?: boolean;
 }): Promise<TtsSynthesisResult> {
   const cleanText = String(params.text || '').trim().replace(/\s+/g, ' ');
   const rawLang = String(params.lang || 'id').trim().toLowerCase();
@@ -562,20 +567,23 @@ export async function synthesizeTtsAudio(params: {
       }
     }
 
-    // 1. Cek cache dulu (hemat kuota!) — kunci cache Gemini menyertakan nama suara agar ganti suara langsung berlaku
+    // 1. Cek cache dulu (hemat kuota!) — kunci cache Gemini menyertakan versi, model & nama suara
+    //    agar perubahan suara/model dan perbaikan prompt otomatis membuat audio baru.
     const cacheVoiceText =
       provider === 'gemini'
-        ? `${voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria}|${cleanText}`
+        ? `v2|${cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL}|${voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria}|${cleanText}`
         : cleanText;
-    const cached = await readCachedAudio(provider, lang, voice, cacheVoiceText);
-    if (cached) {
-      return {
-        buffer: cached,
-        provider,
-        nativeVoice: provider !== 'fallback-translate',
-        cacheHit: true,
-        contentType: detectAudioMime(cached),
-      };
+    if (!params.refresh) {
+      const cached = await readCachedAudio(provider, lang, voice, cacheVoiceText);
+      if (cached) {
+        return {
+          buffer: cached,
+          provider,
+          nativeVoice: provider !== 'fallback-translate',
+          cacheHit: true,
+          contentType: detectAudioMime(cached),
+        };
+      }
     }
 
     // 2. Sintesis baru

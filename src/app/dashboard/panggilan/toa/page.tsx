@@ -185,8 +185,8 @@ async function prefetchTtsBuffer(
   const targetLang = isArabic ? 'ar' : (lang === 'ar' || lang === 'en' || lang === 'jv') ? lang : 'id';
   const voiceParam = jenisSuara === 'wanita' ? 'wanita' : 'pria';
   try {
-    const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
-    const response = await fetch(ttsUrl);
+    const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}&_t=${Date.now()}`;
+    const response = await fetch(ttsUrl, { cache: 'no-store' });
     if (!response.ok) {
       if (response.status === 400) {
         const errJson = await response.json().catch(() => null);
@@ -224,8 +224,8 @@ async function playTTS(
     if (prefetchedBuffer) {
       arrayBuffer = prefetchedBuffer.slice(0);
     } else {
-      const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
-      const response = await fetch(ttsUrl);
+      const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}&_t=${Date.now()}`;
+      const response = await fetch(ttsUrl, { cache: 'no-store' });
       if (!response.ok) {
         if (response.status === 400) {
           const errJson = await response.json().catch(() => null);

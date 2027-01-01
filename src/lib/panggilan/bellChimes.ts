@@ -1016,8 +1016,8 @@ export async function playBellTtsPreviewWeb(params: {
     if (params.prefetchedBuffer) {
       arrayBuffer = params.prefetchedBuffer.slice(0);
     } else {
-      const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
-      const res = await fetch(ttsUrl);
+      const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}&_t=${Date.now()}`;
+      const res = await fetch(ttsUrl, { cache: 'no-store' });
       if (!res.ok) {
         if (res.status === 400) {
           const errJson = await res.json().catch(() => null);
@@ -1039,8 +1039,17 @@ export async function playBellTtsPreviewWeb(params: {
     activePreviewCtx = ctx;
     if (ctx.state === 'suspended') await ctx.resume();
 
-    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-    if (activePreviewCtx !== ctx) return; // Dibatalkan oleh klik preview baru
+    const audioBuffer = await ctx.decodeAudioData(arrayBuffer).catch((decodeErr) => {
+      if (activePreviewCtx === ctx) {
+        activePreviewCtx = null;
+      }
+      ctx.close().catch(() => {});
+      throw decodeErr;
+    });
+    if (activePreviewCtx !== ctx) {
+      ctx.close().catch(() => {});
+      return; // Dibatalkan oleh klik preview baru
+    }
 
     const source = ctx.createBufferSource();
     source.buffer = audioBuffer;
@@ -1063,6 +1072,7 @@ export async function playBellTtsPreviewWeb(params: {
     if (err?.isFiltered) {
       throw err;
     }
+    console.warn('[playBellTtsPreviewWeb] Proxy gagal, fallback ke WebSpeech:', err);
     if ('speechSynthesis' in window) {
       await new Promise<void>((resolve) => {
         window.speechSynthesis.cancel();
@@ -1115,8 +1125,8 @@ async function prefetchPreviewBuffer(
   const targetLang = isArabicScript ? 'ar' : (bahasa === 'ar' || bahasa === 'en' || bahasa === 'jv') ? bahasa : 'id';
   const voiceParam = jenisSuara === 'wanita' ? 'wanita' : 'pria';
   try {
-    const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}`;
-    const res = await fetch(ttsUrl);
+    const ttsUrl = `/api/tts?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}&_t=${Date.now()}`;
+    const res = await fetch(ttsUrl, { cache: 'no-store' });
     if (!res.ok) {
       if (res.status === 400) {
         const errJson = await res.json().catch(() => null);
