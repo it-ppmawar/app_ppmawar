@@ -1,8 +1,9 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{Query, State};
-use axum::http::{HeaderName, HeaderValue, StatusCode, header};
+use axum::extract::{Query, RawQuery, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde::Deserialize;
 
@@ -11,6 +12,16 @@ use crate::state::AppState;
 
 const MAX_CHUNK_CHARS: usize = 180;
 const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+/// Gemini TTS bisa butuh beberapa detik; beri ruang cukup sebelum fallback.
+const NEXT_TTS_TIMEOUT_SECS: u64 = 55;
+const FORWARDED_TTS_HEADERS: [&str; 6] = [
+    "content-type",
+    "cache-control",
+    "x-tts-provider",
+    "x-tts-voice-native",
+    "x-tts-cache",
+    "access-control-expose-headers",
+];
 
 #[derive(Debug, Deserialize)]
 pub struct TtsQuery {
@@ -22,8 +33,16 @@ pub struct TtsQuery {
 
 pub async fn tts_handler(
     State(state): State<AppState>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
     Query(query): Query<TtsQuery>,
 ) -> Result<Response, AppError> {
+    // 1. Utamakan mesin TTS Next.js (Gemini / Google Cloud / Azure + filter ucapan).
+    //    Jika Next.js tidak merespons, baru jatuh ke proxy Google Translate di bawah.
+    if let Some(resp) = proxy_to_next_tts(&state, &headers, raw_query.as_deref()).await {
+        return Ok(resp);
+    }
+
     let raw_text = query.text.or(query.q).unwrap_or_default();
     let normalized = normalize_whitespace(&raw_text);
     if normalized.is_empty() {
@@ -86,6 +105,62 @@ pub async fn tts_handler(
     state.tts_cache.insert(cache_key, shared_audio).await;
 
     build_audio_response(merged, "MISS")
+}
+
+async fn proxy_to_next_tts(
+    state: &AppState,
+    headers: &HeaderMap,
+    raw_query: Option<&str>,
+) -> Option<Response> {
+    let base = state.config.next_internal_url.trim_end_matches('/');
+    let url = match raw_query {
+        Some(q) if !q.is_empty() => format!("{base}/api/tts?{q}"),
+        _ => format!("{base}/api/tts"),
+    };
+
+    let mut req = state
+        .http_client
+        .get(&url)
+        .timeout(Duration::from_secs(NEXT_TTS_TIMEOUT_SECS));
+    if let Some(cookie) = headers.get(header::COOKIE) {
+        req = req.header(header::COOKIE, cookie.clone());
+    }
+
+    let resp = match req.send().await {
+        Ok(r) => r,
+        Err(err) => {
+            tracing::warn!(error = %err, "Proxy TTS ke Next.js gagal, memakai fallback translate");
+            return None;
+        }
+    };
+
+    let status = resp.status();
+    // 400 = teks kosong / diblokir filter ucapan -> teruskan apa adanya ke klien
+    if !(status.is_success() || status == StatusCode::BAD_REQUEST) {
+        tracing::warn!(status = %status, "Next.js TTS non-200, memakai fallback translate");
+        return None;
+    }
+
+    let mut builder = Response::builder().status(status.as_u16());
+    for name in FORWARDED_TTS_HEADERS {
+        if let Some(value) = resp.headers().get(name) {
+            builder = builder.header(name, value.clone());
+        }
+    }
+    builder = builder.header(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+
+    let bytes = match resp.bytes().await {
+        Ok(b) => b,
+        Err(err) => {
+            tracing::warn!(error = %err, "Gagal membaca audio dari Next.js TTS");
+            return None;
+        }
+    };
+
+    builder.body(Body::from(bytes)).ok()
 }
 
 fn build_audio_response(bytes: Vec<u8>, cache_status: &'static str) -> Result<Response, AppError> {
