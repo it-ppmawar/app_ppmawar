@@ -266,7 +266,7 @@ async function playTTS(
     }
 
     // Fallback ramah latar belakang: putar MP3 lewat HTMLAudioElement yang sudah di-unlock saat mulai sesi
-    const blobUrl = URL.createObjectURL(new Blob([arrayBuffer], { type: 'audio/mpeg' }));
+    const blobUrl = URL.createObjectURL(new Blob([arrayBuffer], { type: new TextDecoder().decode(new Uint8Array(arrayBuffer, 0, Math.min(4, arrayBuffer.byteLength))) === 'RIFF' ? 'audio/wav' : 'audio/mpeg' }));
     const ttsAudio: HTMLAudioElement = (window as any).__toa_tts_audio || new Audio();
     (window as any).__toa_tts_audio = ttsAudio;
     ttsAudio.pause();

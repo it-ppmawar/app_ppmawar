@@ -6,6 +6,7 @@ import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import {
   AZURE_NEURAL_VOICES,
+  DEFAULT_GEMINI_TTS_MODEL,
   DEFAULT_TTS_ENGINE_CONFIG,
   escapeXml,
   GOOGLE_CLOUD_VOICES,
@@ -22,6 +23,19 @@ export interface TtsSynthesisResult {
   provider: TtsProviderId;
   nativeVoice: boolean;
   cacheHit: boolean;
+  contentType: string;
+}
+
+/** Deteksi jenis audio dari header berkas (WAV dari Gemini, MP3 dari provider lain). */
+export function detectAudioMime(buf: Buffer): string {
+  if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE') {
+    return 'audio/wav';
+  }
+  return 'audio/mpeg';
+}
+
+function cacheFileExt(provider: TtsProviderId): string {
+  return provider === 'gemini' ? 'wav' : 'mp3';
 }
 
 const CONFIG_CACHE_TTL_MS = 15_000;
@@ -61,8 +75,10 @@ function isProviderCoolingDown(provider: TtsProviderId): boolean {
 
 function markProviderCooldown(provider: TtsProviderId, status: number): void {
   if (status === 401 || status === 403 || status === 429) {
-    providerCooldownUntil.set(provider, Date.now() + PROVIDER_COOLDOWN_MS);
-    console.warn(`[TTS Engine] Provider ${provider} masuk cooldown 15 menit (HTTP ${status}).`);
+    // Kuota gratis Gemini dihitung per menit → jeda cukup singkat agar cepat kembali ke suara natural
+    const ms = provider === 'gemini' && status === 429 ? 3 * 60 * 1000 : PROVIDER_COOLDOWN_MS;
+    providerCooldownUntil.set(provider, Date.now() + ms);
+    console.warn(`[TTS Engine] Provider ${provider} masuk cooldown ${Math.round(ms / 60000)} menit (HTTP ${status}).`);
   }
 }
 
@@ -84,13 +100,21 @@ async function getEffectiveTtsConfig(): Promise<TtsEngineConfig> {
   }
 
   return {
+    gemini_api_key:
+      process.env.GEMINI_TTS_API_KEY?.trim() ||
+      cachedDbConfig.gemini_api_key ||
+      process.env.GEMINI_API_KEY?.trim() ||
+      '',
+    gemini_voice_pria: cachedDbConfig.gemini_voice_pria || DEFAULT_TTS_ENGINE_CONFIG.gemini_voice_pria,
+    gemini_voice_wanita: cachedDbConfig.gemini_voice_wanita || DEFAULT_TTS_ENGINE_CONFIG.gemini_voice_wanita,
+    gemini_model: process.env.GEMINI_TTS_MODEL?.trim() || cachedDbConfig.gemini_model || DEFAULT_GEMINI_TTS_MODEL,
     google_api_key: process.env.GOOGLE_TTS_API_KEY?.trim() || cachedDbConfig.google_api_key || '',
     azure_speech_key: process.env.AZURE_SPEECH_KEY?.trim() || cachedDbConfig.azure_speech_key || '',
     azure_region:
       process.env.AZURE_SPEECH_REGION?.trim().toLowerCase() ||
       cachedDbConfig.azure_region ||
       'southeastasia',
-    prioritas: cachedDbConfig.prioritas || 'google_first',
+    prioritas: cachedDbConfig.prioritas || DEFAULT_TTS_ENGINE_CONFIG.prioritas,
   };
 }
 
@@ -168,7 +192,7 @@ async function readCachedAudio(
   if (provider === 'fallback-translate') return null;
 
   try {
-    const filePath = path.join(DISK_CACHE_ROOT, provider, `${key}.mp3`);
+    const filePath = path.join(DISK_CACHE_ROOT, provider, `${key}.${cacheFileExt(provider)}`);
     const buf = await fs.readFile(filePath);
     if (buf.length > 512) {
       setMemCache(key, { buffer: buf, provider, nativeVoice: true, expiresAt: 0 });
@@ -202,10 +226,176 @@ async function writeCachedAudio(
   try {
     const dir = path.join(DISK_CACHE_ROOT, provider);
     await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, `${key}.mp3`), buffer);
+    await fs.writeFile(path.join(dir, `${key}.${cacheFileExt(provider)}`), buffer);
   } catch {
     // Non-fatal bila direktori temp tidak bisa ditulis
   }
+}
+
+// ==================== Gemini TTS (Google AI Studio — gratis, tanpa kartu) ====================
+
+let resolvedGeminiModel: { requested: string; actual: string } | null = null;
+
+function pcmToWav(pcm: Buffer, sampleRate: number, channels = 1, bitsPerSample = 16): Buffer {
+  const byteRate = (sampleRate * channels * bitsPerSample) / 8;
+  const blockAlign = (channels * bitsPerSample) / 8;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+/** Cari model TTS yang tersedia bila nama model bawaan sudah diganti Google. */
+async function discoverGeminiTtsModel(apiKey: string, exclude: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(apiKey)}`,
+      { signal: AbortSignal.timeout(10_000) }
+    );
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      models?: { name?: string; supportedGenerationMethods?: string[] }[];
+    };
+    const candidates = (json.models || [])
+      .filter(
+        (m) =>
+          m.name &&
+          /tts/i.test(m.name) &&
+          (m.supportedGenerationMethods || []).includes('generateContent')
+      )
+      .map((m) => String(m.name).replace(/^models\//, ''))
+      .filter((n) => n !== exclude);
+    if (candidates.length === 0) return null;
+    // Utamakan varian flash (kuota gratis lebih longgar) dibanding pro
+    const flash = candidates.find((n) => /flash/i.test(n) && !/lite/i.test(n));
+    return flash || candidates.find((n) => /flash/i.test(n)) || candidates[0];
+  } catch {
+    return null;
+  }
+}
+
+async function callGeminiTts(
+  model: string,
+  apiKey: string,
+  prompt: string,
+  voiceName: string
+): Promise<{ status: number; pcm?: Buffer; sampleRate?: number; errText?: string }> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+        },
+      },
+    }),
+    signal: AbortSignal.timeout(45_000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    return { status: res.status, errText };
+  }
+
+  const json = (await res.json()) as {
+    candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[];
+  };
+  const parts = json.candidates?.[0]?.content?.parts || [];
+  const audioParts = parts.filter((p) => p.inlineData?.data);
+  if (audioParts.length === 0) {
+    return { status: 200, errText: 'Gemini TTS tidak mengembalikan audio' };
+  }
+  const mime = audioParts[0].inlineData?.mimeType || '';
+  const rateMatch = mime.match(/rate=(\d+)/i);
+  const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+  const pcm = Buffer.concat(audioParts.map((p) => Buffer.from(p.inlineData!.data!, 'base64')));
+  return { status: 200, pcm, sampleRate };
+}
+
+async function synthesizeGemini(
+  text: string,
+  lang: 'id' | 'ar' | 'jv' | 'en',
+  voice: TtsVoiceGender,
+  cfg: TtsEngineConfig
+): Promise<Buffer> {
+  const apiKey = cfg.gemini_api_key;
+  const voiceName = voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria;
+  const requestedModel = cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL;
+  let model =
+    resolvedGeminiModel && resolvedGeminiModel.requested === requestedModel
+      ? resolvedGeminiModel.actual
+      : requestedModel;
+
+  const langHint =
+    lang === 'ar'
+      ? 'in fluent Arabic'
+      : lang === 'jv'
+        ? 'in natural Javanese (Indonesian accent)'
+        : lang === 'en'
+          ? 'in natural English'
+          : 'in natural Indonesian (Bahasa Indonesia)';
+
+  const chunks = splitTtsTextIntoChunks(text, 1500);
+  const pcmParts: Buffer[] = [];
+  let sampleRate = 24000;
+
+  for (const chunk of chunks) {
+    const styledPrompt = `Read the following announcement aloud ${langHint}, with a clear, calm, warm and natural tone at a steady pace:\n\n${chunk}`;
+    let result = await callGeminiTts(model, apiKey, styledPrompt, voiceName);
+
+    // Model sudah dipensiunkan / diganti nama → cari otomatis model TTS terbaru
+    if (result.status === 404 || (result.status === 400 && /model/i.test(result.errText || '') && /not found|not supported/i.test(result.errText || ''))) {
+      const discovered = await discoverGeminiTtsModel(apiKey, model);
+      if (discovered) {
+        console.warn(`[TTS Engine] Model Gemini "${model}" tidak tersedia, beralih ke "${discovered}".`);
+        model = discovered;
+        resolvedGeminiModel = { requested: requestedModel, actual: discovered };
+        result = await callGeminiTts(model, apiKey, styledPrompt, voiceName);
+      }
+    }
+
+    // Sesekali model TTS gagal memproduksi audio dengan instruksi gaya → ulangi dengan teks murni
+    if (result.status === 200 && !result.pcm) {
+      result = await callGeminiTts(model, apiKey, chunk, voiceName);
+    }
+    if (result.status === 500 || result.status === 503) {
+      await new Promise((r) => setTimeout(r, 800));
+      result = await callGeminiTts(model, apiKey, chunk, voiceName);
+    }
+
+    if (result.status !== 200 || !result.pcm) {
+      if (result.status !== 200) markProviderCooldown('gemini', result.status);
+      throw new Error(
+        `Gemini TTS HTTP ${result.status}: ${String(result.errText || 'audio kosong').slice(0, 220)}`
+      );
+    }
+    sampleRate = result.sampleRate || sampleRate;
+    pcmParts.push(result.pcm);
+  }
+
+  const wav = pcmToWav(Buffer.concat(pcmParts), sampleRate);
+  if (wav.length <= 1024) {
+    throw new Error('Gemini TTS mengembalikan audio kosong');
+  }
+  return wav;
 }
 
 async function synthesizeGoogleCloud(
@@ -333,6 +523,7 @@ export async function synthesizeTtsAudio(params: {
   const voice = normalizeTtsVoice(params.voice);
   const cfg = await getEffectiveTtsConfig();
 
+  const canUseGemini = Boolean(cfg.gemini_api_key) && !isProviderCoolingDown('gemini');
   const canUseGoogle = Boolean(cfg.google_api_key) && lang !== 'jv' && !isProviderCoolingDown('google-cloud');
   const canUseAzure = Boolean(cfg.azure_speech_key) && !isProviderCoolingDown('azure');
 
@@ -340,12 +531,20 @@ export async function synthesizeTtsAudio(params: {
   if (params.forceProvider) {
     chain = [params.forceProvider];
   } else if (cfg.prioritas === 'azure_first') {
-    chain = ['azure', 'google-cloud', 'fallback-translate'];
+    chain = ['azure', 'gemini', 'google-cloud', 'fallback-translate'];
+  } else if (cfg.prioritas === 'google_first') {
+    chain = ['google-cloud', 'gemini', 'azure', 'fallback-translate'];
   } else {
-    chain = ['google-cloud', 'azure', 'fallback-translate'];
+    chain = ['gemini', 'google-cloud', 'azure', 'fallback-translate'];
   }
 
   for (const provider of chain) {
+    if (provider === 'gemini') {
+      if (!params.forceProvider && !canUseGemini) continue;
+      if (params.forceProvider && !cfg.gemini_api_key) {
+        throw new Error('Gemini API Key (Google AI Studio) belum dikonfigurasi.');
+      }
+    }
     if (provider === 'google-cloud') {
       if (!params.forceProvider && !canUseGoogle) continue;
       if (params.forceProvider && (!cfg.google_api_key || lang === 'jv')) {
@@ -363,21 +562,28 @@ export async function synthesizeTtsAudio(params: {
       }
     }
 
-    // 1. Cek cache dulu (hemat kuota!)
-    const cached = await readCachedAudio(provider, lang, voice, cleanText);
+    // 1. Cek cache dulu (hemat kuota!) — kunci cache Gemini menyertakan nama suara agar ganti suara langsung berlaku
+    const cacheVoiceText =
+      provider === 'gemini'
+        ? `${voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria}|${cleanText}`
+        : cleanText;
+    const cached = await readCachedAudio(provider, lang, voice, cacheVoiceText);
     if (cached) {
       return {
         buffer: cached,
         provider,
         nativeVoice: provider !== 'fallback-translate',
         cacheHit: true,
+        contentType: detectAudioMime(cached),
       };
     }
 
     // 2. Sintesis baru
     try {
       let buffer: Buffer;
-      if (provider === 'google-cloud') {
+      if (provider === 'gemini') {
+        buffer = await synthesizeGemini(cleanText, lang, voice, cfg);
+      } else if (provider === 'google-cloud') {
         buffer = await synthesizeGoogleCloud(cleanText, lang as 'id' | 'ar' | 'en', voice, cfg.google_api_key);
       } else if (provider === 'azure') {
         buffer = await synthesizeAzureSpeech(cleanText, lang, voice, cfg.azure_speech_key, cfg.azure_region);
@@ -385,12 +591,13 @@ export async function synthesizeTtsAudio(params: {
         buffer = await synthesizeTranslateFallback(cleanText, lang);
       }
 
-      await writeCachedAudio(provider, lang, voice, cleanText, buffer);
+      await writeCachedAudio(provider, lang, voice, cacheVoiceText, buffer);
       return {
         buffer,
         provider,
         nativeVoice: provider !== 'fallback-translate',
         cacheHit: false,
+        contentType: detectAudioMime(buffer),
       };
     } catch (err: any) {
       console.warn(`[TTS Engine] Gagal via ${provider} (${lang}/${voice}):`, err?.message || err);

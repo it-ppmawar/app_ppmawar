@@ -31,6 +31,7 @@ import {
 } from '@/lib/panggilan/textFilter';
 import {
   DEFAULT_TTS_ENGINE_CONFIG,
+  GEMINI_TTS_VOICES,
   sanitizeTtsEngineConfig,
   TtsEngineConfig,
   TtsPriority,
@@ -155,8 +156,9 @@ export default function SettingsPage() {
   const [filterWhitelistDraft, setFilterWhitelistDraft] = useState('');
   const [showGoogleTtsKey, setShowGoogleTtsKey] = useState(false);
   const [showAzureTtsKey, setShowAzureTtsKey] = useState(false);
+  const [showGeminiTtsKey, setShowGeminiTtsKey] = useState(false);
   const [testingTtsKey, setTestingTtsKey] = useState<string | null>(null);
-  const [ttsForceProvider, setTtsForceProvider] = useState<'' | 'google-cloud' | 'azure' | 'fallback-translate'>('');
+  const [ttsForceProvider, setTtsForceProvider] = useState<'' | 'gemini' | 'google-cloud' | 'azure' | 'fallback-translate'>('');
   const [ttsTestResult, setTtsTestResult] = useState<{
     ok: boolean;
     label: string;
@@ -2556,7 +2558,7 @@ export default function SettingsPage() {
                     // Fallback ke HTMLAudioElement
                   }
                 }
-                const blobUrl = URL.createObjectURL(new Blob([arrayBuffer], { type: 'audio/mpeg' }));
+                const blobUrl = URL.createObjectURL(new Blob([arrayBuffer], { type: new TextDecoder().decode(new Uint8Array(arrayBuffer, 0, Math.min(4, arrayBuffer.byteLength))) === 'RIFF' ? 'audio/wav' : 'audio/mpeg' }));
                 const audio = new Audio(blobUrl);
                 audio.onended = () => URL.revokeObjectURL(blobUrl);
                 audio.onerror = () => URL.revokeObjectURL(blobUrl);
@@ -2573,6 +2575,7 @@ export default function SettingsPage() {
             };
 
             const providerBadgeLabel = (p?: string) => {
+              if (p === 'gemini') return 'Gemini TTS (AI Studio)';
               if (p === 'google-cloud') return 'Google Cloud TTS';
               if (p === 'azure') return 'Azure Speech Neural';
               if (p === 'fallback-translate') return 'Fallback Hangat (Translate)';
@@ -2591,10 +2594,10 @@ export default function SettingsPage() {
                         <span className="inline-flex sm:hidden items-center justify-center w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 align-[-0.2em] mr-1.5">
                           <Volume2 size={13} />
                         </span>
-                        Kualitas Suara TTS (Google Cloud &amp; Azure Speech)
+                        Kualitas Suara TTS (Gemini, Google Cloud &amp; Azure Speech)
                       </h3>
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                        Mesin suara 3 tingkat untuk TOA, Panggilan Santri, dan Jadwal Bell. Khusus Admin — tidak dibuka ke pengguna publik.
+                        Mesin suara bertingkat untuk TOA, Panggilan Santri, dan Jadwal Bell. Khusus Admin — tidak dibuka ke pengguna publik.
                       </p>
                     </div>
                   </div>
@@ -2608,6 +2611,15 @@ export default function SettingsPage() {
                       }`}
                     >
                       Google: {ttsCfg.google_api_key ? 'Terisi' : 'Kosong'}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold border whitespace-nowrap ${
+                        ttsCfg.gemini_api_key
+                          ? 'bg-violet-50 dark:bg-violet-950/40 border-violet-200 dark:border-violet-800 text-violet-700 dark:text-violet-300'
+                          : 'bg-gray-100 dark:bg-gray-700/60 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'
+                      }`}
+                    >
+                      Gemini: {ttsCfg.gemini_api_key ? 'Terisi' : 'Kosong'}
                     </span>
                     <span
                       className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold border whitespace-nowrap ${
@@ -2628,14 +2640,86 @@ export default function SettingsPage() {
                   </label>
                   <select
                     value={ttsCfg.prioritas}
-                    onChange={e => updateTtsCfg({ prioritas: (e.target.value === 'azure_first' ? 'azure_first' : 'google_first') as TtsPriority })}
+                    onChange={e => updateTtsCfg({ prioritas: (e.target.value === 'azure_first' ? 'azure_first' : e.target.value === 'google_first' ? 'google_first' : 'gemini_first') as TtsPriority })}
                     className="w-full sm:max-w-md px-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/60 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 font-semibold"
                   >
-                    <option value="google_first">Google Cloud TTS dulu → cadangan Azure Speech → fallback hangat</option>
-                    <option value="azure_first">Azure Speech Neural dulu → cadangan Google Cloud TTS → fallback hangat</option>
+                    <option value="gemini_first">Gemini TTS (gratis, tanpa kartu) dulu → Google Cloud → Azure → fallback hangat</option>
+                    <option value="google_first">Google Cloud TTS dulu → Gemini → Azure Speech → fallback hangat</option>
+                    <option value="azure_first">Azure Speech Neural dulu → Gemini → Google Cloud TTS → fallback hangat</option>
                   </select>
                   <p className="text-[11px] text-gray-400">
-                    Jika kuota habis atau kunci error (401/403/429), server otomatis beralih ke cadangan dan memberi jeda cooldown 15 menit. Variabel ENV VPS (<code className="font-mono">GOOGLE_TTS_API_KEY</code>, <code className="font-mono">AZURE_SPEECH_KEY</code>, <code className="font-mono">AZURE_SPEECH_REGION</code>) didahulukan bila terisi.
+                    Jika kuota habis atau kunci error (401/403/429), server otomatis beralih ke cadangan dan memberi jeda cooldown 15 menit. Variabel ENV VPS (<code className="font-mono">GEMINI_TTS_API_KEY</code>, <code className="font-mono">GOOGLE_TTS_API_KEY</code>, <code className="font-mono">AZURE_SPEECH_KEY</code>, <code className="font-mono">AZURE_SPEECH_REGION</code>) didahulukan bila terisi.
+                  </p>
+                </div>
+
+                {/* Tier Gratis — Gemini TTS via Google AI Studio (tanpa kartu pembayaran) */}
+                <div className="p-4 rounded-xl bg-violet-50/60 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-800/60 space-y-3 text-xs">
+                  <div className="leading-snug sm:flex sm:items-center sm:justify-between sm:gap-2">
+                    <span className="font-extrabold text-gray-800 dark:text-gray-100 mr-1.5 sm:mr-0">
+                      Gemini TTS — API Key Google AI Studio
+                    </span>
+                    <span className="inline-block align-middle whitespace-nowrap shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300">
+                      Gratis · tanpa kartu
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showGeminiTtsKey ? 'text' : 'password'}
+                      value={ttsCfg.gemini_api_key}
+                      onChange={e => updateTtsCfg({ gemini_api_key: e.target.value })}
+                      placeholder="AIzaSy... (dari aistudio.google.com/apikey)"
+                      autoComplete="off"
+                      className="w-full pr-10 pl-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-violet-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGeminiTtsKey(v => !v)}
+                      title={showGeminiTtsKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1"
+                    >
+                      {showGeminiTtsKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Suara Pria</label>
+                      <select
+                        value={ttsCfg.gemini_voice_pria}
+                        onChange={e => updateTtsCfg({ gemini_voice_pria: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-violet-400"
+                      >
+                        {GEMINI_TTS_VOICES.pria.map(v => (
+                          <option key={v.name} value={v.name}>{v.name} — {v.desc}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Suara Wanita</label>
+                      <select
+                        value={ttsCfg.gemini_voice_wanita}
+                        onChange={e => updateTtsCfg({ gemini_voice_wanita: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-violet-400"
+                      >
+                        {GEMINI_TTS_VOICES.wanita.map(v => (
+                          <option key={v.name} value={v.name}>{v.name} — {v.desc}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Model Gemini TTS</label>
+                    <input
+                      type="text"
+                      value={ttsCfg.gemini_model}
+                      onChange={e => updateTtsCfg({ gemini_model: e.target.value })}
+                      placeholder="gemini-2.5-flash-preview-tts"
+                      autoComplete="off"
+                      className="w-full sm:max-w-md px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-violet-400"
+                    />
+                    <p className="text-[11px] text-gray-400">Bila model ini sudah diganti Google, server otomatis mencari model TTS terbaru yang tersedia.</p>
+                  </div>
+                  <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
+                    Cara dapat key: buka <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="font-bold text-violet-700 dark:text-violet-300 underline">aistudio.google.com/apikey</a> → login akun Google → <strong>Create API key</strong> → salin ke kolom di atas → Simpan. Tidak perlu Google Cloud Console dan tidak perlu kartu. Kuota gratis terbatas per menit/per hari; audio yang sama otomatis di-cache agar hemat, dan bila kuota habis server beralih ke mesin cadangan. Jika ENV <code className="font-mono">GEMINI_API_KEY</code> di VPS sudah terisi, key itu dipakai otomatis.
                   </p>
                 </div>
 
@@ -2737,10 +2821,11 @@ export default function SettingsPage() {
                     </div>
                     <select
                       value={ttsForceProvider}
-                      onChange={e => setTtsForceProvider(e.target.value as '' | 'google-cloud' | 'azure' | 'fallback-translate')}
+                      onChange={e => setTtsForceProvider(e.target.value as '' | 'gemini' | 'google-cloud' | 'azure' | 'fallback-translate')}
                       className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-400"
                     >
                       <option value="">Mode: Otomatis (Prioritas)</option>
+                      <option value="gemini">Paksa Gemini TTS</option>
                       <option value="google-cloud">Paksa Google Cloud</option>
                       <option value="azure">Paksa Azure Speech</option>
                       <option value="fallback-translate">Paksa Fallback Hangat</option>

@@ -30,6 +30,7 @@ export async function GET(req: NextRequest) {
 
   let forceProvider: TtsProviderId | null = null;
   if (
+    requestedProvider === 'gemini' ||
     requestedProvider === 'google-cloud' ||
     requestedProvider === 'azure' ||
     requestedProvider === 'fallback-translate'
@@ -57,7 +58,7 @@ export async function GET(req: NextRequest) {
     return new NextResponse(new Uint8Array(result.buffer), {
       status: 200,
       headers: {
-        'Content-Type': 'audio/mpeg',
+        'Content-Type': result.contentType,
         'Cache-Control': result.nativeVoice
           ? 'public, max-age=86400, s-maxage=86400'
           : 'private, max-age=300',

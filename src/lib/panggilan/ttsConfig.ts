@@ -1,21 +1,65 @@
 export const TTS_ENGINE_SETTING_KEY = 'tts_engine_config';
 
 export type TtsVoiceGender = 'pria' | 'wanita';
-export type TtsProviderId = 'google-cloud' | 'azure' | 'fallback-translate';
-export type TtsPriority = 'google_first' | 'azure_first';
+export type TtsProviderId = 'gemini' | 'google-cloud' | 'azure' | 'fallback-translate';
+export type TtsPriority = 'gemini_first' | 'google_first' | 'azure_first';
 
 export interface TtsEngineConfig {
+  /** API Key Google AI Studio (Gemini) — gratis, TANPA kartu pembayaran. */
+  gemini_api_key: string;
+  gemini_voice_pria: string;
+  gemini_voice_wanita: string;
+  gemini_model: string;
   google_api_key: string;
   azure_speech_key: string;
   azure_region: string;
   prioritas: TtsPriority;
 }
 
+export const DEFAULT_GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+
+/** Suara bawaan Gemini TTS (nama resmi prebuilt voice). */
+export const GEMINI_TTS_VOICES: { pria: { name: string; desc: string }[]; wanita: { name: string; desc: string }[] } = {
+  pria: [
+    { name: 'Charon', desc: 'Informatif, berwibawa' },
+    { name: 'Orus', desc: 'Tegas, mantap' },
+    { name: 'Iapetus', desc: 'Jernih' },
+    { name: 'Algieba', desc: 'Halus, lembut' },
+    { name: 'Rasalgethi', desc: 'Informatif' },
+    { name: 'Schedar', desc: 'Datar, tenang' },
+    { name: 'Alnilam', desc: 'Tegas' },
+    { name: 'Sadaltager', desc: 'Berpengetahuan' },
+    { name: 'Achird', desc: 'Ramah' },
+    { name: 'Umbriel', desc: 'Santai' },
+    { name: 'Enceladus', desc: 'Berbisik, lembut' },
+    { name: 'Fenrir', desc: 'Bersemangat' },
+    { name: 'Puck', desc: 'Ceria' },
+  ],
+  wanita: [
+    { name: 'Kore', desc: 'Tegas, jelas' },
+    { name: 'Sulafat', desc: 'Hangat' },
+    { name: 'Aoede', desc: 'Ringan, mengalir' },
+    { name: 'Leda', desc: 'Muda, segar' },
+    { name: 'Despina', desc: 'Halus' },
+    { name: 'Erinome', desc: 'Jernih' },
+    { name: 'Gacrux', desc: 'Dewasa' },
+    { name: 'Vindemiatrix', desc: 'Lembut' },
+    { name: 'Achernar', desc: 'Lembut' },
+    { name: 'Autonoe', desc: 'Cerah' },
+    { name: 'Callirrhoe', desc: 'Santai' },
+    { name: 'Zephyr', desc: 'Cerah' },
+  ],
+};
+
 export const DEFAULT_TTS_ENGINE_CONFIG: TtsEngineConfig = {
+  gemini_api_key: '',
+  gemini_voice_pria: 'Charon',
+  gemini_voice_wanita: 'Kore',
+  gemini_model: DEFAULT_GEMINI_TTS_MODEL,
   google_api_key: '',
   azure_speech_key: '',
   azure_region: 'southeastasia',
-  prioritas: 'google_first',
+  prioritas: 'gemini_first',
 };
 
 export const GOOGLE_CLOUD_VOICES: Record<'id' | 'ar' | 'en', { languageCode: string; pria: string; wanita: string }> = {
@@ -55,9 +99,21 @@ export function sanitizeTtsEngineConfig(raw: unknown): TtsEngineConfig {
   }
 
   const rawRegion = String(parsed.azure_region || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
-  const prioritas: TtsPriority = parsed.prioritas === 'azure_first' ? 'azure_first' : 'google_first';
+  const prioritas: TtsPriority =
+    parsed.prioritas === 'azure_first' || parsed.prioritas === 'google_first' || parsed.prioritas === 'gemini_first'
+      ? parsed.prioritas
+      : DEFAULT_TTS_ENGINE_CONFIG.prioritas;
+  const cleanVoice = (v: unknown, fallback: string) => {
+    const s = String(v || '').trim().replace(/[^A-Za-z]/g, '').slice(0, 40);
+    return s || fallback;
+  };
+  const cleanModel = String(parsed.gemini_model || '').trim().replace(/^models\//, '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 80);
 
   return {
+    gemini_api_key: String(parsed.gemini_api_key || '').trim().slice(0, 256),
+    gemini_voice_pria: cleanVoice(parsed.gemini_voice_pria, DEFAULT_TTS_ENGINE_CONFIG.gemini_voice_pria),
+    gemini_voice_wanita: cleanVoice(parsed.gemini_voice_wanita, DEFAULT_TTS_ENGINE_CONFIG.gemini_voice_wanita),
+    gemini_model: cleanModel || DEFAULT_GEMINI_TTS_MODEL,
     google_api_key: String(parsed.google_api_key || '').trim().slice(0, 256),
     azure_speech_key: String(parsed.azure_speech_key || '').trim().slice(0, 256),
     azure_region: rawRegion || 'southeastasia',
