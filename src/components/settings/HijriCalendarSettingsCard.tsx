@@ -435,20 +435,20 @@ export default function HijriCalendarSettingsCard({
         <div className="text-xs font-bold text-blue-900 dark:text-blue-200">
           Simulator Uji Pergantian Tanggal Maghrib
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
           <input
             type="date"
             value={testDate}
             onChange={(e) => setTestDate(e.target.value)}
-            className="bg-white dark:bg-gray-800 border border-blue-200 dark:border-blue-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold"
+            className="bg-white dark:bg-gray-800 border border-blue-200 dark:border-blue-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-center sm:text-left"
           />
           <input
             type="time"
             value={testTime}
             onChange={(e) => setTestTime(e.target.value)}
-            className="bg-white dark:bg-gray-800 border border-blue-200 dark:border-blue-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold"
+            className="bg-white dark:bg-gray-800 border border-blue-200 dark:border-blue-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-center sm:text-left"
           />
-          <div className="text-xs text-blue-900 dark:text-blue-100 font-semibold">
+          <div className="w-full sm:w-auto text-xs text-blue-900 dark:text-blue-100 font-semibold">
             → {testResolved.formattedMalamLatin} ({testResolved.hariLabelPesantren}, Maghrib{' '}
             {testResolved.maghribTime} WIB, {testResolved.waktuLabel})
           </div>

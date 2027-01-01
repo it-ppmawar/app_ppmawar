@@ -932,8 +932,8 @@ export default function SettingsPage() {
         <form onSubmit={handleSave} noValidate className="space-y-8" id="settings-form">
           <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
             <div>
-              <h3 className="font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-                <MessageSquare size={18} className="text-green-500" />
+              <h3 className="font-bold text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-2">
+                <MessageSquare size={18} className="text-green-500 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
                 Nomor WhatsApp Layanan Pengguna (CS)
               </h3>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
@@ -954,8 +954,8 @@ export default function SettingsPage() {
           <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="flex-1 min-w-0">
-                <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
-                  <Users size={20} className="text-blue-500" />
+                <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg block sm:flex sm:items-center sm:gap-2">
+                  <Users size={20} className="text-blue-500 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
                   Status Auto-Alpha Guru & Pembina (Pengajar)
                 </h3>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
@@ -994,8 +994,8 @@ export default function SettingsPage() {
                   {/* 1. Madin */}
                   <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_madin ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div>
-                      <p className="font-bold text-sm text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
-                        <BookOpen size={14} className="text-indigo-600 dark:text-indigo-400" /> Guru Madin
+                      <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                        <BookOpen size={14} className="text-indigo-600 dark:text-indigo-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Guru Madin
                       </p>
                       <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Madrasah Diniyah</p>
                     </div>
@@ -1013,8 +1013,8 @@ export default function SettingsPage() {
                   {/* 2. Qur'an */}
                   <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_quran ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div>
-                      <p className="font-bold text-sm text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
-                        <BookOpen size={14} className="text-emerald-600 dark:text-emerald-400" /> Guru Qur'an
+                      <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                        <BookOpen size={14} className="text-emerald-600 dark:text-emerald-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Guru Qur'an
                       </p>
                       <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Kelas Al-Qur'an</p>
                     </div>
@@ -1032,8 +1032,8 @@ export default function SettingsPage() {
                   {/* 3. Kegiatan Asrama */}
                   <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_kegiatan ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div>
-                      <p className="font-bold text-sm text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
-                        <Users size={14} className="text-amber-600 dark:text-amber-400" /> Pembina Kegiatan
+                      <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                        <Users size={14} className="text-amber-600 dark:text-amber-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Pembina Kegiatan
                       </p>
                       <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Kegiatan Asrama</p>
                     </div>
@@ -1056,8 +1056,8 @@ export default function SettingsPage() {
           <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="flex-1 min-w-0">
-                <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
-                  <GraduationCap size={20} className="text-emerald-500" />
+                <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg block sm:flex sm:items-center sm:gap-2">
+                  <GraduationCap size={20} className="text-emerald-500 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
                   Status Auto-Alpha Santri & Murid (Kehadiran Siswa)
                 </h3>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
@@ -1104,8 +1104,8 @@ export default function SettingsPage() {
                 {/* 1. Santri Madin */}
                 <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_santri_madin ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                   <div>
-                    <p className="font-bold text-sm text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
-                      <BookOpen size={14} className="text-indigo-600 dark:text-indigo-400" /> Santri Madin
+                    <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                      <BookOpen size={14} className="text-indigo-600 dark:text-indigo-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Santri Madin
                     </p>
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Madrasah Diniyah</p>
                   </div>
@@ -1130,8 +1130,8 @@ export default function SettingsPage() {
                 {/* 2. Santri Qur'an */}
                 <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_santri_quran ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                   <div>
-                    <p className="font-bold text-sm text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
-                      <BookOpen size={14} className="text-emerald-600 dark:text-emerald-400" /> Santri Qur'an
+                    <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                      <BookOpen size={14} className="text-emerald-600 dark:text-emerald-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Santri Qur'an
                     </p>
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Kelas Al-Qur'an</p>
                   </div>
@@ -1156,8 +1156,8 @@ export default function SettingsPage() {
                 {/* 3. Santri Kegiatan Asrama */}
                 <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_santri_kegiatan ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                   <div>
-                    <p className="font-bold text-sm text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
-                      <Users size={14} className="text-amber-600 dark:text-amber-400" /> Santri Kegiatan Asrama
+                    <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                      <Users size={14} className="text-amber-600 dark:text-amber-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Santri Kegiatan Asrama
                     </p>
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Kegiatan Asrama / Kamar</p>
                   </div>
@@ -2265,8 +2265,8 @@ export default function SettingsPage() {
                           : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
                     }`}
                   >
-                    <div className="flex items-start sm:items-center gap-2">
-                      <Clock size={15} className="shrink-0 mt-0.5 sm:mt-0" />
+                    <div className="block sm:flex sm:items-center sm:gap-2">
+                      <Clock size={15} className="inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0" />
                       <span>
                         <strong>Pratinjau WIB ({liveCheck.hariWib}, {liveCheck.waktuWib} WIB):</strong>{' '}
                         {!jamCfg.aktif
@@ -2297,13 +2297,16 @@ export default function SettingsPage() {
               <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 sm:p-6 shadow-sm space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                    <div className="hidden sm:flex w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 items-center justify-center shrink-0">
                       <ShieldAlert size={20} />
                     </div>
-                    <div>
-                      <h3 className="text-base font-extrabold text-gray-900 dark:text-white flex flex-wrap items-center gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-base font-extrabold text-gray-900 dark:text-white leading-snug sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+                        <span className="inline-flex sm:hidden items-center justify-center w-5 h-5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 align-[-0.2em] mr-1.5">
+                          <ShieldAlert size={13} />
+                        </span>
                         Filter Ucapan & Kata Tidak Pantas (TOA / TTS)
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 whitespace-nowrap">
+                        <span className="block w-fit mt-1.5 sm:mt-0 sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 whitespace-nowrap">
                           Mode: Tolak Penuh (Block)
                         </span>
                       </h3>
@@ -2582,11 +2585,14 @@ export default function SettingsPage() {
               <div className="bg-white dark:bg-gray-800 p-5 sm:p-6 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/50 shadow-sm space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
                   <div className="flex items-start gap-3">
-                    <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 shrink-0">
+                    <div className="hidden sm:flex p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 shrink-0">
                       <Volume2 size={20} />
                     </div>
-                    <div>
-                      <h3 className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-white leading-tight">
+                    <div className="min-w-0">
+                      <h3 className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-white leading-snug sm:leading-tight">
+                        <span className="inline-flex sm:hidden items-center justify-center w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 align-[-0.2em] mr-1.5">
+                          <Volume2 size={13} />
+                        </span>
                         Kualitas Suara TTS (Google Cloud &amp; Azure Speech)
                       </h3>
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -2638,11 +2644,11 @@ export default function SettingsPage() {
                 {/* Kredensial Google Cloud & Azure Speech */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                   <div className="p-4 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-extrabold text-gray-800 dark:text-gray-100">
+                    <div className="leading-snug sm:flex sm:items-center sm:justify-between sm:gap-2">
+                      <span className="font-extrabold text-gray-800 dark:text-gray-100 mr-1.5 sm:mr-0">
                         Tier 1 — Google Cloud TTS API Key
                       </span>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                      <span className="inline-block align-middle whitespace-nowrap shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
                         ±1 jt kar/bln
                       </span>
                     </div>
@@ -2670,11 +2676,11 @@ export default function SettingsPage() {
                   </div>
 
                   <div className="p-4 rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-extrabold text-gray-800 dark:text-gray-100">
+                    <div className="leading-snug sm:flex sm:items-center sm:justify-between sm:gap-2">
+                      <span className="font-extrabold text-gray-800 dark:text-gray-100 mr-1.5 sm:mr-0">
                         Tier 2 — Azure Speech Neural
                       </span>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">
+                      <span className="inline-block align-middle whitespace-nowrap shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">
                         ±500 rb kar/bln
                       </span>
                     </div>
@@ -2934,8 +2940,8 @@ export default function SettingsPage() {
         {/* Ketentuan Rentang Tanggal Semester (Presensi & Kedisiplinan Raport) */}
         <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
           <div>
-            <h3 className="font-bold text-gray-800 dark:text-gray-200 text-base flex items-center gap-2">
-              <Clock size={17} className="text-blue-500" />
+            <h3 className="font-bold text-gray-800 dark:text-gray-200 text-base block sm:flex sm:items-center sm:gap-2">
+              <Clock size={17} className="text-blue-500 inline-block align-[-0.16em] mr-2 sm:mr-0 shrink-0" />
               Ketentuan Rentang Tanggal Semester (Presensi &amp; Kedisiplinan Raport)
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -3076,8 +3082,8 @@ export default function SettingsPage() {
 
       {/* Card Sinkronisasi Data Santri */}
       <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 md:p-8 shadow-sm border border-gray-100 dark:border-gray-700 space-y-6">
-        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 mb-4 flex items-center gap-2 pb-4 border-b border-gray-100 dark:border-gray-700">
-          <RefreshCw size={22} className="text-emerald-500" />
+        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 mb-4 block sm:flex sm:items-center sm:gap-2 pb-4 border-b border-gray-100 dark:border-gray-700">
+          <RefreshCw size={22} className="text-emerald-500 inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
           Sinkronisasi Data Santri (Mitra Pembayaran)
         </h2>
 
@@ -3085,8 +3091,8 @@ export default function SettingsPage() {
           {/* Bagian Sinkronisasi Manual */}
           <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 flex flex-col justify-between space-y-4">
             <div>
-              <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
-                <RefreshCw size={18} className="text-emerald-500" />
+              <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg block sm:flex sm:items-center sm:gap-2">
+                <RefreshCw size={18} className="text-emerald-500 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
                 Sinkronisasi Manual
               </h3>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
@@ -3094,8 +3100,8 @@ export default function SettingsPage() {
               </p>
               
               {settings.terakhir_sinkronisasi && (
-                <div className="mt-3 text-xs font-semibold text-gray-400 dark:text-gray-500 flex items-center gap-1.5">
-                  <Clock size={12} />
+                <div className="mt-3 text-xs font-semibold text-gray-400 dark:text-gray-500 block sm:flex sm:items-center sm:gap-1.5">
+                  <Clock size={12} className="inline-block align-[-0.12em] mr-1.5 sm:mr-0 shrink-0" />
                   Terakhir Sinkron: {new Date(settings.terakhir_sinkronisasi).toLocaleString('id-ID', {
                     dateStyle: 'medium',
                     timeStyle: 'short'
@@ -3227,8 +3233,8 @@ export default function SettingsPage() {
           {/* Kolom Kanan: Info Sheet & Cron */}
           <div className="p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 flex flex-col justify-between space-y-4">
             <div>
-              <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
-                <Calendar size={18} className="text-blue-500" />
+              <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg block sm:flex sm:items-center sm:gap-2">
+                <Calendar size={18} className="text-blue-500 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
                 Struktur Tab di Spreadsheet
               </h3>
               <div className="mt-3 overflow-x-auto pb-1 scrollbar-thin">
@@ -3325,8 +3331,8 @@ export default function SettingsPage() {
           onClick={() => { setShowSetupAsrama(!showSetupAsrama); if (!asramaData) fetchAsramaData(); }}
           className="w-full flex items-center justify-between text-left"
         >
-          <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-            <Building2 size={22} className="text-amber-500" />
+          <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2">
+            <Building2 size={22} className="text-amber-500 inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
             Setup Asrama & Diagnosa Akun Pengurus
           </h2>
           {showSetupAsrama ? <ChevronUp size={20} className="text-gray-400" /> : <ChevronDown size={20} className="text-gray-400" />}
