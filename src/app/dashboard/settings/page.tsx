@@ -889,7 +889,7 @@ export default function SettingsPage() {
           <Settings size={150} className="animate-[spin_20s_linear_infinite]" />
         </div>
         <div className="relative z-10">
-          <h1 className="text-3xl font-extrabold text-white block text-center sm:text-left sm:flex sm:items-center sm:gap-3">
+          <h1 className="text-3xl font-extrabold text-white block sm:flex sm:items-center sm:gap-3">
             <Settings size={32} className="inline-block align-[-0.18em] mr-2.5 sm:mr-0 shrink-0" />
             Pengaturan Sistem
           </h1>
@@ -992,14 +992,12 @@ export default function SettingsPage() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {/* 1. Madin */}
-                  <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_madin ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div>
-                      <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
-                        <BookOpen size={14} className="text-indigo-600 dark:text-indigo-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Guru Madin
-                      </p>
-                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Madrasah Diniyah</p>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
+                  <div className={`p-3.5 rounded-xl border transition shadow-sm grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:gap-y-0.5 ${settings.absensi_otomatis_madin ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                    <p className="col-span-2 sm:col-span-1 sm:col-start-1 sm:row-start-1 font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                      <BookOpen size={14} className="text-indigo-600 dark:text-indigo-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Guru Madin
+                    </p>
+                    <p className="col-start-1 row-start-2 text-[11px] text-gray-500 dark:text-gray-400">Jadwal Madrasah Diniyah</p>
+                    <label className="col-start-2 row-start-2 sm:row-start-1 sm:row-span-2 relative inline-flex items-center cursor-pointer shrink-0">
                       <input 
                         type="checkbox" 
                         className="sr-only peer"
@@ -1011,14 +1009,12 @@ export default function SettingsPage() {
                   </div>
 
                   {/* 2. Qur'an */}
-                  <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_quran ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div>
-                      <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
-                        <BookOpen size={14} className="text-emerald-600 dark:text-emerald-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Guru Qur'an
-                      </p>
-                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Kelas Al-Qur'an</p>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
+                  <div className={`p-3.5 rounded-xl border transition shadow-sm grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:gap-y-0.5 ${settings.absensi_otomatis_quran ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                    <p className="col-span-2 sm:col-span-1 sm:col-start-1 sm:row-start-1 font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                      <BookOpen size={14} className="text-emerald-600 dark:text-emerald-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Guru Qur'an
+                    </p>
+                    <p className="col-start-1 row-start-2 text-[11px] text-gray-500 dark:text-gray-400">Jadwal Kelas Al-Qur'an</p>
+                    <label className="col-start-2 row-start-2 sm:row-start-1 sm:row-span-2 relative inline-flex items-center cursor-pointer shrink-0">
                       <input 
                         type="checkbox" 
                         className="sr-only peer"
@@ -1030,14 +1026,12 @@ export default function SettingsPage() {
                   </div>
 
                   {/* 3. Kegiatan Asrama */}
-                  <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_kegiatan ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div>
-                      <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
-                        <Users size={14} className="text-amber-600 dark:text-amber-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Pembina Kegiatan
-                      </p>
-                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Kegiatan Asrama</p>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
+                  <div className={`p-3.5 rounded-xl border transition shadow-sm grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:gap-y-0.5 ${settings.absensi_otomatis_kegiatan ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                    <p className="col-span-2 sm:col-span-1 sm:col-start-1 sm:row-start-1 font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                      <Users size={14} className="text-amber-600 dark:text-amber-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Pembina Kegiatan
+                    </p>
+                    <p className="col-start-1 row-start-2 text-[11px] text-gray-500 dark:text-gray-400">Jadwal Kegiatan Asrama</p>
+                    <label className="col-start-2 row-start-2 sm:row-start-1 sm:row-span-2 relative inline-flex items-center cursor-pointer shrink-0">
                       <input 
                         type="checkbox" 
                         className="sr-only peer"
@@ -1102,14 +1096,12 @@ export default function SettingsPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {/* 1. Santri Madin */}
-                <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_santri_madin ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                  <div>
-                    <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
-                      <BookOpen size={14} className="text-indigo-600 dark:text-indigo-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Santri Madin
-                    </p>
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Madrasah Diniyah</p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
+                <div className={`p-3.5 rounded-xl border transition shadow-sm grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:gap-y-0.5 ${settings.absensi_otomatis_santri_madin ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                  <p className="col-span-2 sm:col-span-1 sm:col-start-1 sm:row-start-1 font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                    <BookOpen size={14} className="text-indigo-600 dark:text-indigo-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Santri Madin
+                  </p>
+                  <p className="col-start-1 row-start-2 text-[11px] text-gray-500 dark:text-gray-400">Jadwal Madrasah Diniyah</p>
+                  <label className="col-start-2 row-start-2 sm:row-start-1 sm:row-span-2 relative inline-flex items-center cursor-pointer shrink-0">
                     <input 
                       type="checkbox" 
                       className="sr-only peer"
@@ -1128,14 +1120,12 @@ export default function SettingsPage() {
                 </div>
 
                 {/* 2. Santri Qur'an */}
-                <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_santri_quran ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                  <div>
-                    <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
-                      <BookOpen size={14} className="text-emerald-600 dark:text-emerald-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Santri Qur'an
-                    </p>
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Kelas Al-Qur'an</p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
+                <div className={`p-3.5 rounded-xl border transition shadow-sm grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:gap-y-0.5 ${settings.absensi_otomatis_santri_quran ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                  <p className="col-span-2 sm:col-span-1 sm:col-start-1 sm:row-start-1 font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                    <BookOpen size={14} className="text-emerald-600 dark:text-emerald-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Santri Qur'an
+                  </p>
+                  <p className="col-start-1 row-start-2 text-[11px] text-gray-500 dark:text-gray-400">Jadwal Kelas Al-Qur'an</p>
+                  <label className="col-start-2 row-start-2 sm:row-start-1 sm:row-span-2 relative inline-flex items-center cursor-pointer shrink-0">
                     <input 
                       type="checkbox" 
                       className="sr-only peer"
@@ -1154,14 +1144,12 @@ export default function SettingsPage() {
                 </div>
 
                 {/* 3. Santri Kegiatan Asrama */}
-                <div className={`p-3.5 rounded-xl border transition shadow-sm flex items-center justify-between gap-3 ${settings.absensi_otomatis_santri_kegiatan ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                  <div>
-                    <p className="font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
-                      <Users size={14} className="text-amber-600 dark:text-amber-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Santri Kegiatan Asrama
-                    </p>
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Jadwal Kegiatan Asrama / Kamar</p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
+                <div className={`p-3.5 rounded-xl border transition shadow-sm grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:gap-y-0.5 ${settings.absensi_otomatis_santri_kegiatan ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                  <p className="col-span-2 sm:col-span-1 sm:col-start-1 sm:row-start-1 font-bold text-sm text-gray-800 dark:text-gray-200 block sm:flex sm:items-center sm:gap-1.5">
+                    <Users size={14} className="text-amber-600 dark:text-amber-400 inline-block align-[-0.15em] mr-1.5 sm:mr-0 shrink-0" /> Santri Kegiatan Asrama
+                  </p>
+                  <p className="col-start-1 row-start-2 text-[11px] text-gray-500 dark:text-gray-400">Jadwal Kegiatan Asrama / Kamar</p>
+                  <label className="col-start-2 row-start-2 sm:row-start-1 sm:row-span-2 relative inline-flex items-center cursor-pointer shrink-0">
                     <input 
                       type="checkbox" 
                       className="sr-only peer"
@@ -2759,7 +2747,7 @@ export default function SettingsPage() {
                     </select>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[
                       {
                         key: 'id-pria',
@@ -2795,14 +2783,14 @@ export default function SettingsPage() {
                         type="button"
                         disabled={testingTtsKey !== null}
                         onClick={() => handleTestTtsEngine(item)}
-                        className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-gray-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold transition-colors disabled:opacity-60 cursor-pointer"
+                        className="block text-center sm:flex sm:items-center sm:justify-center sm:gap-1.5 px-2 sm:px-3 py-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-gray-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold leading-snug transition-colors disabled:opacity-60 cursor-pointer"
                       >
                         {testingTtsKey === item.key ? (
-                          <Loader2 size={14} className="animate-spin" />
+                          <Loader2 size={14} className="inline-block align-[-0.18em] mr-1 sm:mr-0 shrink-0 animate-spin" />
                         ) : (
-                          <Play size={13} />
+                          <Play size={13} className="inline-block align-[-0.15em] mr-1 sm:mr-0 shrink-0" />
                         )}
-                        <span>{item.label}</span>
+                        {item.label}
                       </button>
                     ))}
                   </div>
@@ -3285,9 +3273,10 @@ export default function SettingsPage() {
                 href={spreadsheetUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full flex items-center justify-center gap-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 hover:border-green-500 hover:text-green-600 text-gray-700 dark:text-gray-200 font-bold py-2.5 px-4 rounded-xl text-sm transition-all"
+                className="w-full block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 hover:border-green-500 hover:text-green-600 text-gray-700 dark:text-gray-200 font-bold py-2.5 px-4 rounded-xl text-sm transition-all"
               >
-                <ExternalLink size={16} /> Buka Google Spreadsheet
+                <ExternalLink size={16} className="inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
+                Buka Google Spreadsheet
               </a>
             )}
           </div>
