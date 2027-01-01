@@ -1180,9 +1180,13 @@ export default function SettingsPage() {
                 type="button"
                 onClick={handleCleanSantriAlpha}
                 disabled={cleaningSantriAlpha}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900/50 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
+                className="w-full sm:w-auto block text-center sm:inline-flex sm:items-center sm:justify-center sm:gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900/50 transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
               >
-                {cleaningSantriAlpha ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+                {cleaningSantriAlpha ? (
+                  <Loader2 size={13} className="inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0 animate-spin" />
+                ) : (
+                  <RefreshCw size={13} className="inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0" />
+                )}
                 Bersihkan Alpha Otomatis Santri
               </button>
             </div>
@@ -2584,25 +2588,24 @@ export default function SettingsPage() {
 
             return (
               <div className="bg-white dark:bg-gray-800 p-5 sm:p-6 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/50 shadow-sm space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                  <div className="flex items-start gap-3">
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center gap-3">
                     <div className="hidden sm:flex p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 shrink-0">
                       <Volume2 size={20} />
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-white leading-snug sm:leading-tight">
-                        <span className="inline-flex sm:hidden items-center justify-center w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 align-[-0.2em] mr-1.5">
-                          <Volume2 size={13} />
-                        </span>
-                        Kualitas Suara TTS (Gemini, Google Cloud &amp; Azure Speech)
-                      </h3>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                        Mesin suara bertingkat untuk TOA, Panggilan Santri, dan Jadwal Bell. Khusus Admin — tidak dibuka ke pengguna publik.
-                      </p>
-                    </div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-white leading-snug sm:leading-tight">
+                      <span className="inline-flex sm:hidden items-center justify-center w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 align-[-0.2em] mr-1.5">
+                        <Volume2 size={13} />
+                      </span>
+                      Kualitas Suara TTS (Gemini, Google Cloud &amp; Azure Speech)
+                    </h3>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 sm:order-3">
+                    Mesin suara bertingkat untuk TOA, Panggilan Santri, dan Jadwal Bell. Khusus Admin — tidak dibuka ke pengguna publik.
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 sm:order-2">
                     <span
                       className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold border whitespace-nowrap ${
                         ttsCfg.google_api_key

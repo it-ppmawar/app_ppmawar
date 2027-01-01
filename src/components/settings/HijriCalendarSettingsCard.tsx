@@ -224,12 +224,14 @@ export default function HijriCalendarSettingsCard({
       {/* Parameter Maghrib & Offset */}
       <div className="space-y-4">
         {/* Baris 1 tersendiri: Hitung Maghrib Otomatis penuh kiri-kanan */}
-        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <label className="block text-sm font-bold text-gray-700 dark:text-gray-200">Hitung Maghrib Otomatis</label>
-            <p className="text-[11px] text-gray-500 mt-0.5">Sinkron dengan koordinat pesantren di atas</p>
-          </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 sm:gap-y-0.5">
+          <label className="col-span-2 sm:col-span-1 sm:col-start-1 sm:row-start-1 block text-sm font-bold text-gray-700 dark:text-gray-200">
+            Hitung Maghrib Otomatis
+          </label>
+          <p className="col-start-1 row-start-2 text-[11px] text-gray-500">
+            Sinkron dengan koordinat pesantren di atas
+          </p>
+          <div className="col-start-2 row-start-2 sm:row-start-1 sm:row-span-2 flex items-center gap-2 sm:gap-2.5 shrink-0">
             <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input
                 type="checkbox"
