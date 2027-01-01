@@ -889,8 +889,8 @@ export default function SettingsPage() {
           <Settings size={150} className="animate-[spin_20s_linear_infinite]" />
         </div>
         <div className="relative z-10">
-          <h1 className="text-3xl font-extrabold text-white flex items-center gap-3">
-            <Settings size={32} />
+          <h1 className="text-3xl font-extrabold text-white block text-center sm:text-left sm:flex sm:items-center sm:gap-3">
+            <Settings size={32} className="inline-block align-[-0.18em] mr-2.5 sm:mr-0 shrink-0" />
             Pengaturan Sistem
           </h1>
           <p className="text-slate-300 mt-2 text-sm">
@@ -1448,18 +1448,19 @@ export default function SettingsPage() {
           <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-600 space-y-6">
             <div className="space-y-2.5">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-sky-500 text-white rounded-xl shadow-sm shrink-0">
+                <div className="hidden sm:flex p-2 bg-sky-500 text-white rounded-xl shadow-sm shrink-0">
                   <Send size={18} />
                 </div>
-                <div>
-                  <h2 className="text-base sm:text-xl font-bold text-gray-800 dark:text-gray-100 leading-tight">
+                <div className="min-w-0 leading-snug sm:leading-tight">
+                  <h2 className="inline sm:block text-base sm:text-xl font-bold text-gray-800 dark:text-gray-100 mr-1.5 sm:mr-0">
+                    <span className="inline-flex sm:hidden items-center justify-center w-5 h-5 rounded-md bg-sky-500 text-white align-[-0.2em] mr-1.5">
+                      <Send size={12} />
+                    </span>
                     Integrasi Telegram Bot Resmi
                   </h2>
-                  <div className="mt-1">
-                    <span className="text-[10px] sm:text-xs font-extrabold bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 px-2.5 py-0.5 rounded-full inline-block">
-                      100% Anti-Banned &amp; Gratis
-                    </span>
-                  </div>
+                  <span className="inline-block align-middle whitespace-nowrap shrink-0 sm:mt-1 text-[10px] sm:text-xs font-extrabold bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 px-2.5 py-0.5 rounded-full">
+                    100% Anti-Banned &amp; Gratis
+                  </span>
                 </div>
               </div>
 
@@ -1483,12 +1484,12 @@ export default function SettingsPage() {
             {/* Status Bot & Webhook Banner */}
             <div className="p-4 bg-gradient-to-r from-sky-50 via-blue-50 to-indigo-50 dark:from-sky-950/30 dark:via-blue-950/20 dark:to-indigo-950/30 rounded-2xl border border-sky-200/80 dark:border-sky-800/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center justify-between gap-1.5 flex-nowrap">
-                  <span className="text-[11px] sm:text-xs font-bold text-sky-950 dark:text-sky-200 truncate">
+                <div className="leading-snug sm:flex sm:items-center sm:justify-between sm:gap-2">
+                  <span className="inline text-[11px] sm:text-xs font-bold text-sky-950 dark:text-sky-200 mr-1.5 sm:mr-0 break-words">
                     🤖 <strong>{botInfo?.first_name || 'PPMA Notifikasi Bot'}</strong> (@{botInfo?.username || settings.telegram_bot_username})
                   </span>
-                  <span className="text-[10px] sm:text-[11px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0 whitespace-nowrap">
-                    <CheckCircle size={10} /> Token Terverifikasi
+                  <span className="inline-flex align-middle whitespace-nowrap shrink-0 text-[10px] sm:text-[11px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-extrabold px-2 py-0.5 rounded-full items-center gap-1">
+                    <CheckCircle size={10} className="shrink-0" /> Token Terverifikasi
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap text-xs text-sky-800/80 dark:text-sky-400">
@@ -1583,7 +1584,7 @@ export default function SettingsPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Kepala Madin Putra */}
                 <div className="p-3 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
                     <label className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
                       Kepala Madin Putra
                     </label>
@@ -1591,9 +1592,9 @@ export default function SettingsPage() {
                       href={`https://t.me/${settings.telegram_bot_username || 'ppma_notif_bot'}?start=kepala_madin_putra`}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1"
+                      className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                     >
-                      <ExternalLink size={11} /> Link Pairing Putra
+                      <ExternalLink size={11} className="shrink-0" /> Link Pairing Putra
                     </a>
                   </div>
                   <input 
@@ -1607,7 +1608,7 @@ export default function SettingsPage() {
 
                 {/* Kepala Madin Putri */}
                 <div className="p-3 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
                     <label className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">
                       Kepala Madin Putri
                     </label>
@@ -1615,9 +1616,9 @@ export default function SettingsPage() {
                       href={`https://t.me/${settings.telegram_bot_username || 'ppma_notif_bot'}?start=kepala_madin_putri`}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1"
+                      className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                     >
-                      <ExternalLink size={11} /> Link Pairing Putri
+                      <ExternalLink size={11} className="shrink-0" /> Link Pairing Putri
                     </a>
                   </div>
                   <input 
@@ -1633,8 +1634,8 @@ export default function SettingsPage() {
 
             {/* Kotak Uji Coba Kirim Pesan Telegram */}
             <div className="p-4 bg-sky-50/60 dark:bg-sky-950/20 rounded-xl border border-sky-200/80 dark:border-sky-800/40">
-              <h4 className="font-bold text-xs uppercase tracking-wider text-sky-900 dark:text-sky-300 mb-1 flex items-center gap-1.5">
-                <Send size={14} className={testingTg ? 'animate-spin' : ''} />
+              <h4 className="font-bold text-xs uppercase tracking-wider text-sky-900 dark:text-sky-300 mb-1 block sm:flex sm:items-center sm:gap-1.5 leading-snug">
+                <Send size={14} className={`inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0 ${testingTg ? 'animate-spin' : ''}`} />
                 Uji Coba Kirim Pesan ke Telegram
               </h4>
               <p className="text-xs text-sky-700 dark:text-sky-400 mb-3">
@@ -1749,8 +1750,8 @@ export default function SettingsPage() {
 
             {/* Kotak Uji Coba Koneksi Langsung */}
             <div className="p-4 bg-blue-50/60 dark:bg-blue-950/20 rounded-xl border border-blue-200/80 dark:border-blue-800/40">
-              <h4 className="font-bold text-xs uppercase tracking-wider text-blue-900 dark:text-blue-300 mb-1 flex items-center gap-1.5">
-                <RefreshCw size={14} className={testingWa ? 'animate-spin' : ''} />
+              <h4 className="font-bold text-xs uppercase tracking-wider text-blue-900 dark:text-blue-300 mb-1 block sm:flex sm:items-center sm:gap-1.5 leading-snug">
+                <RefreshCw size={14} className={`inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0 ${testingWa ? 'animate-spin' : ''}`} />
                 Uji Coba Kirim Pesan Tes ke WhatsApp
               </h4>
               <p className="text-xs text-blue-700 dark:text-blue-400 mb-3">
@@ -1768,9 +1769,13 @@ export default function SettingsPage() {
                   type="button"
                   onClick={handleTestWa}
                   disabled={testingWa}
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl transition-all shadow-sm block text-center sm:flex sm:items-center sm:justify-center sm:gap-1.5 disabled:opacity-50 shrink-0"
                 >
-                  {testingWa ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                  {testingWa ? (
+                    <Loader2 size={14} className="inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0 animate-spin" />
+                  ) : (
+                    <Save size={14} className="inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0" />
+                  )}
                   {testingWa ? 'Mengirim...' : 'Kirim Pesan Tes'}
                 </button>
               </div>
@@ -1790,10 +1795,13 @@ export default function SettingsPage() {
             <div className="p-5 bg-gradient-to-r from-red-50/80 via-amber-50/40 to-emerald-50/80 dark:from-red-950/25 dark:via-amber-950/20 dark:to-emerald-950/25 rounded-2xl border border-red-200/80 dark:border-red-900/40 space-y-3.5 shadow-sm">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 bg-red-600 text-white rounded-xl shadow-sm shrink-0">
+                  <div className="hidden sm:flex p-2 bg-red-600 text-white rounded-xl shadow-sm shrink-0">
                     <Power size={18} />
                   </div>
-                  <h4 className="font-extrabold text-sm text-gray-900 dark:text-gray-100 leading-tight">
+                  <h4 className="font-extrabold text-sm text-gray-900 dark:text-gray-100 leading-snug sm:leading-tight">
+                    <span className="inline-flex sm:hidden items-center justify-center w-5 h-5 rounded-md bg-red-600 text-white align-[-0.2em] mr-1.5">
+                      <Power size={12} />
+                    </span>
                     Kontrol Darurat: Batalkan / Aktifkan Pengiriman Otomatis
                   </h4>
                 </div>
@@ -1819,20 +1827,28 @@ export default function SettingsPage() {
                   type="button"
                   disabled={cancelingWa || reschedulingWa}
                   onClick={handleCancelAllWa}
-                  className="py-3 px-4 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-95"
+                  className="py-3 px-4 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 disabled:opacity-50 active:scale-95"
                 >
-                  {cancelingWa ? <Loader2 size={14} className="animate-spin" /> : <Power size={14} />}
-                  <span>{cancelingWa ? 'Membatalkan Antrean...' : '🛑 Batalkan Semua Antrean (Libur)'}</span>
+                  {cancelingWa ? (
+                    <Loader2 size={14} className="inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0 animate-spin" />
+                  ) : (
+                    <Power size={14} className="inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
+                  )}
+                  {cancelingWa ? 'Membatalkan Antrean...' : 'Batalkan Semua Antrean (Libur)'}
                 </button>
 
                 <button
                   type="button"
                   disabled={reschedulingWa || cancelingWa}
                   onClick={handleRescheduleAllWa}
-                  className="py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-95"
+                  className="py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 disabled:opacity-50 active:scale-95"
                 >
-                  {reschedulingWa ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-                  <span>{reschedulingWa ? 'Mengaktifkan Jadwal...' : '▶️ Aktifkan & Jadwalkan Ulang (Normal)'}</span>
+                  {reschedulingWa ? (
+                    <Loader2 size={14} className="inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0 animate-spin" />
+                  ) : (
+                    <RefreshCw size={14} className="inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
+                  )}
+                  {reschedulingWa ? 'Mengaktifkan Jadwal...' : 'Aktifkan & Jadwalkan Ulang (Normal)'}
                 </button>
               </div>
             </div>
@@ -2827,18 +2843,18 @@ export default function SettingsPage() {
             <button 
               type="submit" 
               disabled={saving || isSavedSuccess}
-              className={`font-bold py-3 px-8 rounded-xl shadow-lg transition-all duration-300 flex items-center gap-2 disabled:opacity-90 ${
+              className={`w-full sm:w-auto font-bold py-3 px-8 rounded-xl shadow-lg transition-all duration-300 block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 disabled:opacity-90 ${
                 isSavedSuccess 
                   ? 'bg-emerald-600 text-white scale-105 ring-4 ring-emerald-400/40 shadow-emerald-500/30' 
                   : 'bg-slate-800 hover:bg-slate-900 dark:bg-white dark:hover:bg-gray-200 dark:text-slate-900 text-white'
               }`}
             >
               {saving ? (
-                <Clock className="animate-spin" size={20} />
+                <Clock className="inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0 animate-spin" size={20} />
               ) : isSavedSuccess ? (
-                <CheckCircle size={20} className="animate-bounce" />
+                <CheckCircle size={20} className="inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0 animate-bounce" />
               ) : (
-                <Save size={20} />
+                <Save size={20} className="inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
               )}
               {saving ? 'Menyimpan...' : isSavedSuccess ? 'Berhasil Menyimpan!' : 'Simpan Semua Pengaturan'}
             </button>
@@ -3066,9 +3082,13 @@ export default function SettingsPage() {
             type="button"
             onClick={handleSavePeriode}
             disabled={savingPeriode}
-            className="flex items-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold rounded-xl shadow transition-all text-sm cursor-pointer"
+            className="w-full sm:w-auto block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold rounded-xl shadow transition-all text-sm cursor-pointer"
           >
-            {savingPeriode ? <Clock size={16} className="animate-spin" /> : <Save size={16} />}
+            {savingPeriode ? (
+              <Clock size={16} className="inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0 animate-spin" />
+            ) : (
+              <Save size={16} className="inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
+            )}
             {savingPeriode ? 'Menyimpan...' : 'Simpan Pengaturan Periode'}
           </button>
         </div>
@@ -3109,9 +3129,9 @@ export default function SettingsPage() {
                 type="button"
                 onClick={handleSyncManual}
                 disabled={syncing}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-6 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-6 rounded-xl shadow-md transition-all block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 disabled:opacity-50"
               >
-                <RefreshCw size={18} className={syncing ? 'animate-spin' : ''} />
+                <RefreshCw size={18} className={`inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
                 {syncing ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}
               </button>
             </div>
@@ -3183,8 +3203,8 @@ export default function SettingsPage() {
 
       {/* Card Google Sheets Sync */}
       <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 md:p-8 shadow-sm border border-gray-100 dark:border-gray-700 space-y-6">
-        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2 pb-4 border-b border-gray-100 dark:border-gray-700">
-          <Sheet size={22} className="text-green-600" />
+        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2 pb-4 border-b border-gray-100 dark:border-gray-700">
+          <Sheet size={22} className="text-green-600 inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
           Sinkronisasi ke Google Sheets
         </h2>
 
@@ -3192,22 +3212,22 @@ export default function SettingsPage() {
           {/* Kolom Kiri: Info & Tombol */}
           <div className="p-5 bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 rounded-2xl border border-green-200 dark:border-green-800 flex flex-col justify-between space-y-4">
             <div>
-              <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg flex items-center gap-2">
-                <Sheet size={18} className="text-green-600" />
+              <h3 className="font-bold text-gray-800 dark:text-gray-200 text-lg block sm:flex sm:items-center sm:gap-2">
+                <Sheet size={18} className="text-green-600 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
                 Sinkronisasi Manual
               </h3>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
                 Kirim seluruh data utama (Santri, Guru, Jadwal) dan data log (Rekap Absensi, Ketertiban) ke Google Sheets sekarang juga. Data master akan di-<strong>overwrite</strong>, data log akan di-<strong>append</strong> (tanpa duplikat).
               </p>
               {lastGSheetSync && (
-                <div className="mt-3 text-xs font-semibold text-gray-400 dark:text-gray-500 flex items-center gap-1.5">
-                  <Clock size={12} />
+                <div className="mt-3 text-xs font-semibold text-gray-400 dark:text-gray-500 block sm:flex sm:items-center sm:gap-1.5">
+                  <Clock size={12} className="inline-block align-[-0.12em] mr-1.5 sm:mr-0 shrink-0" />
                   Terakhir Sync: {new Date(lastGSheetSync).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
                 </div>
               )}
               {!lastGSheetSync && (
-                <div className="mt-3 text-xs font-semibold text-amber-500 flex items-center gap-1.5">
-                  <AlertTriangle size={12} />
+                <div className="mt-3 text-xs font-semibold text-amber-500 block sm:flex sm:items-center sm:gap-1.5">
+                  <AlertTriangle size={12} className="inline-block align-[-0.12em] mr-1.5 sm:mr-0 shrink-0" />
                   Belum pernah disinkronisasi
                 </div>
               )}
@@ -3216,11 +3236,19 @@ export default function SettingsPage() {
               type="button"
               onClick={handleSyncGSheet}
               disabled={gsheetSyncing}
-              className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-6 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+              className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-6 rounded-xl shadow-md transition-all block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 disabled:opacity-60"
             >
-              {gsheetSyncing
-                ? <><Loader2 size={18} className="animate-spin" /> Menyinkronkan...</>
-                : <><Sheet size={18} /> Sinkronkan ke Google Sheets</>}
+              {gsheetSyncing ? (
+                <>
+                  <Loader2 size={18} className="inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0 animate-spin" />
+                  Menyinkronkan...
+                </>
+              ) : (
+                <>
+                  <Sheet size={18} className="inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
+                  Sinkronkan ke Google Sheets
+                </>
+              )}
             </button>
           </div>
 
