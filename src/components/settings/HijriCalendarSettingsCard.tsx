@@ -299,10 +299,10 @@ export default function HijriCalendarSettingsCard({
       {/* Penetapan Awal Bulan (Anchor Isbat / Rukyat) */}
       <div className="p-4 sm:p-5 bg-gray-50 dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-4">
         <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-bold text-sm text-gray-800 dark:text-gray-100 flex items-center gap-2 min-w-0">
-              <Calendar size={16} className="text-emerald-600 shrink-0" />
-              <span>Penetapan Awal Bulan Resmi (Isbat / Rukyat)</span>
+          <div className="flex items-start sm:items-center justify-between gap-2">
+            <h3 className="font-bold text-sm text-gray-800 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2 min-w-0 leading-snug">
+              <Calendar size={16} className="text-emerald-600 inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0" />
+              Penetapan Awal Bulan Resmi (Isbat / Rukyat)
             </h3>
             <button
               type="button"

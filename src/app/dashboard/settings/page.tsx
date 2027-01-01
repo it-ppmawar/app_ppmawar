@@ -1343,8 +1343,8 @@ export default function SettingsPage() {
         {/* Form continues below in the location section */}
 
           <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-600">
-        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 mb-6 flex items-center gap-2">
-          <AlertTriangle size={22} className="text-red-500" />
+        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 mb-6 block sm:flex sm:items-center sm:gap-2">
+          <AlertTriangle size={22} className="text-red-500 inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
           Pengaturan Lokasi Pesantren (Radius Absen)
         </h2>
         
@@ -1675,8 +1675,8 @@ export default function SettingsPage() {
           <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-600 space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                  <Bell size={22} className="text-emerald-500" />
+                <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2">
+                  <Bell size={22} className="text-emerald-500 inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
                   Integrasi Otomatisasi WhatsApp (wa.quizb.my.id)
                 </h2>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -1841,8 +1841,8 @@ export default function SettingsPage() {
           {/* Pengaturan Jeda Panggilan Santri (Anti-Crowded / Giliran Merata) */}
           <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-600 space-y-6">
             <div>
-              <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                <Megaphone size={22} className="text-orange-500" />
+              <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2">
+                <Megaphone size={22} className="text-orange-500 inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
                 Jeda Antrian Panggilan Santri (Anti-Crowded)
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -1853,15 +1853,13 @@ export default function SettingsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Jeda Wali Murid */}
               <div className="p-4 bg-orange-50/50 dark:bg-orange-950/20 rounded-xl border border-orange-200/60 dark:border-orange-800/40 space-y-2">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-orange-900 dark:text-orange-300 uppercase tracking-wider">
+                <div className="leading-snug sm:flex sm:items-center sm:justify-between sm:gap-2">
+                  <label className="inline text-xs font-bold text-orange-900 dark:text-orange-300 uppercase tracking-wider mr-1.5 sm:mr-0">
                     Jeda untuk Wali Murid / Alumni
                   </label>
-                  <div>
-                    <span className="inline-block text-xs font-black text-orange-600 dark:text-orange-400 bg-orange-100 dark:bg-orange-900/50 px-2.5 py-0.5 rounded-md">
-                      {settings.jeda_panggilan_wali === 0 ? 'Tanpa Jeda (0 Menit)' : `${settings.jeda_panggilan_wali} Menit`}
-                    </span>
-                  </div>
+                  <span className="inline-block align-middle whitespace-nowrap shrink-0 text-xs font-black text-orange-600 dark:text-orange-400 bg-orange-100 dark:bg-orange-900/50 px-2.5 py-0.5 rounded-md">
+                    {settings.jeda_panggilan_wali === 0 ? 'Tanpa Jeda (0 Menit)' : `${settings.jeda_panggilan_wali} Menit`}
+                  </span>
                 </div>
                 <p className="text-[11px] text-orange-700 dark:text-orange-400">
                   Waktu tunggu antar panggilan yang dikirim oleh Wali Murid / Alumni. (0 = nonaktif / bebas kirim).
@@ -1895,15 +1893,13 @@ export default function SettingsPage() {
 
               {/* Jeda Pengurus Asrama */}
               <div className="p-4 bg-amber-50/50 dark:bg-amber-950/20 rounded-xl border border-amber-200/60 dark:border-amber-800/40 space-y-2">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-amber-900 dark:text-amber-300 uppercase tracking-wider">
+                <div className="leading-snug sm:flex sm:items-center sm:justify-between sm:gap-2">
+                  <label className="inline text-xs font-bold text-amber-900 dark:text-amber-300 uppercase tracking-wider mr-1.5 sm:mr-0">
                     Jeda untuk Pengurus Asrama
                   </label>
-                  <div>
-                    <span className="inline-block text-xs font-black text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/50 px-2.5 py-0.5 rounded-md">
-                      {settings.jeda_panggilan_pengurus === 0 ? 'Tanpa Jeda (0 Menit)' : `${settings.jeda_panggilan_pengurus} Menit`}
-                    </span>
-                  </div>
+                  <span className="inline-block align-middle whitespace-nowrap shrink-0 text-xs font-black text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/50 px-2.5 py-0.5 rounded-md">
+                    {settings.jeda_panggilan_pengurus === 0 ? 'Tanpa Jeda (0 Menit)' : `${settings.jeda_panggilan_pengurus} Menit`}
+                  </span>
                 </div>
                 <p className="text-[11px] text-amber-700 dark:text-amber-400">
                   Waktu tunggu antar panggilan yang dikirim oleh akun Pengurus Asrama. (0 = nonaktif / bebas kirim).
@@ -1938,12 +1934,10 @@ export default function SettingsPage() {
               {/* Batasan Radius Lokasi Pesantren untuk Wali Murid / Alumni */}
               <div className="md:col-span-2 p-4 bg-purple-50/50 dark:bg-purple-950/20 rounded-xl border border-purple-200/60 dark:border-purple-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
                 <div className="flex-1 min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <MapPin size={16} className="text-purple-600 dark:text-purple-400" />
-                    <h4 className="text-xs font-bold text-purple-900 dark:text-purple-200 uppercase tracking-wider">
-                      Wajibkan Lokasi Radius Pesantren untuk Wali Murid & Alumni
-                    </h4>
-                  </div>
+                  <h4 className="text-xs font-bold text-purple-900 dark:text-purple-200 uppercase tracking-wider block sm:flex sm:items-center sm:gap-2 leading-snug">
+                    <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-purple-600 dark:text-purple-400 inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0" />
+                    Wajibkan Lokasi Radius Pesantren untuk Wali Murid &amp; Alumni
+                  </h4>
                   <p className="text-xs text-purple-700 dark:text-purple-300">
                     Jika diaktifkan, panggilan santri hanya dapat dikirim jika perangkat Wali Murid / Alumni terdeteksi berada di dalam radius pesantren (<span className="font-bold">{settings.radius_absen >= 1000 ? `${(settings.radius_absen / 1000).toFixed(1)} km` : `${settings.radius_absen} meter`}</span>). Mencegah panggilan prematur saat wali masih di rumah / perjalanan.
                   </p>
@@ -1981,8 +1975,8 @@ export default function SettingsPage() {
                 {/* Header & Toggle Utama */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
                   <div className="flex-1 min-w-0">
-                    <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                      <ShieldAlert size={22} className="text-rose-500" />
+                    <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2">
+                      <ShieldAlert size={22} className="text-rose-500 inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
                       Jam Terlarang / Jam Tenang Panggilan
                     </h2>
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -2008,8 +2002,8 @@ export default function SettingsPage() {
                 {/* Target Role yang Dibatasi */}
                 <div className="p-4 bg-rose-50/40 dark:bg-rose-950/20 rounded-2xl border border-rose-200/70 dark:border-rose-800/40 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-rose-900 dark:text-rose-200 uppercase tracking-wider flex items-center gap-1.5">
-                      <Users size={14} className="text-rose-500" />
+                    <span className="text-xs font-bold text-rose-900 dark:text-rose-200 uppercase tracking-wider block sm:flex sm:items-center sm:gap-1.5 leading-snug">
+                      <Users size={14} className="text-rose-500 inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0" />
                       Pembatasan Berlaku Untuk Peran
                     </span>
                     <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
@@ -2603,7 +2597,7 @@ export default function SettingsPage() {
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                      className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold border whitespace-nowrap ${
                         ttsCfg.google_api_key
                           ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
                           : 'bg-gray-100 dark:bg-gray-700/60 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'
@@ -2612,7 +2606,7 @@ export default function SettingsPage() {
                       Google: {ttsCfg.google_api_key ? 'Terisi' : 'Kosong'}
                     </span>
                     <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                      className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold border whitespace-nowrap ${
                         ttsCfg.azure_speech_key
                           ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300'
                           : 'bg-gray-100 dark:bg-gray-700/60 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'
@@ -2749,7 +2743,7 @@ export default function SettingsPage() {
                     </select>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                     {[
                       {
                         key: 'id-pria',
@@ -2893,8 +2887,8 @@ export default function SettingsPage() {
 
       {/* Card Periode Akademik & Ketentuan Semester */}
       <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 md:p-8 shadow-sm border border-gray-100 dark:border-gray-700 space-y-6">
-        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2 pb-4 border-b border-gray-100 dark:border-gray-700">
-          <Calendar size={22} className="text-blue-500" />
+        <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2 pb-4 border-b border-gray-100 dark:border-gray-700">
+          <Calendar size={22} className="text-blue-500 inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
           Periode Akademik &amp; Ketentuan Semester
         </h2>
 
@@ -2905,8 +2899,8 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           {/* Semester Aktif */}
           <div className="p-5 bg-blue-50 dark:bg-blue-950/30 rounded-2xl border border-blue-200 dark:border-blue-800/60 space-y-3">
-            <label className="block text-sm font-bold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
-              <Calendar size={15} />
+            <label className="text-sm font-bold text-blue-800 dark:text-blue-300 block sm:flex sm:items-center sm:gap-1.5">
+              <Calendar size={15} className="inline-block align-[-0.16em] mr-1.5 sm:mr-0 shrink-0" />
               Semester Aktif (Default)
             </label>
             <select
@@ -2921,8 +2915,8 @@ export default function SettingsPage() {
 
           {/* Tahun Ajaran Aktif */}
           <div className="p-5 bg-blue-50 dark:bg-blue-950/30 rounded-2xl border border-blue-200 dark:border-blue-800/60 space-y-3">
-            <label className="block text-sm font-bold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
-              <Calendar size={15} />
+            <label className="text-sm font-bold text-blue-800 dark:text-blue-300 block sm:flex sm:items-center sm:gap-1.5">
+              <Calendar size={15} className="inline-block align-[-0.16em] mr-1.5 sm:mr-0 shrink-0" />
               Tahun Ajaran Aktif (Default)
             </label>
             <select
