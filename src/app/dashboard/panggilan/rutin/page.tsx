@@ -887,19 +887,19 @@ export default function BellRutinPage() {
                       : 'border-dashed border-gray-200 dark:border-gray-700 opacity-65'
                   }`}
                 >
-                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-rows-[auto_1fr] gap-x-3 gap-y-2.5 sm:gap-y-1 items-start">
-                    <div className="col-start-1 row-start-1 sm:row-span-2 px-3 py-2 rounded-xl bg-orange-50 dark:bg-orange-900/30 border border-orange-200 dark:border-orange-800 text-center shrink-0">
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-rows-[auto_1fr] gap-x-3 gap-y-2 sm:gap-y-1 items-start">
+                    <div className="col-start-1 row-start-1 sm:row-span-2 self-center sm:self-start px-3 py-2 rounded-xl bg-orange-50 dark:bg-orange-900/30 border border-orange-200 dark:border-orange-800 text-center shrink-0">
                       <p className="text-lg font-black text-orange-600 dark:text-orange-400 leading-none tabular-nums">
                         {rec.jam}
                       </p>
                       <p className="text-[9px] font-bold text-orange-500/80 uppercase mt-0.5">WIB</p>
                     </div>
 
-                    <div className="col-start-2 row-start-1 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <h3 className="font-bold text-sm text-gray-900 dark:text-gray-100 truncate">
-                          {rec.label}
-                        </h3>
+                    <div className="contents sm:flex sm:col-start-2 sm:row-start-1 sm:items-center sm:gap-1.5 sm:flex-wrap sm:min-w-0">
+                      <h3 className="col-start-2 row-start-1 self-center min-w-0 font-bold text-sm text-gray-900 dark:text-gray-100 leading-snug sm:truncate">
+                        {rec.label}
+                      </h3>
+                      <div className="col-span-3 row-start-2 flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
                         <span
                           className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${
                             rec.sumber === 'impor'
@@ -970,7 +970,7 @@ export default function BellRutinPage() {
                       </div>
                     )}
 
-                    <div className="col-span-3 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-2 min-w-0">
+                    <div className="col-span-3 row-start-3 sm:col-span-1 sm:col-start-2 sm:row-start-2 min-w-0">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
                         <span className="flex items-center gap-1">
                           <CalendarDays size={11} />
