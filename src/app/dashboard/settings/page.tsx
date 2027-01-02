@@ -31,6 +31,7 @@ import {
 } from '@/lib/panggilan/textFilter';
 import {
   DEFAULT_TTS_ENGINE_CONFIG,
+  ELEVENLABS_MODEL_OPTIONS,
   GEMINI_TTS_VOICES,
   sanitizeTtsEngineConfig,
   TtsEngineConfig,
@@ -157,8 +158,9 @@ export default function SettingsPage() {
   const [showGoogleTtsKey, setShowGoogleTtsKey] = useState(false);
   const [showAzureTtsKey, setShowAzureTtsKey] = useState(false);
   const [showGeminiTtsKey, setShowGeminiTtsKey] = useState(false);
+  const [showElevenLabsKey, setShowElevenLabsKey] = useState(false);
   const [testingTtsKey, setTestingTtsKey] = useState<string | null>(null);
-  const [ttsForceProvider, setTtsForceProvider] = useState<'' | 'gemini' | 'google-cloud' | 'azure' | 'fallback-translate'>('');
+  const [ttsForceProvider, setTtsForceProvider] = useState<'' | 'gemini' | 'elevenlabs' | 'google-cloud' | 'azure' | 'fallback-translate'>('');
   const [ttsRefreshCache, setTtsRefreshCache] = useState(false);
   const [ttsTestResult, setTtsTestResult] = useState<{
     ok: boolean;
@@ -170,11 +172,28 @@ export default function SettingsPage() {
   } | null>(null);
   const [ttsStatus, setTtsStatus] = useState<{
     prioritas: string;
-    configured: { gemini: boolean; google_cloud: boolean; azure: boolean };
+    configured: { gemini: boolean; elevenlabs?: boolean; google_cloud: boolean; azure: boolean };
     gemini_model_requested: string;
     gemini_model_active: string;
+    gemini_model_pool?: Array<{
+      model: string;
+      cooling_down: boolean;
+      cooldown_reason: string | null;
+      cooldown_remaining_sec: number;
+      last_status: number | null;
+    }>;
     gemini_voice_pria: string;
     gemini_voice_wanita: string;
+    elevenlabs_model?: string;
+    elevenlabs_quota?: {
+      available: boolean;
+      character_count: number;
+      character_limit: number;
+      remaining: number;
+      next_reset_iso: string | null;
+      tier: string | null;
+      error?: string | null;
+    } | null;
     usage: {
       date_pt: string;
       gemini_requests_today: number;
@@ -199,6 +218,8 @@ export default function SettingsPage() {
       };
     };
     mem_cache_entries: number;
+    disk_cache_files?: number;
+    cache_dir_persistent?: boolean;
   } | null>(null);
   const [loadingTtsStatus, setLoadingTtsStatus] = useState(false);
   const settingsCardRef = useRef<HTMLDivElement>(null);
@@ -2638,6 +2659,7 @@ export default function SettingsPage() {
 
             const providerBadgeLabel = (p?: string) => {
               if (p === 'gemini') return 'Gemini TTS (AI Studio)';
+              if (p === 'elevenlabs') return 'ElevenLabs TTS';
               if (p === 'google-cloud') return 'Google Cloud TTS';
               if (p === 'azure') return 'Azure Speech Neural';
               if (p === 'fallback-translate') return 'Fallback Hangat (Translate)';
@@ -2684,6 +2706,15 @@ export default function SettingsPage() {
                     </span>
                     <span
                       className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold border whitespace-nowrap ${
+                        ttsCfg.elevenlabs_api_key
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-gray-100 dark:bg-gray-700/60 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'
+                      }`}
+                    >
+                      ElevenLabs: {ttsCfg.elevenlabs_api_key ? 'Terisi' : 'Kosong'}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold border whitespace-nowrap ${
                         ttsCfg.azure_speech_key
                           ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300'
                           : 'bg-gray-100 dark:bg-gray-700/60 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'
@@ -2701,15 +2732,16 @@ export default function SettingsPage() {
                   </label>
                   <select
                     value={ttsCfg.prioritas}
-                    onChange={e => updateTtsCfg({ prioritas: (e.target.value === 'azure_first' ? 'azure_first' : e.target.value === 'google_first' ? 'google_first' : 'gemini_first') as TtsPriority })}
+                    onChange={e => updateTtsCfg({ prioritas: (e.target.value === 'elevenlabs_first' ? 'elevenlabs_first' : e.target.value === 'azure_first' ? 'azure_first' : e.target.value === 'google_first' ? 'google_first' : 'gemini_first') as TtsPriority })}
                     className="w-full sm:max-w-md px-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/60 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 font-semibold"
                   >
-                    <option value="gemini_first">Gemini TTS (gratis, tanpa kartu) dulu → Google Cloud → Azure → fallback hangat</option>
-                    <option value="google_first">Google Cloud TTS dulu → Gemini → Azure Speech → fallback hangat</option>
-                    <option value="azure_first">Azure Speech Neural dulu → Gemini → Google Cloud TTS → fallback hangat</option>
+                    <option value="gemini_first">Gemini TTS (gratis, pool 4 model) → ElevenLabs → Google Cloud → Azure</option>
+                    <option value="elevenlabs_first">ElevenLabs (gratis, tanpa kartu) dulu → Gemini → Google Cloud → Azure</option>
+                    <option value="google_first">Google Cloud TTS dulu → Gemini → ElevenLabs → Azure Speech</option>
+                    <option value="azure_first">Azure Speech Neural dulu → Gemini → ElevenLabs → Google Cloud TTS</option>
                   </select>
                   <p className="text-[11px] text-gray-400">
-                    Jika kuota habis atau kunci error (401/403/429), server otomatis beralih ke cadangan dan memberi jeda cooldown 15 menit. Variabel ENV VPS (<code className="font-mono">GEMINI_TTS_API_KEY</code>, <code className="font-mono">GOOGLE_TTS_API_KEY</code>, <code className="font-mono">AZURE_SPEECH_KEY</code>, <code className="font-mono">AZURE_SPEECH_REGION</code>) didahulukan bila terisi.
+                    Jika kuota habis atau kunci error (401/403/429), server otomatis beralih ke cadangan (termasuk pool 4 model gratis Gemini sebelum turun ke ElevenLabs/fallback). Variabel ENV VPS (<code className="font-mono">GEMINI_TTS_API_KEY</code>, <code className="font-mono">ELEVENLABS_API_KEY</code>, <code className="font-mono">GOOGLE_TTS_API_KEY</code>, <code className="font-mono">AZURE_SPEECH_KEY</code>, <code className="font-mono">AZURE_SPEECH_REGION</code>) didahulukan bila terisi.
                   </p>
                 </div>
 
@@ -2780,7 +2812,76 @@ export default function SettingsPage() {
                     <p className="text-[11px] text-gray-400">Bila model ini sudah diganti Google, server otomatis mencari model TTS terbaru yang tersedia.</p>
                   </div>
                   <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
-                    Cara dapat key: buka <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="font-bold text-violet-700 dark:text-violet-300 underline">aistudio.google.com/apikey</a> → login akun Google → <strong>Create API key</strong> → salin ke kolom di atas → Simpan. Tidak perlu Google Cloud Console dan tidak perlu kartu. Kuota gratis terbatas per menit/per hari; audio yang sama otomatis di-cache agar hemat, dan bila kuota habis server beralih ke mesin cadangan. Jika ENV <code className="font-mono">GEMINI_API_KEY</code> di VPS sudah terisi, key itu dipakai otomatis.
+                    Cara dapat key: buka <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="font-bold text-violet-700 dark:text-violet-300 underline">aistudio.google.com/apikey</a> → login akun Google → <strong>Create API key</strong> → salin ke kolom di atas → Simpan. Tidak perlu Google Cloud Console dan tidak perlu kartu. Bila model utama kena limit 10/hari, server otomatis berpindah ke pool model gratis lain (<code className="font-mono">gemini-3.8-flash-tts</code>, <code className="font-mono">gemini-3.8-flash-lite-tts</code>, <code className="font-mono">gemini-3.1-flash-tts</code>) — total hingga <strong>±40 rekaman baru/hari</strong> gratis, dan semua tersimpan permanen di cache disk VPS!
+                  </p>
+                </div>
+
+                {/* Cadangan Gratis — ElevenLabs Free Tier (tanpa kartu pembayaran) */}
+                <div className="p-4 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 space-y-3 text-xs">
+                  <div className="leading-snug sm:flex sm:items-center sm:justify-between sm:gap-2">
+                    <span className="font-extrabold text-gray-800 dark:text-gray-100 mr-1.5 sm:mr-0">
+                      Cadangan Gratis — ElevenLabs API Key
+                    </span>
+                    <span className="inline-block align-middle whitespace-nowrap shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                      10 rb kredit/bln · tanpa kartu
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showElevenLabsKey ? 'text' : 'password'}
+                      value={ttsCfg.elevenlabs_api_key}
+                      onChange={e => updateTtsCfg({ elevenlabs_api_key: e.target.value })}
+                      placeholder="sk_... (dari elevenlabs.io/app/settings/api-keys)"
+                      autoComplete="off"
+                      className="w-full pr-10 pl-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowElevenLabsKey(v => !v)}
+                      title={showElevenLabsKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1"
+                    >
+                      {showElevenLabsKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Model ElevenLabs</label>
+                      <select
+                        value={ttsCfg.elevenlabs_model}
+                        onChange={e => updateTtsCfg({ elevenlabs_model: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                      >
+                        {ELEVENLABS_MODEL_OPTIONS.map(m => (
+                          <option key={m.id} value={m.id}>{m.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Voice ID Pria (opsional)</label>
+                      <input
+                        type="text"
+                        value={ttsCfg.elevenlabs_voice_pria}
+                        onChange={e => updateTtsCfg({ elevenlabs_voice_pria: e.target.value })}
+                        placeholder="Kosong = otomatis"
+                        autoComplete="off"
+                        className="w-full px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Voice ID Wanita (opsional)</label>
+                      <input
+                        type="text"
+                        value={ttsCfg.elevenlabs_voice_wanita}
+                        onChange={e => updateTtsCfg({ elevenlabs_voice_wanita: e.target.value })}
+                        placeholder="Kosong = otomatis"
+                        autoComplete="off"
+                        className="w-full px-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
+                    Cara dapat key: daftar gratis di <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer" className="font-bold text-emerald-700 dark:text-emerald-300 underline">elevenlabs.io/app/settings/api-keys</a> → buat API key (centang izin <em>Text to Speech</em>, <em>Voices Read</em>, dan <em>User Read</em> agar sisa karakter ikut terbaca) → tempel ke atas → Simpan. Model bawaan <strong>Flash v2.5</strong> hanya memakan <strong>0,5 kredit/karakter</strong> (~20.000 karakter/bulan). <em>Catatan:</em> paket gratis ElevenLabs khusus non-komersial dan mensyaratkan atribusi (<code className="font-mono">elevenlabs.io</code>).
                   </p>
                 </div>
 
@@ -2895,11 +2996,12 @@ export default function SettingsPage() {
                       </label>
                       <select
                         value={ttsForceProvider}
-                        onChange={e => setTtsForceProvider(e.target.value as '' | 'gemini' | 'google-cloud' | 'azure' | 'fallback-translate')}
+                        onChange={e => setTtsForceProvider(e.target.value as '' | 'gemini' | 'elevenlabs' | 'google-cloud' | 'azure' | 'fallback-translate')}
                         className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-400"
                       >
                         <option value="">Mode: Otomatis (Prioritas)</option>
                         <option value="gemini">Paksa Gemini TTS</option>
+                        <option value="elevenlabs">Paksa ElevenLabs</option>
                         <option value="google-cloud">Paksa Google Cloud</option>
                         <option value="azure">Paksa Azure Speech</option>
                         <option value="fallback-translate">Paksa Fallback Hangat</option>
@@ -3077,7 +3179,7 @@ export default function SettingsPage() {
                           Model aktif: <code className="font-mono font-semibold">{ttsStatus.gemini_model_active}</code>
                         </span>
                         <span>
-                          Audio cache di RAM: <strong className="tabular-nums">{ttsStatus.mem_cache_entries}</strong>
+                          Cache permanen: <strong className="tabular-nums">{ttsStatus.disk_cache_files ?? 0}</strong> file · RAM: <strong className="tabular-nums">{ttsStatus.mem_cache_entries}</strong>
                         </span>
                         <a
                           href="https://aistudio.google.com/rate-limit"
@@ -3089,6 +3191,64 @@ export default function SettingsPage() {
                           <ExternalLink size={11} />
                         </a>
                       </div>
+
+                      {ttsStatus.gemini_model_pool && ttsStatus.gemini_model_pool.length > 0 && (
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400 block">
+                            Pool Model Gratis Gemini TTS (Otomatis Berpindah bila 10/hari Habis)
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ttsStatus.gemini_model_pool.map((m) => (
+                              <span
+                                key={m.model}
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                                  m.cooling_down
+                                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                                    : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                }`}
+                              >
+                                {m.model}: {m.cooling_down ? `limit (${m.cooldown_remaining_sec >= 60 ? `${Math.ceil(m.cooldown_remaining_sec / 60)}m` : `${m.cooldown_remaining_sec}d`})` : 'siap'}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {ttsStatus.elevenlabs_quota && (
+                        <div className="p-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-800/60 space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                              Sisa Kuota ElevenLabs ({ttsStatus.elevenlabs_quota.tier || 'free'})
+                            </span>
+                            {ttsStatus.elevenlabs_quota.available ? (
+                              <span className="font-mono font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
+                                Sisa {ttsStatus.elevenlabs_quota.remaining.toLocaleString('id-ID')} / {ttsStatus.elevenlabs_quota.character_limit.toLocaleString('id-ID')} kredit
+                              </span>
+                            ) : (
+                              <span className="text-rose-600 dark:text-rose-300 text-[10.5px]">
+                                {ttsStatus.elevenlabs_quota.error || 'Tidak dapat membaca sisa kuota (aktifkan izin User Read pada key).'}
+                              </span>
+                            )}
+                          </div>
+                          {ttsStatus.elevenlabs_quota.available && ttsStatus.elevenlabs_quota.character_limit > 0 && (
+                            <>
+                              <div className="w-full h-2 rounded-full bg-emerald-200/60 dark:bg-emerald-900/60 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all"
+                                  style={{
+                                    width: `${Math.min(100, Math.round((ttsStatus.elevenlabs_quota.character_count / ttsStatus.elevenlabs_quota.character_limit) * 100))}%`,
+                                  }}
+                                />
+                              </div>
+                              {ttsStatus.elevenlabs_quota.next_reset_iso && (
+                                <p className="text-[10px] text-emerald-800/80 dark:text-emerald-300/80">
+                                  Reset bulanan: {new Date(ttsStatus.elevenlabs_quota.next_reset_iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
 
                       {ttsStatus.usage.last_error_message && (
                         <div className="px-3 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 text-[11px] text-rose-800 dark:text-rose-200 break-words">

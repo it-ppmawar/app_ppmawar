@@ -886,13 +886,15 @@ export default function BellRutinPage() {
                   <span className="font-bold">
                     {lastTtsMeta.provider === 'gemini'
                       ? 'Gemini TTS (Natural)'
+                      : lastTtsMeta.provider === 'elevenlabs'
+                      ? 'ElevenLabs TTS (Natural)'
                       : lastTtsMeta.provider === 'google-cloud'
                       ? 'Google Cloud TTS'
                       : lastTtsMeta.provider === 'azure'
                       ? 'Azure Speech Neural'
                       : lastTtsMeta.provider === 'webspeech'
                       ? 'Suara Browser (Fallback)'
-                      : 'Fallback Hangat (Kuota/Cooldown Gemini)'}
+                      : 'Fallback Hangat (Kuota/Cooldown TTS)'}
                   </span>
                   {lastTtsMeta.cache !== '-' && (
                     <span className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-gray-900/50 border border-current/20 font-mono text-[10px]">

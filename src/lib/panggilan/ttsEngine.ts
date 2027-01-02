@@ -6,9 +6,11 @@ import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 import {
   AZURE_NEURAL_VOICES,
+  DEFAULT_ELEVENLABS_TTS_MODEL,
   DEFAULT_GEMINI_TTS_MODEL,
   DEFAULT_TTS_ENGINE_CONFIG,
   escapeXml,
+  GEMINI_FREE_TTS_MODEL_POOL,
   GOOGLE_CLOUD_VOICES,
   normalizeTtsVoice,
   sanitizeTtsEngineConfig,
@@ -43,8 +45,13 @@ const PROVIDER_COOLDOWN_MS = 15 * 60 * 1000; // 15 menit cooldown saat kuota har
 const GEMINI_RPM_COOLDOWN_MS = 90 * 1000; // 90 detik default saat kuota per menit Gemini kena 429
 const FALLBACK_MEM_TTL_MS = 60 * 60 * 1000;  // 1 jam hanya di RAM untuk fallback agar cepat upgrade
 const MAX_MEM_ENTRIES = 200;
-const DISK_CACHE_ROOT = path.join(os.tmpdir(), 'ppmawar-tts-cache');
+// Simpan permanen di dalam folder aplikasi (di-gitignore) agar bertahan saat VPS reboot & deploy.
+const DISK_CACHE_ROOT =
+  process.env.TTS_CACHE_DIR?.trim() || path.join(process.cwd(), '.ppmawar-tts-cache');
+const LEGACY_TEMP_CACHE_ROOT = path.join(os.tmpdir(), 'ppmawar-tts-cache');
 const TTS_USAGE_SETTING_KEY = 'tts_usage_stats';
+const DISCOVERY_CACHE_TTL_MS = 60 * 60 * 1000;
+const ELEVENLABS_QUOTA_TTL_MS = 60 * 1000;
 
 type CooldownReason = 'daily_quota' | 'minute_quota' | 'auth' | 'other' | null;
 
@@ -108,7 +115,28 @@ let usageStats: TtsUsageStats = createEmptyUsageStats();
 let usageFlushTimer: ReturnType<typeof setTimeout> | null = null;
 const geminiCallTimestamps: number[] = [];
 
+interface ModelCooldownState {
+  until: number;
+  reason: CooldownReason;
+  lastStatus: number | null;
+  lastError: string | null;
+}
+
+interface ElevenLabsQuotaInfo {
+  available: boolean;
+  character_count: number;
+  character_limit: number;
+  remaining: number;
+  next_reset_iso: string | null;
+  tier: string | null;
+  error?: string | null;
+}
+
 const providerHealthMap = new Map<TtsProviderId, ProviderHealth>();
+const geminiModelCooldowns = new Map<string, ModelCooldownState>();
+let discoveredGeminiModelsCache: { apiKeyPrefix: string; fetchedAt: number; models: string[] } | null = null;
+let elevenlabsVoicesCache: { apiKeyPrefix: string; fetchedAt: number; pria: string; wanita: string } | null = null;
+let elevenlabsQuotaCache: { apiKeyPrefix: string; fetchedAt: number; data: ElevenLabsQuotaInfo } | null = null;
 
 function getOrCreateHealth(provider: TtsProviderId): ProviderHealth {
   let h = providerHealthMap.get(provider);
@@ -265,6 +293,10 @@ export function invalidateTtsEngineCache(): void {
   cachedDbConfig = null;
   cachedDbConfigAt = 0;
   providerHealthMap.clear();
+  geminiModelCooldowns.clear();
+  discoveredGeminiModelsCache = null;
+  elevenlabsVoicesCache = null;
+  elevenlabsQuotaCache = null;
 }
 
 function isProviderCoolingDown(provider: TtsProviderId): boolean {
@@ -278,37 +310,116 @@ function isProviderCoolingDown(provider: TtsProviderId): boolean {
   return true;
 }
 
+function computeCooldownFromError(provider: TtsProviderId, status: number, rawErr: string): { ms: number; reason: CooldownReason } {
+  if (status === 404) {
+    return { ms: 6 * 60 * 60 * 1000, reason: 'other' };
+  }
+  if (status === 401 || status === 403) {
+    return { ms: PROVIDER_COOLDOWN_MS, reason: 'auth' };
+  }
+  if (provider === 'gemini' && status === 429) {
+    const isDaily = /per\s*day|daily|PerDay|requests_per_day/i.test(rawErr);
+    if (isDaily) {
+      return { ms: PROVIDER_COOLDOWN_MS, reason: 'daily_quota' };
+    }
+    const retryMatch = rawErr.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
+    if (retryMatch) {
+      const sec = Math.ceil(parseFloat(retryMatch[1]));
+      return { ms: Math.min(Math.max(sec, 15), 180) * 1000, reason: 'minute_quota' };
+    }
+    return { ms: GEMINI_RPM_COOLDOWN_MS, reason: 'minute_quota' };
+  }
+  return { ms: PROVIDER_COOLDOWN_MS, reason: status === 429 ? 'daily_quota' : 'other' };
+}
+
 function markProviderCooldown(provider: TtsProviderId, status: number, errText?: string): void {
   const rawErr = String(errText || '');
   recordProviderError(provider, status, rawErr);
 
   if (status === 401 || status === 403 || status === 429) {
     const h = getOrCreateHealth(provider);
-    let ms = PROVIDER_COOLDOWN_MS;
-    let reason: CooldownReason = status === 429 ? 'daily_quota' : 'auth';
-
-    if (provider === 'gemini' && status === 429) {
-      const isDaily = /per\s*day|daily|PerDay|requests_per_day/i.test(rawErr);
-      if (isDaily) {
-        ms = PROVIDER_COOLDOWN_MS;
-        reason = 'daily_quota';
-      } else {
-        reason = 'minute_quota';
-        const retryMatch = rawErr.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
-        if (retryMatch) {
-          const sec = Math.ceil(parseFloat(retryMatch[1]));
-          ms = Math.min(Math.max(sec, 15), 180) * 1000;
-        } else {
-          ms = GEMINI_RPM_COOLDOWN_MS;
-        }
-      }
-    }
-
+    const { ms, reason } = computeCooldownFromError(provider, status, rawErr);
     h.cooldownUntil = Date.now() + ms;
     h.cooldownReason = reason;
     console.warn(
       `[TTS Engine] Provider ${provider} masuk cooldown ${Math.round(ms / 1000)} detik (HTTP ${status}, ${reason}).`
     );
+  }
+}
+
+async function countDiskCacheFiles(): Promise<number> {
+  let total = 0;
+  for (const sub of ['gemini', 'elevenlabs', 'google-cloud', 'azure']) {
+    try {
+      const entries = await fs.readdir(path.join(DISK_CACHE_ROOT, sub));
+      total += entries.filter((f) => f.endsWith('.wav') || f.endsWith('.mp3')).length;
+    } catch {
+      // Folder belum dibuat
+    }
+  }
+  return total;
+}
+
+async function fetchElevenLabsQuota(apiKey: string): Promise<ElevenLabsQuotaInfo | null> {
+  if (!apiKey) return null;
+  const prefix = apiKey.slice(0, 12);
+  if (
+    elevenlabsQuotaCache &&
+    elevenlabsQuotaCache.apiKeyPrefix === prefix &&
+    Date.now() - elevenlabsQuotaCache.fetchedAt < ELEVENLABS_QUOTA_TTL_MS
+  ) {
+    return elevenlabsQuotaCache.data;
+  }
+
+  try {
+    const res = await fetch('https://api.elevenlabs.io/v1/user/subscription', {
+      headers: { 'xi-api-key': apiKey },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      const data: ElevenLabsQuotaInfo = {
+        available: false,
+        character_count: 0,
+        character_limit: 0,
+        remaining: 0,
+        next_reset_iso: null,
+        tier: null,
+        error: `HTTP ${res.status}: ${errText.replace(/\s+/g, ' ').trim().slice(0, 140)}`,
+      };
+      elevenlabsQuotaCache = { apiKeyPrefix: prefix, fetchedAt: Date.now(), data };
+      return data;
+    }
+    const json = (await res.json()) as {
+      character_count?: number;
+      character_limit?: number;
+      next_character_count_reset_unix?: number;
+      tier?: string;
+    };
+    const count = Number(json.character_count) || 0;
+    const limit = Number(json.character_limit) || 0;
+    const data: ElevenLabsQuotaInfo = {
+      available: true,
+      character_count: count,
+      character_limit: limit,
+      remaining: Math.max(0, limit - count),
+      next_reset_iso: json.next_character_count_reset_unix
+        ? new Date(json.next_character_count_reset_unix * 1000).toISOString()
+        : null,
+      tier: json.tier || null,
+    };
+    elevenlabsQuotaCache = { apiKeyPrefix: prefix, fetchedAt: Date.now(), data };
+    return data;
+  } catch (err: any) {
+    return {
+      available: false,
+      character_count: 0,
+      character_limit: 0,
+      remaining: 0,
+      next_reset_iso: null,
+      tier: null,
+      error: err?.message || 'Gagal membaca kuota ElevenLabs',
+    };
   }
 }
 
@@ -335,10 +446,36 @@ export async function getTtsStatusSnapshot() {
     };
   };
 
+  const poolNames = Array.from(
+    new Set([
+      cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL,
+      ...GEMINI_FREE_TTS_MODEL_POOL,
+      ...(discoveredGeminiModelsCache?.models || []),
+    ])
+  ).filter((m) => !/pro/i.test(m) || m === (cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL));
+
+  const geminiModelPool = poolNames.map((model) => {
+    const mc = geminiModelCooldowns.get(model);
+    const cooling = Boolean(mc && mc.until > now);
+    return {
+      model,
+      cooling_down: cooling,
+      cooldown_reason: cooling ? mc?.reason || 'other' : null,
+      cooldown_remaining_sec: cooling && mc ? Math.ceil((mc.until - now) / 1000) : 0,
+      last_status: mc?.lastStatus ?? null,
+    };
+  });
+
+  const [diskCacheFiles, elevenlabsQuota] = await Promise.all([
+    countDiskCacheFiles(),
+    cfg.elevenlabs_api_key ? fetchElevenLabsQuota(cfg.elevenlabs_api_key) : Promise.resolve(null),
+  ]);
+
   return {
     prioritas: cfg.prioritas,
     configured: {
       gemini: Boolean(cfg.gemini_api_key),
+      elevenlabs: Boolean(cfg.elevenlabs_api_key),
       google_cloud: Boolean(cfg.google_api_key),
       azure: Boolean(cfg.azure_speech_key),
     },
@@ -347,18 +484,24 @@ export async function getTtsStatusSnapshot() {
       resolvedGeminiModel && resolvedGeminiModel.requested === (cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL)
         ? resolvedGeminiModel.actual
         : usageStats.active_model || cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL,
+    gemini_model_pool: geminiModelPool,
     gemini_voice_pria: cfg.gemini_voice_pria,
     gemini_voice_wanita: cfg.gemini_voice_wanita,
+    elevenlabs_model: cfg.elevenlabs_model || DEFAULT_ELEVENLABS_TTS_MODEL,
+    elevenlabs_quota: elevenlabsQuota,
     usage: {
       ...usageStats,
       gemini_rpm_last_60s: geminiCallTimestamps.length,
     },
     health: {
       gemini: formatHealth('gemini'),
+      elevenlabs: formatHealth('elevenlabs'),
       'google-cloud': formatHealth('google-cloud'),
       azure: formatHealth('azure'),
     },
     mem_cache_entries: memCache.size,
+    disk_cache_files: diskCacheFiles,
+    cache_dir_persistent: DISK_CACHE_ROOT !== LEGACY_TEMP_CACHE_ROOT,
   };
 }
 
@@ -388,6 +531,16 @@ async function getEffectiveTtsConfig(): Promise<TtsEngineConfig> {
     gemini_voice_pria: cachedDbConfig.gemini_voice_pria || DEFAULT_TTS_ENGINE_CONFIG.gemini_voice_pria,
     gemini_voice_wanita: cachedDbConfig.gemini_voice_wanita || DEFAULT_TTS_ENGINE_CONFIG.gemini_voice_wanita,
     gemini_model: process.env.GEMINI_TTS_MODEL?.trim() || cachedDbConfig.gemini_model || DEFAULT_GEMINI_TTS_MODEL,
+    elevenlabs_api_key:
+      process.env.ELEVENLABS_API_KEY?.trim() ||
+      cachedDbConfig.elevenlabs_api_key ||
+      '',
+    elevenlabs_voice_pria: cachedDbConfig.elevenlabs_voice_pria || '',
+    elevenlabs_voice_wanita: cachedDbConfig.elevenlabs_voice_wanita || '',
+    elevenlabs_model:
+      process.env.ELEVENLABS_TTS_MODEL?.trim() ||
+      cachedDbConfig.elevenlabs_model ||
+      DEFAULT_ELEVENLABS_TTS_MODEL,
     google_api_key: process.env.GOOGLE_TTS_API_KEY?.trim() || cachedDbConfig.google_api_key || '',
     azure_speech_key: process.env.AZURE_SPEECH_KEY?.trim() || cachedDbConfig.azure_speech_key || '',
     azure_region:
@@ -471,15 +624,33 @@ async function readCachedAudio(
   // Fallback tidak disimpan permanen di disk agar otomatis naik kelas begitu Google/Azure siap
   if (provider === 'fallback-translate') return null;
 
+  const ext = cacheFileExt(provider);
   try {
-    const filePath = path.join(DISK_CACHE_ROOT, provider, `${key}.${cacheFileExt(provider)}`);
+    const filePath = path.join(DISK_CACHE_ROOT, provider, `${key}.${ext}`);
     const buf = await fs.readFile(filePath);
     if (buf.length > 512) {
       setMemCache(key, { buffer: buf, provider, nativeVoice: true, expiresAt: 0 });
       return buf;
     }
   } catch {
-    // Miss
+    // Cek lokasi lama (/tmp) dan migrasikan otomatis ke folder permanen bila ditemukan
+  }
+
+  if (DISK_CACHE_ROOT !== LEGACY_TEMP_CACHE_ROOT) {
+    try {
+      const legacyPath = path.join(LEGACY_TEMP_CACHE_ROOT, provider, `${key}.${ext}`);
+      const buf = await fs.readFile(legacyPath);
+      if (buf.length > 512) {
+        setMemCache(key, { buffer: buf, provider, nativeVoice: true, expiresAt: 0 });
+        const targetDir = path.join(DISK_CACHE_ROOT, provider);
+        fs.mkdir(targetDir, { recursive: true })
+          .then(() => fs.writeFile(path.join(targetDir, `${key}.${ext}`), buf))
+          .catch(() => {});
+        return buf;
+      }
+    } catch {
+      // Miss
+    }
   }
   return null;
 }
@@ -536,8 +707,17 @@ function pcmToWav(pcm: Buffer, sampleRate: number, channels = 1, bitsPerSample =
   return Buffer.concat([header, pcm]);
 }
 
-/** Cari model TTS yang tersedia bila nama model bawaan sudah diganti Google. */
-async function discoverGeminiTtsModel(apiKey: string, exclude: string): Promise<string | null> {
+/** Ambil daftar model TTS non-Pro yang tersedia di akun Google AI Studio (di-cache 1 jam). */
+async function listAvailableGeminiTtsModels(apiKey: string): Promise<string[]> {
+  const prefix = apiKey.slice(0, 12);
+  if (
+    discoveredGeminiModelsCache &&
+    discoveredGeminiModelsCache.apiKeyPrefix === prefix &&
+    Date.now() - discoveredGeminiModelsCache.fetchedAt < DISCOVERY_CACHE_TTL_MS
+  ) {
+    return discoveredGeminiModelsCache.models;
+  }
+
   try {
     const res = await fetch(
       'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
@@ -546,26 +726,37 @@ async function discoverGeminiTtsModel(apiKey: string, exclude: string): Promise<
         signal: AbortSignal.timeout(10_000),
       }
     );
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const json = (await res.json()) as {
       models?: { name?: string; supportedGenerationMethods?: string[] }[];
     };
-    const candidates = (json.models || [])
+    const models = (json.models || [])
       .filter(
         (m) =>
           m.name &&
           /tts/i.test(m.name) &&
+          !/pro/i.test(m.name) &&
           (m.supportedGenerationMethods || []).includes('generateContent')
       )
-      .map((m) => String(m.name).replace(/^models\//, ''))
-      .filter((n) => n !== exclude);
-    if (candidates.length === 0) return null;
-    // Utamakan varian flash (kuota gratis lebih longgar) dibanding pro
-    const flash = candidates.find((n) => /flash/i.test(n) && !/lite/i.test(n));
-    return flash || candidates.find((n) => /flash/i.test(n)) || candidates[0];
+      .map((m) => String(m.name).replace(/^models\//, ''));
+    discoveredGeminiModelsCache = { apiKeyPrefix: prefix, fetchedAt: Date.now(), models };
+    return models;
   } catch {
-    return null;
+    return [];
   }
+}
+
+async function buildGeminiModelCandidates(apiKey: string, requestedModel: string): Promise<string[]> {
+  const discovered = await listAvailableGeminiTtsModels(apiKey);
+  const combined = Array.from(
+    new Set([requestedModel, ...GEMINI_FREE_TTS_MODEL_POOL, ...discovered])
+  );
+  // Jika Google melaporkan daftar model aktif, utamakan model yang benar-benar ada (+ requestedModel)
+  const filtered =
+    discovered.length > 0
+      ? combined.filter((m) => m === requestedModel || discovered.includes(m))
+      : combined;
+  return filtered.length > 0 ? filtered : [requestedModel];
 }
 
 async function callGeminiTts(
@@ -619,14 +810,12 @@ async function synthesizeGemini(
   lang: 'id' | 'ar' | 'jv' | 'en',
   voice: TtsVoiceGender,
   cfg: TtsEngineConfig
-): Promise<Buffer> {
+): Promise<{ buffer: Buffer; modelUsed: string }> {
   const apiKey = cfg.gemini_api_key;
   const voiceName = voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria;
   const requestedModel = cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL;
-  let model =
-    resolvedGeminiModel && resolvedGeminiModel.requested === requestedModel
-      ? resolvedGeminiModel.actual
-      : requestedModel;
+  const candidates = await buildGeminiModelCandidates(apiKey, requestedModel);
+  const now = Date.now();
 
   const langHint =
     lang === 'ar'
@@ -638,53 +827,211 @@ async function synthesizeGemini(
           : 'in natural Indonesian (Bahasa Indonesia)';
 
   const chunks = splitTtsTextIntoChunks(text, 1500);
-  const pcmParts: Buffer[] = [];
-  let sampleRate = 24000;
+  let lastStatus = 429;
+  let lastErrText = 'Semua model gratis Gemini TTS sedang cooldown/limit.';
+  let triedAnyModel = false;
+
+  for (const model of candidates) {
+    const mc = geminiModelCooldowns.get(model);
+    if (mc && mc.until > now) {
+      continue;
+    }
+    triedAnyModel = true;
+
+    const pcmParts: Buffer[] = [];
+    let sampleRate = 24000;
+    let modelFailed = false;
+    let shouldTryNextModel = false;
+
+    for (const chunk of chunks) {
+      const styledPrompt = `Read the following announcement aloud ${langHint}, with a clear, calm, warm and natural tone at a steady pace:\n\n${chunk}`;
+      let result = await callGeminiTts(model, apiKey, styledPrompt, voiceName);
+
+      // Sesekali model TTS gagal memproduksi audio / menolak instruksi gaya → ulangi dengan teks murni
+      if (
+        (result.status === 200 && !result.pcm) ||
+        (result.status === 400 && !(/model/i.test(result.errText || '') && /not found|not supported/i.test(result.errText || '')))
+      ) {
+        result = await callGeminiTts(model, apiKey, chunk, voiceName);
+      }
+      if (result.status === 500 || result.status === 503) {
+        await new Promise((r) => setTimeout(r, 700));
+        result = await callGeminiTts(model, apiKey, chunk, voiceName);
+      }
+
+      if (result.status !== 200 || !result.pcm) {
+        lastStatus = result.status;
+        lastErrText = String(result.errText || 'audio kosong');
+        modelFailed = true;
+
+        // Error auth (key salah/diblokir) berlaku untuk semua model → hentikan segera
+        if (result.status === 401 || result.status === 403) {
+          markProviderCooldown('gemini', result.status, lastErrText);
+          throw new Error(`Gemini TTS HTTP ${result.status}: ${lastErrText.slice(0, 220)}`);
+        }
+
+        // Model 429 (limit harian/RPM) atau 404 (tidak ada) → cooldown model ini saja & lanjut ke model gratis lain!
+        if (
+          result.status === 429 ||
+          result.status === 404 ||
+          (result.status === 400 && /not found|not supported|model/i.test(lastErrText))
+        ) {
+          const { ms, reason } = computeCooldownFromError('gemini', result.status === 400 ? 404 : result.status, lastErrText);
+          geminiModelCooldowns.set(model, {
+            until: Date.now() + ms,
+            reason,
+            lastStatus: result.status,
+            lastError: lastErrText.replace(/\s+/g, ' ').trim().slice(0, 200),
+          });
+          recordProviderError('gemini', result.status, `[${model}] ${lastErrText}`);
+          console.warn(
+            `[TTS Engine] Model Gemini "${model}" gagal (HTTP ${result.status}, ${reason}), mencoba model gratis berikutnya.`
+          );
+          shouldTryNextModel = true;
+          break;
+        }
+
+        recordProviderError('gemini', result.status, `[${model}] ${lastErrText}`);
+        shouldTryNextModel = true;
+        break;
+      }
+
+      sampleRate = result.sampleRate || sampleRate;
+      pcmParts.push(result.pcm);
+    }
+
+    if (!modelFailed && pcmParts.length > 0) {
+      const wav = pcmToWav(Buffer.concat(pcmParts), sampleRate);
+      if (wav.length > 1024) {
+        geminiModelCooldowns.delete(model);
+        resolvedGeminiModel = { requested: requestedModel, actual: model };
+        usageStats.active_model = model;
+        return { buffer: wav, modelUsed: model };
+      }
+      lastStatus = 200;
+      lastErrText = 'Gemini TTS mengembalikan audio kosong';
+    } else if (!shouldTryNextModel) {
+      break;
+    }
+  }
+
+  // Semua model gratis di pool sedang cooldown/limit → baru tandai provider gemini cooldown
+  if (triedAnyModel) {
+    markProviderCooldown('gemini', lastStatus, lastErrText);
+  }
+  throw new Error(`Gemini TTS HTTP ${lastStatus}: ${lastErrText.slice(0, 220)}`);
+}
+
+// ==================== ElevenLabs TTS (gratis 10.000 kredit/bln, tanpa kartu) ====================
+
+async function resolveElevenLabsVoiceId(
+  apiKey: string,
+  voice: TtsVoiceGender,
+  cfg: TtsEngineConfig
+): Promise<string> {
+  const configured = voice === 'wanita' ? cfg.elevenlabs_voice_wanita : cfg.elevenlabs_voice_pria;
+  if (configured) return configured;
+
+  const prefix = apiKey.slice(0, 12);
+  if (
+    elevenlabsVoicesCache &&
+    elevenlabsVoicesCache.apiKeyPrefix === prefix &&
+    Date.now() - elevenlabsVoicesCache.fetchedAt < DISCOVERY_CACHE_TTL_MS
+  ) {
+    const cachedId = voice === 'wanita' ? elevenlabsVoicesCache.wanita : elevenlabsVoicesCache.pria;
+    if (cachedId) return cachedId;
+  }
+
+  try {
+    const res = await fetch('https://api.elevenlabs.io/v1/voices', {
+      headers: { 'xi-api-key': apiKey },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        voices?: { voice_id?: string; name?: string; labels?: { gender?: string; accent?: string; language?: string } }[];
+      };
+      const voices = (json.voices || []).filter((v) => v.voice_id);
+      const isMale = (v: any) => String(v.labels?.gender || '').toLowerCase() === 'male';
+      const isFemale = (v: any) => String(v.labels?.gender || '').toLowerCase() === 'female';
+      const isId = (v: any) => /indones/i.test(`${v.labels?.accent || ''} ${v.labels?.language || ''} ${v.name || ''}`);
+
+      const maleId =
+        voices.find((v) => isId(v) && isMale(v))?.voice_id ||
+        voices.find((v) => isMale(v) && /adam|antoni|brian|daniel|josh|charlie|eric/i.test(v.name || ''))?.voice_id ||
+        voices.find((v) => isMale(v))?.voice_id ||
+        voices[0]?.voice_id ||
+        'pNInz6obpgDQGcFmaJgB';
+
+      const femaleId =
+        voices.find((v) => isId(v) && isFemale(v))?.voice_id ||
+        voices.find((v) => isFemale(v) && /sarah|rachel|bella|jessica|matilda|alice|lily/i.test(v.name || ''))?.voice_id ||
+        voices.find((v) => isFemale(v))?.voice_id ||
+        voices[0]?.voice_id ||
+        'EXAVITQu4vr4xnSDxMaL';
+
+      elevenlabsVoicesCache = {
+        apiKeyPrefix: prefix,
+        fetchedAt: Date.now(),
+        pria: maleId,
+        wanita: femaleId,
+      };
+      return voice === 'wanita' ? femaleId : maleId;
+    }
+  } catch {
+    // Gunakan ID bawaan populer bila /v1/voices tidak dapat dibaca (mis. key tanpa voices_read)
+  }
+
+  return voice === 'wanita' ? 'EXAVITQu4vr4xnSDxMaL' : 'pNInz6obpgDQGcFmaJgB';
+}
+
+async function synthesizeElevenLabs(
+  text: string,
+  voice: TtsVoiceGender,
+  cfg: TtsEngineConfig
+): Promise<Buffer> {
+  const apiKey = cfg.elevenlabs_api_key;
+  const modelId = cfg.elevenlabs_model || DEFAULT_ELEVENLABS_TTS_MODEL;
+  const voiceId = await resolveElevenLabsVoiceId(apiKey, voice, cfg);
+  const chunks = splitTtsTextIntoChunks(text, 1200);
+  const buffers: Buffer[] = [];
 
   for (const chunk of chunks) {
-    const styledPrompt = `Read the following announcement aloud ${langHint}, with a clear, calm, warm and natural tone at a steady pace:\n\n${chunk}`;
-    let result = await callGeminiTts(model, apiKey, styledPrompt, voiceName);
+    const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'xi-api-key': apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg',
+      },
+      body: JSON.stringify({
+        text: chunk,
+        model_id: modelId,
+        voice_settings: {
+          stability: 0.5,
+          similarity_boost: 0.75,
+        },
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
 
-    // Model sudah dipensiunkan / diganti nama → cari otomatis model TTS terbaru
-    if (result.status === 404 || (result.status === 400 && /model/i.test(result.errText || '') && /not found|not supported/i.test(result.errText || ''))) {
-      const discovered = await discoverGeminiTtsModel(apiKey, model);
-      if (discovered) {
-        console.warn(`[TTS Engine] Model Gemini "${model}" tidak tersedia, beralih ke "${discovered}".`);
-        model = discovered;
-        resolvedGeminiModel = { requested: requestedModel, actual: discovered };
-        result = await callGeminiTts(model, apiKey, styledPrompt, voiceName);
-      }
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      markProviderCooldown('elevenlabs', res.status, errText);
+      throw new Error(`ElevenLabs HTTP ${res.status}: ${errText.replace(/\s+/g, ' ').trim().slice(0, 200)}`);
     }
 
-    // Sesekali model TTS gagal memproduksi audio / menolak instruksi gaya → ulangi dengan teks murni
-    if ((result.status === 200 && !result.pcm) || result.status === 400) {
-      result = await callGeminiTts(model, apiKey, chunk, voiceName);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length <= 512) {
+      throw new Error('ElevenLabs mengembalikan audio kosong');
     }
-    if (result.status === 500 || result.status === 503) {
-      await new Promise((r) => setTimeout(r, 800));
-      result = await callGeminiTts(model, apiKey, chunk, voiceName);
-    }
-
-    if (result.status !== 200 || !result.pcm) {
-      if (result.status !== 200) {
-        markProviderCooldown('gemini', result.status, result.errText);
-      } else {
-        recordProviderError('gemini', 200, result.errText || 'Gemini TTS mengembalikan audio kosong');
-      }
-      throw new Error(
-        `Gemini TTS HTTP ${result.status}: ${String(result.errText || 'audio kosong').slice(0, 220)}`
-      );
-    }
-    sampleRate = result.sampleRate || sampleRate;
-    pcmParts.push(result.pcm);
+    buffers.push(buf);
   }
 
-  const wav = pcmToWav(Buffer.concat(pcmParts), sampleRate);
-  if (wav.length <= 1024) {
-    throw new Error('Gemini TTS mengembalikan audio kosong');
-  }
-  usageStats.active_model = model;
-  return wav;
+  // Segarkan cache kuota di panggilan status berikutnya
+  elevenlabsQuotaCache = null;
+  return Buffer.concat(buffers);
 }
 
 async function synthesizeGoogleCloud(
@@ -817,12 +1164,14 @@ export async function synthesizeTtsAudio(params: {
   let chain: TtsProviderId[];
   if (params.forceProvider) {
     chain = [params.forceProvider];
+  } else if (cfg.prioritas === 'elevenlabs_first') {
+    chain = ['elevenlabs', 'gemini', 'google-cloud', 'azure', 'fallback-translate'];
   } else if (cfg.prioritas === 'azure_first') {
-    chain = ['azure', 'gemini', 'google-cloud', 'fallback-translate'];
+    chain = ['azure', 'gemini', 'elevenlabs', 'google-cloud', 'fallback-translate'];
   } else if (cfg.prioritas === 'google_first') {
-    chain = ['google-cloud', 'gemini', 'azure', 'fallback-translate'];
+    chain = ['google-cloud', 'gemini', 'elevenlabs', 'azure', 'fallback-translate'];
   } else {
-    chain = ['gemini', 'google-cloud', 'azure', 'fallback-translate'];
+    chain = ['gemini', 'elevenlabs', 'google-cloud', 'azure', 'fallback-translate'];
   }
 
   for (const provider of chain) {
@@ -830,6 +1179,14 @@ export async function synthesizeTtsAudio(params: {
       if (!cfg.gemini_api_key) {
         if (params.forceProvider) {
           throw new Error('Gemini API Key (Google AI Studio) belum dikonfigurasi.');
+        }
+        continue;
+      }
+    }
+    if (provider === 'elevenlabs') {
+      if (!cfg.elevenlabs_api_key) {
+        if (params.forceProvider) {
+          throw new Error('ElevenLabs API Key belum dikonfigurasi.');
         }
         continue;
       }
@@ -860,7 +1217,9 @@ export async function synthesizeTtsAudio(params: {
     const cacheVoiceText =
       provider === 'gemini'
         ? `${voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria}|${cleanText}`
-        : cleanText;
+        : provider === 'elevenlabs'
+          ? `${cfg.elevenlabs_model || DEFAULT_ELEVENLABS_TTS_MODEL}|${(voice === 'wanita' ? cfg.elevenlabs_voice_wanita : cfg.elevenlabs_voice_pria) || 'auto'}|${cleanText}`
+          : cleanText;
     if (!params.refresh) {
       const cached = await readCachedAudio(provider, lang, voice, cacheVoiceText);
       if (cached) {
@@ -883,8 +1242,13 @@ export async function synthesizeTtsAudio(params: {
     // 3. Sintesis baru
     try {
       let buffer: Buffer;
+      let geminiModelUsed: string | undefined;
       if (provider === 'gemini') {
-        buffer = await synthesizeGemini(cleanText, lang, voice, cfg);
+        const res = await synthesizeGemini(cleanText, lang, voice, cfg);
+        buffer = res.buffer;
+        geminiModelUsed = res.modelUsed;
+      } else if (provider === 'elevenlabs') {
+        buffer = await synthesizeElevenLabs(cleanText, voice, cfg);
       } else if (provider === 'google-cloud') {
         buffer = await synthesizeGoogleCloud(cleanText, lang as 'id' | 'ar' | 'en', voice, cfg.google_api_key);
       } else if (provider === 'azure') {
@@ -894,15 +1258,7 @@ export async function synthesizeTtsAudio(params: {
       }
 
       await writeCachedAudio(provider, lang, voice, cacheVoiceText, buffer);
-      recordProviderSuccess(
-        provider,
-        false,
-        provider === 'gemini'
-          ? resolvedGeminiModel && resolvedGeminiModel.requested === (cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL)
-            ? resolvedGeminiModel.actual
-            : cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL
-          : undefined
-      );
+      recordProviderSuccess(provider, false, geminiModelUsed);
       return {
         buffer,
         provider,

@@ -1,8 +1,8 @@
 export const TTS_ENGINE_SETTING_KEY = 'tts_engine_config';
 
 export type TtsVoiceGender = 'pria' | 'wanita';
-export type TtsProviderId = 'gemini' | 'google-cloud' | 'azure' | 'fallback-translate';
-export type TtsPriority = 'gemini_first' | 'google_first' | 'azure_first';
+export type TtsProviderId = 'gemini' | 'elevenlabs' | 'google-cloud' | 'azure' | 'fallback-translate';
+export type TtsPriority = 'gemini_first' | 'elevenlabs_first' | 'google_first' | 'azure_first';
 
 export interface TtsEngineConfig {
   /** API Key Google AI Studio (Gemini) — gratis, TANPA kartu pembayaran. */
@@ -10,6 +10,11 @@ export interface TtsEngineConfig {
   gemini_voice_pria: string;
   gemini_voice_wanita: string;
   gemini_model: string;
+  /** API Key ElevenLabs — gratis 10.000 kredit/bln, TANPA kartu pembayaran. */
+  elevenlabs_api_key: string;
+  elevenlabs_voice_pria: string;
+  elevenlabs_voice_wanita: string;
+  elevenlabs_model: string;
   google_api_key: string;
   azure_speech_key: string;
   azure_region: string;
@@ -17,6 +22,21 @@ export interface TtsEngineConfig {
 }
 
 export const DEFAULT_GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+export const DEFAULT_ELEVENLABS_TTS_MODEL = 'eleven_flash_v2_5';
+
+/** Pool model gratis Gemini TTS (tiap model punya jatah RPD terpisah di AI Studio Free Tier). */
+export const GEMINI_FREE_TTS_MODEL_POOL: string[] = [
+  'gemini-3.8-flash-tts',
+  'gemini-3.8-flash-lite-tts',
+  'gemini-3.1-flash-tts',
+  'gemini-3.1-flash-tts-preview',
+  'gemini-2.5-flash-preview-tts',
+];
+
+export const ELEVENLABS_MODEL_OPTIONS: { id: string; label: string; desc: string }[] = [
+  { id: 'eleven_flash_v2_5', label: 'Flash v2.5 (Hemat 2x)', desc: '0,5 kredit/karakter (~20 rb kar/bln gratis), sangat cepat' },
+  { id: 'eleven_multilingual_v2', label: 'Multilingual v2', desc: '1 kredit/karakter (~10 rb kar/bln gratis), ekspresi sangat kaya' },
+];
 
 /** Suara bawaan Gemini TTS (nama resmi prebuilt voice). */
 export const GEMINI_TTS_VOICES: { pria: { name: string; desc: string }[]; wanita: { name: string; desc: string }[] } = {
@@ -56,6 +76,10 @@ export const DEFAULT_TTS_ENGINE_CONFIG: TtsEngineConfig = {
   gemini_voice_pria: 'Charon',
   gemini_voice_wanita: 'Kore',
   gemini_model: DEFAULT_GEMINI_TTS_MODEL,
+  elevenlabs_api_key: '',
+  elevenlabs_voice_pria: '',
+  elevenlabs_voice_wanita: '',
+  elevenlabs_model: DEFAULT_ELEVENLABS_TTS_MODEL,
   google_api_key: '',
   azure_speech_key: '',
   azure_region: 'southeastasia',
@@ -100,7 +124,10 @@ export function sanitizeTtsEngineConfig(raw: unknown): TtsEngineConfig {
 
   const rawRegion = String(parsed.azure_region || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
   const prioritas: TtsPriority =
-    parsed.prioritas === 'azure_first' || parsed.prioritas === 'google_first' || parsed.prioritas === 'gemini_first'
+    parsed.prioritas === 'azure_first' ||
+    parsed.prioritas === 'google_first' ||
+    parsed.prioritas === 'elevenlabs_first' ||
+    parsed.prioritas === 'gemini_first'
       ? parsed.prioritas
       : DEFAULT_TTS_ENGINE_CONFIG.prioritas;
   const cleanVoice = (v: unknown, fallback: string) => {
@@ -108,12 +135,22 @@ export function sanitizeTtsEngineConfig(raw: unknown): TtsEngineConfig {
     return s || fallback;
   };
   const cleanModel = String(parsed.gemini_model || '').trim().replace(/^models\//, '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 80);
+  const cleanElevenVoiceId = (v: unknown) =>
+    String(v || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  const cleanElevenModel = String(parsed.elevenlabs_model || '')
+    .trim()
+    .replace(/[^A-Za-z0-9._-]/g, '')
+    .slice(0, 64);
 
   return {
     gemini_api_key: String(parsed.gemini_api_key || '').trim().slice(0, 256),
     gemini_voice_pria: cleanVoice(parsed.gemini_voice_pria, DEFAULT_TTS_ENGINE_CONFIG.gemini_voice_pria),
     gemini_voice_wanita: cleanVoice(parsed.gemini_voice_wanita, DEFAULT_TTS_ENGINE_CONFIG.gemini_voice_wanita),
     gemini_model: cleanModel || DEFAULT_GEMINI_TTS_MODEL,
+    elevenlabs_api_key: String(parsed.elevenlabs_api_key || '').trim().slice(0, 256),
+    elevenlabs_voice_pria: cleanElevenVoiceId(parsed.elevenlabs_voice_pria),
+    elevenlabs_voice_wanita: cleanElevenVoiceId(parsed.elevenlabs_voice_wanita),
+    elevenlabs_model: cleanElevenModel || DEFAULT_ELEVENLABS_TTS_MODEL,
     google_api_key: String(parsed.google_api_key || '').trim().slice(0, 256),
     azure_speech_key: String(parsed.azure_speech_key || '').trim().slice(0, 256),
     azure_region: rawRegion || 'southeastasia',

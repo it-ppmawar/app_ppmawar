@@ -72,3 +72,7 @@ public/uploads/
 
 # Data kerja manual (migrasi, Excel, SQL — data sensitif bukan bagian kode)
 /data_madin/
+
+# Cache permanen audio TTS (bertahan saat reboot & deploy)
+/.ppmawar-tts-cache/
+

@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
   let refreshCache = false;
   const wantsValidForceProvider =
     requestedProvider === 'gemini' ||
+    requestedProvider === 'elevenlabs' ||
     requestedProvider === 'google-cloud' ||
     requestedProvider === 'azure' ||
     requestedProvider === 'fallback-translate';
