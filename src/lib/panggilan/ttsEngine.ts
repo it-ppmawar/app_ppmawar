@@ -985,8 +985,86 @@ async function resolveElevenLabsVoiceId(
   return voice === 'wanita' ? 'EXAVITQu4vr4xnSDxMaL' : 'pNInz6obpgDQGcFmaJgB';
 }
 
+export interface ElevenLabsUsableVoice {
+  voice_id: string;
+  name: string;
+  gender: 'pria' | 'wanita' | 'lainnya';
+  accent: string;
+  category: string;
+  language: string;
+  is_indonesian: boolean;
+}
+
+/** Ambil daftar suara ElevenLabs yang benar-benar bisa dipakai API akun ini (premade + My Voices / Voice Design). */
+export async function listElevenLabsUsableVoices(): Promise<{ voices: ElevenLabsUsableVoice[]; error?: string }> {
+  const cfg = await getEffectiveTtsConfig();
+  const apiKey = cfg.elevenlabs_api_key;
+  if (!apiKey) {
+    return { voices: [], error: 'ElevenLabs API Key belum dikonfigurasi/disimpan.' };
+  }
+
+  try {
+    const res = await fetch('https://api.elevenlabs.io/v1/voices', {
+      headers: { 'xi-api-key': apiKey },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return {
+        voices: [],
+        error: `ElevenLabs HTTP ${res.status}: ${errText.replace(/\s+/g, ' ').trim().slice(0, 160)}`,
+      };
+    }
+    const json = (await res.json()) as {
+      voices?: {
+        voice_id?: string;
+        name?: string;
+        category?: string;
+        description?: string;
+        labels?: { gender?: string; accent?: string; language?: string; description?: string };
+      }[];
+    };
+
+    const voices: ElevenLabsUsableVoice[] = (json.voices || [])
+      .filter((v) => v.voice_id && v.name)
+      .map((v) => {
+        const gRaw = String(v.labels?.gender || '').toLowerCase();
+        const gender: 'pria' | 'wanita' | 'lainnya' =
+          gRaw === 'male' ? 'pria' : gRaw === 'female' ? 'wanita' : 'lainnya';
+        const accent = String(v.labels?.accent || '').trim();
+        const language = String(v.labels?.language || '').trim();
+        const category = String(v.category || '').trim();
+        const haystack = `${v.name || ''} ${accent} ${language} ${v.labels?.description || ''} ${v.description || ''}`;
+        const isIndonesian = /indones|\bid\b|bahasa|jawa|javanese/i.test(haystack);
+        return {
+          voice_id: String(v.voice_id),
+          name: String(v.name),
+          gender,
+          accent,
+          category,
+          language,
+          is_indonesian: isIndonesian,
+        };
+      });
+
+    // Utamakan suara Indonesia & buatan sendiri (generated/cloned/designed), lalu urutkan nama
+    voices.sort((a, b) => {
+      if (a.is_indonesian !== b.is_indonesian) return a.is_indonesian ? -1 : 1;
+      const aCustom = a.category && a.category !== 'premade' ? 1 : 0;
+      const bCustom = b.category && b.category !== 'premade' ? 1 : 0;
+      if (aCustom !== bCustom) return bCustom - aCustom;
+      return a.name.localeCompare(b.name);
+    });
+
+    return { voices };
+  } catch (err: any) {
+    return { voices: [], error: err?.message || 'Gagal memuat daftar suara ElevenLabs.' };
+  }
+}
+
 async function synthesizeElevenLabs(
   text: string,
+  lang: 'id' | 'ar' | 'jv' | 'en',
   voice: TtsVoiceGender,
   cfg: TtsEngineConfig
 ): Promise<Buffer> {
@@ -995,31 +1073,57 @@ async function synthesizeElevenLabs(
   const voiceId = await resolveElevenLabsVoiceId(apiKey, voice, cfg);
   const chunks = splitTtsTextIntoChunks(text, 1200);
   const buffers: Buffer[] = [];
+  // ElevenLabs Flash v2.5 mendukung language_code untuk mengunci pelafalan Indonesia/Arab/Inggris
+  // (teks Jawa memakai language_code "id" agar tidak terbaca dengan logat Inggris).
+  const languageCode = lang === 'ar' ? 'ar' : lang === 'en' ? 'en' : 'id';
+  const supportsLanguageCode = /flash|turbo/i.test(modelId);
 
-  for (const chunk of chunks) {
+  const postChunk = async (chunk: string, includeLangCode: boolean) => {
     const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
-    const res = await fetch(url, {
+    const payload: Record<string, any> = {
+      text: chunk,
+      model_id: modelId,
+      voice_settings: {
+        stability: 0.5,
+        similarity_boost: 0.75,
+      },
+    };
+    if (includeLangCode) {
+      payload.language_code = languageCode;
+    }
+    return fetch(url, {
       method: 'POST',
       headers: {
         'xi-api-key': apiKey,
         'Content-Type': 'application/json',
         Accept: 'audio/mpeg',
       },
-      body: JSON.stringify({
-        text: chunk,
-        model_id: modelId,
-        voice_settings: {
-          stability: 0.5,
-          similarity_boost: 0.75,
-        },
-      }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(20_000),
     });
+  };
+
+  for (const chunk of chunks) {
+    let res = await postChunk(chunk, supportsLanguageCode);
+    if (!res.ok && res.status === 400 && supportsLanguageCode) {
+      const errPreview = await res.text().catch(() => '');
+      if (/language/i.test(errPreview)) {
+        res = await postChunk(chunk, false);
+      } else {
+        throw new Error(`ElevenLabs HTTP 400: ${errPreview.replace(/\s+/g, ' ').trim().slice(0, 200)}`);
+      }
+    }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      markProviderCooldown('elevenlabs', res.status, errText);
-      throw new Error(`ElevenLabs HTTP ${res.status}: ${errText.replace(/\s+/g, ' ').trim().slice(0, 200)}`);
+      const cleanErr = errText.replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (res.status === 402 && /library voices|free users/i.test(cleanErr)) {
+        throw new Error(
+          'Voice Library komunitas diblokir ElevenLabs pada paket gratis (HTTP 402). Pilih suara bawaan sistem atau suara hasil Voice Design dari dropdown.'
+        );
+      }
+      markProviderCooldown('elevenlabs', res.status, cleanErr);
+      throw new Error(`ElevenLabs HTTP ${res.status}: ${cleanErr}`);
     }
 
     const buf = Buffer.from(await res.arrayBuffer());
@@ -1218,7 +1322,7 @@ export async function synthesizeTtsAudio(params: {
       provider === 'gemini'
         ? `${voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria}|${cleanText}`
         : provider === 'elevenlabs'
-          ? `${cfg.elevenlabs_model || DEFAULT_ELEVENLABS_TTS_MODEL}|${(voice === 'wanita' ? cfg.elevenlabs_voice_wanita : cfg.elevenlabs_voice_pria) || 'auto'}|${cleanText}`
+          ? `el2|${cfg.elevenlabs_model || DEFAULT_ELEVENLABS_TTS_MODEL}|${(voice === 'wanita' ? cfg.elevenlabs_voice_wanita : cfg.elevenlabs_voice_pria) || 'auto'}|${cleanText}`
           : cleanText;
     if (!params.refresh) {
       const cached = await readCachedAudio(provider, lang, voice, cacheVoiceText);
@@ -1248,7 +1352,7 @@ export async function synthesizeTtsAudio(params: {
         buffer = res.buffer;
         geminiModelUsed = res.modelUsed;
       } else if (provider === 'elevenlabs') {
-        buffer = await synthesizeElevenLabs(cleanText, voice, cfg);
+        buffer = await synthesizeElevenLabs(cleanText, lang, voice, cfg);
       } else if (provider === 'google-cloud') {
         buffer = await synthesizeGoogleCloud(cleanText, lang as 'id' | 'ar' | 'en', voice, cfg.google_api_key);
       } else if (provider === 'azure') {

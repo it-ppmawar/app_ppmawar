@@ -222,6 +222,17 @@ export default function SettingsPage() {
     cache_dir_persistent?: boolean;
   } | null>(null);
   const [loadingTtsStatus, setLoadingTtsStatus] = useState(false);
+  const [elevenVoices, setElevenVoices] = useState<Array<{
+    voice_id: string;
+    name: string;
+    gender: 'pria' | 'wanita' | 'lainnya';
+    accent: string;
+    category: string;
+    language: string;
+    is_indonesian: boolean;
+  }>>([]);
+  const [loadingElevenVoices, setLoadingElevenVoices] = useState(false);
+  const [elevenVoicesError, setElevenVoicesError] = useState('');
   const settingsCardRef = useRef<HTMLDivElement>(null);
   const settingsSubmitRowRef = useRef<HTMLDivElement>(null);
   const [isSettingsCardVisible, setIsSettingsCardVisible] = useState(false);
@@ -365,6 +376,27 @@ export default function SettingsPage() {
       // Non-fatal
     } finally {
       setLoadingTtsStatus(false);
+    }
+  };
+
+  const fetchElevenLabsVoices = async () => {
+    setLoadingElevenVoices(true);
+    setElevenVoicesError('');
+    try {
+      const res = await fetch(`/api/tts/elevenlabs-voices?t=${Date.now()}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && Array.isArray(json.voices)) {
+        setElevenVoices(json.voices);
+        if (json.voices.length === 0) {
+          setElevenVoicesError('Tidak ada suara ditemukan pada akun ElevenLabs ini.');
+        }
+      } else {
+        setElevenVoicesError(json?.error || `HTTP ${res.status}`);
+      }
+    } catch (err: any) {
+      setElevenVoicesError(err?.message || 'Gagal memuat daftar suara ElevenLabs.');
+    } finally {
+      setLoadingElevenVoices(false);
     }
   };
 
@@ -2858,7 +2890,23 @@ export default function SettingsPage() {
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Voice ID Pria (opsional)</label>
+                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Suara Pria (Voice ID)</label>
+                      {elevenVoices.length > 0 && (
+                        <select
+                          value={elevenVoices.some(v => v.voice_id === ttsCfg.elevenlabs_voice_pria) ? ttsCfg.elevenlabs_voice_pria : ''}
+                          onChange={e => updateTtsCfg({ elevenlabs_voice_pria: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                        >
+                          <option value="">Otomatis (sistem)</option>
+                          {elevenVoices
+                            .filter(v => v.gender !== 'wanita')
+                            .map(v => (
+                              <option key={v.voice_id} value={v.voice_id}>
+                                {v.is_indonesian ? '🇮🇩 ' : ''}{v.name}{v.accent ? ` (${v.accent})` : ''}{v.category && v.category !== 'premade' ? ` · ${v.category}` : ''}
+                              </option>
+                            ))}
+                        </select>
+                      )}
                       <input
                         type="text"
                         value={ttsCfg.elevenlabs_voice_pria}
@@ -2869,7 +2917,23 @@ export default function SettingsPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Voice ID Wanita (opsional)</label>
+                      <label className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 block">Suara Wanita (Voice ID)</label>
+                      {elevenVoices.length > 0 && (
+                        <select
+                          value={elevenVoices.some(v => v.voice_id === ttsCfg.elevenlabs_voice_wanita) ? ttsCfg.elevenlabs_voice_wanita : ''}
+                          onChange={e => updateTtsCfg({ elevenlabs_voice_wanita: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                        >
+                          <option value="">Otomatis (sistem)</option>
+                          {elevenVoices
+                            .filter(v => v.gender !== 'pria')
+                            .map(v => (
+                              <option key={v.voice_id} value={v.voice_id}>
+                                {v.is_indonesian ? '🇮🇩 ' : ''}{v.name}{v.accent ? ` (${v.accent})` : ''}{v.category && v.category !== 'premade' ? ` · ${v.category}` : ''}
+                              </option>
+                            ))}
+                        </select>
+                      )}
                       <input
                         type="text"
                         value={ttsCfg.elevenlabs_voice_wanita}
@@ -2880,8 +2944,29 @@ export default function SettingsPage() {
                       />
                     </div>
                   </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={fetchElevenLabsVoices}
+                      disabled={loadingElevenVoices}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-gray-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-60 cursor-pointer"
+                    >
+                      <RefreshCw size={12} className={loadingElevenVoices ? 'animate-spin' : ''} />
+                      {loadingElevenVoices ? 'Memuat suara...' : elevenVoices.length > 0 ? `Muat Ulang Daftar Suara (${elevenVoices.length})` : 'Muat Daftar Suara dari Akun'}
+                    </button>
+                    {elevenVoicesError && (
+                      <span className="text-[11px] text-rose-600 dark:text-rose-300 font-semibold">{elevenVoicesError}</span>
+                    )}
+                    {!elevenVoicesError && elevenVoices.length > 0 && (
+                      <span className="text-[10.5px] text-emerald-700 dark:text-emerald-300">
+                        {elevenVoices.filter(v => v.is_indonesian).length > 0
+                          ? `${elevenVoices.filter(v => v.is_indonesian).length} suara bertanda Indonesia/Jawa tampil paling atas.`
+                          : 'Belum ada suara khusus Indonesia di My Voices — pilih suara bawaan sistem atau buat di Voice Design ElevenLabs.'}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
-                    Cara dapat key: daftar gratis di <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer" className="font-bold text-emerald-700 dark:text-emerald-300 underline">elevenlabs.io/app/settings/api-keys</a> → buat API key (centang izin <em>Text to Speech</em>, <em>Voices Read</em>, dan <em>User Read</em> agar sisa karakter ikut terbaca) → tempel ke atas → Simpan. Model bawaan <strong>Flash v2.5</strong> hanya memakan <strong>0,5 kredit/karakter</strong> (~20.000 karakter/bulan). <em>Catatan:</em> paket gratis ElevenLabs khusus non-komersial dan mensyaratkan atribusi (<code className="font-mono">elevenlabs.io</code>).
+                    <strong>Pelafalan Indonesia/Jawa:</strong> model <strong>Flash v2.5</strong> kini otomatis mengirim <code className="font-mono">language_code: &quot;id&quot;</code> (dan <code className="font-mono">&quot;ar&quot;</code> untuk Arab) agar tidak condong ke aksen Inggris. <em>Catatan paket gratis:</em> ElevenLabs memblokir <em>Voice Library</em> komunitas lewat API (HTTP 402), sehingga tombol <strong>Muat Daftar Suara</strong> menampilkan suara bawaan sistem &amp; suara buatan sendiri (<strong>Voice Design → simpan ke My Voices</strong>) yang 100% bisa dipakai gratis.
                   </p>
                 </div>
 
