@@ -39,15 +39,219 @@ function cacheFileExt(provider: TtsProviderId): string {
 }
 
 const CONFIG_CACHE_TTL_MS = 15_000;
-const PROVIDER_COOLDOWN_MS = 15 * 60 * 1000; // 15 menit cooldown saat kuota/auth gagal
+const PROVIDER_COOLDOWN_MS = 15 * 60 * 1000; // 15 menit cooldown saat kuota harian/auth gagal
+const GEMINI_RPM_COOLDOWN_MS = 90 * 1000; // 90 detik default saat kuota per menit Gemini kena 429
 const FALLBACK_MEM_TTL_MS = 60 * 60 * 1000;  // 1 jam hanya di RAM untuk fallback agar cepat upgrade
 const MAX_MEM_ENTRIES = 200;
 const DISK_CACHE_ROOT = path.join(os.tmpdir(), 'ppmawar-tts-cache');
+const TTS_USAGE_SETTING_KEY = 'tts_usage_stats';
+
+type CooldownReason = 'daily_quota' | 'minute_quota' | 'auth' | 'other' | null;
+
+interface ProviderHealth {
+  cooldownUntil: number;
+  cooldownReason: CooldownReason;
+  lastStatus: number | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  lastSuccessAt: string | null;
+}
+
+interface TtsUsageStats {
+  date_pt: string;
+  gemini_requests_today: number;
+  gemini_success_today: number;
+  gemini_cache_hits_today: number;
+  gemini_429_today: number;
+  last_error_status: number | null;
+  last_error_message: string | null;
+  last_error_at: string | null;
+  last_success_at: string | null;
+  last_provider_used: TtsProviderId | null;
+  active_model: string | null;
+}
+
+function getPacificDateKey(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function createEmptyUsageStats(datePt = getPacificDateKey()): TtsUsageStats {
+  return {
+    date_pt: datePt,
+    gemini_requests_today: 0,
+    gemini_success_today: 0,
+    gemini_cache_hits_today: 0,
+    gemini_429_today: 0,
+    last_error_status: null,
+    last_error_message: null,
+    last_error_at: null,
+    last_success_at: null,
+    last_provider_used: null,
+    active_model: null,
+  };
+}
 
 let cachedDbConfig: TtsEngineConfig | null = null;
 let cachedDbConfigAt = 0;
 
-const providerCooldownUntil = new Map<TtsProviderId, number>();
+let usageStatsLoaded = false;
+let usageStats: TtsUsageStats = createEmptyUsageStats();
+let usageFlushTimer: ReturnType<typeof setTimeout> | null = null;
+const geminiCallTimestamps: number[] = [];
+
+const providerHealthMap = new Map<TtsProviderId, ProviderHealth>();
+
+function getOrCreateHealth(provider: TtsProviderId): ProviderHealth {
+  let h = providerHealthMap.get(provider);
+  if (!h) {
+    h = {
+      cooldownUntil: 0,
+      cooldownReason: null,
+      lastStatus: null,
+      lastError: null,
+      lastErrorAt: null,
+      lastSuccessAt: null,
+    };
+    providerHealthMap.set(provider, h);
+  }
+  return h;
+}
+
+function ensureUsageDateCurrent(): void {
+  const todayPt = getPacificDateKey();
+  if (usageStats.date_pt !== todayPt) {
+    usageStats = {
+      ...createEmptyUsageStats(todayPt),
+      last_provider_used: usageStats.last_provider_used,
+      active_model: usageStats.active_model,
+    };
+  }
+}
+
+async function ensureUsageStatsLoaded(): Promise<void> {
+  if (usageStatsLoaded) {
+    ensureUsageDateCurrent();
+    return;
+  }
+  usageStatsLoaded = true;
+  try {
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      'SELECT nilai FROM pengaturan_absensi_otomatis WHERE nama_pengaturan = ? LIMIT 1',
+      [TTS_USAGE_SETTING_KEY]
+    );
+    if (rows.length > 0 && rows[0].nilai) {
+      const parsed = JSON.parse(String(rows[0].nilai));
+      if (parsed && typeof parsed === 'object') {
+        const todayPt = getPacificDateKey();
+        if (parsed.date_pt === todayPt) {
+          usageStats = {
+            ...createEmptyUsageStats(todayPt),
+            gemini_requests_today: Number(parsed.gemini_requests_today) || 0,
+            gemini_success_today: Number(parsed.gemini_success_today) || 0,
+            gemini_cache_hits_today: Number(parsed.gemini_cache_hits_today) || 0,
+            gemini_429_today: Number(parsed.gemini_429_today) || 0,
+            last_error_status: parsed.last_error_status ?? null,
+            last_error_message: parsed.last_error_message ?? null,
+            last_error_at: parsed.last_error_at ?? null,
+            last_success_at: parsed.last_success_at ?? null,
+            last_provider_used: parsed.last_provider_used ?? null,
+            active_model: parsed.active_model ?? null,
+          };
+        } else {
+          usageStats = {
+            ...createEmptyUsageStats(todayPt),
+            active_model: parsed.active_model ?? null,
+          };
+        }
+      }
+    }
+  } catch {
+    // Non-fatal bila tabel belum siap
+  }
+}
+
+function scheduleUsageFlush(): void {
+  if (usageFlushTimer) return;
+  usageFlushTimer = setTimeout(async () => {
+    usageFlushTimer = null;
+    try {
+      await pool.execute(
+        'INSERT INTO pengaturan_absensi_otomatis (nama_pengaturan, nilai) VALUES (?, ?) ON DUPLICATE KEY UPDATE nilai = ?',
+        [TTS_USAGE_SETTING_KEY, JSON.stringify(usageStats), JSON.stringify(usageStats)]
+      );
+    } catch {
+      // Non-fatal
+    }
+  }, 1500);
+}
+
+function recordGeminiAttempt(): void {
+  ensureUsageDateCurrent();
+  const now = Date.now();
+  geminiCallTimestamps.push(now);
+  while (geminiCallTimestamps.length > 0 && now - geminiCallTimestamps[0] > 60_000) {
+    geminiCallTimestamps.shift();
+  }
+  usageStats.gemini_requests_today += 1;
+  scheduleUsageFlush();
+}
+
+function recordProviderSuccess(provider: TtsProviderId, cacheHit: boolean, activeModel?: string): void {
+  ensureUsageDateCurrent();
+  const nowIso = new Date().toISOString();
+  const h = getOrCreateHealth(provider);
+  h.lastStatus = 200;
+  h.lastSuccessAt = nowIso;
+  if (!cacheHit) {
+    h.cooldownUntil = 0;
+    h.cooldownReason = null;
+    h.lastError = null;
+  }
+  usageStats.last_provider_used = provider;
+  if (provider === 'gemini') {
+    if (cacheHit) {
+      usageStats.gemini_cache_hits_today += 1;
+    } else {
+      usageStats.gemini_success_today += 1;
+      usageStats.last_success_at = nowIso;
+      usageStats.last_error_status = null;
+      usageStats.last_error_message = null;
+    }
+    if (activeModel) {
+      usageStats.active_model = activeModel;
+    }
+  }
+  scheduleUsageFlush();
+}
+
+function recordProviderError(provider: TtsProviderId, status: number, errText?: string): void {
+  ensureUsageDateCurrent();
+  const nowIso = new Date().toISOString();
+  const shortMsg = String(errText || '').replace(/\s+/g, ' ').trim().slice(0, 260);
+  const h = getOrCreateHealth(provider);
+  h.lastStatus = status;
+  h.lastError = shortMsg || `HTTP ${status}`;
+  h.lastErrorAt = nowIso;
+
+  if (provider === 'gemini') {
+    if (status === 429) {
+      usageStats.gemini_429_today += 1;
+    }
+    usageStats.last_error_status = status;
+    usageStats.last_error_message = shortMsg || `HTTP ${status}`;
+    usageStats.last_error_at = nowIso;
+    scheduleUsageFlush();
+  }
+}
 
 interface MemCacheEntry {
   buffer: Buffer;
@@ -60,26 +264,102 @@ const memCache = new Map<string, MemCacheEntry>();
 export function invalidateTtsEngineCache(): void {
   cachedDbConfig = null;
   cachedDbConfigAt = 0;
-  providerCooldownUntil.clear();
+  providerHealthMap.clear();
 }
 
 function isProviderCoolingDown(provider: TtsProviderId): boolean {
-  const until = providerCooldownUntil.get(provider);
-  if (!until) return false;
-  if (Date.now() >= until) {
-    providerCooldownUntil.delete(provider);
+  const h = providerHealthMap.get(provider);
+  if (!h || !h.cooldownUntil) return false;
+  if (Date.now() >= h.cooldownUntil) {
+    h.cooldownUntil = 0;
+    h.cooldownReason = null;
     return false;
   }
   return true;
 }
 
-function markProviderCooldown(provider: TtsProviderId, status: number): void {
+function markProviderCooldown(provider: TtsProviderId, status: number, errText?: string): void {
+  const rawErr = String(errText || '');
+  recordProviderError(provider, status, rawErr);
+
   if (status === 401 || status === 403 || status === 429) {
-    // Kuota gratis Gemini dihitung per menit → jeda cukup singkat agar cepat kembali ke suara natural
-    const ms = provider === 'gemini' && status === 429 ? 3 * 60 * 1000 : PROVIDER_COOLDOWN_MS;
-    providerCooldownUntil.set(provider, Date.now() + ms);
-    console.warn(`[TTS Engine] Provider ${provider} masuk cooldown ${Math.round(ms / 60000)} menit (HTTP ${status}).`);
+    const h = getOrCreateHealth(provider);
+    let ms = PROVIDER_COOLDOWN_MS;
+    let reason: CooldownReason = status === 429 ? 'daily_quota' : 'auth';
+
+    if (provider === 'gemini' && status === 429) {
+      const isDaily = /per\s*day|daily|PerDay|requests_per_day/i.test(rawErr);
+      if (isDaily) {
+        ms = PROVIDER_COOLDOWN_MS;
+        reason = 'daily_quota';
+      } else {
+        reason = 'minute_quota';
+        const retryMatch = rawErr.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
+        if (retryMatch) {
+          const sec = Math.ceil(parseFloat(retryMatch[1]));
+          ms = Math.min(Math.max(sec, 15), 180) * 1000;
+        } else {
+          ms = GEMINI_RPM_COOLDOWN_MS;
+        }
+      }
+    }
+
+    h.cooldownUntil = Date.now() + ms;
+    h.cooldownReason = reason;
+    console.warn(
+      `[TTS Engine] Provider ${provider} masuk cooldown ${Math.round(ms / 1000)} detik (HTTP ${status}, ${reason}).`
+    );
   }
+}
+
+export async function getTtsStatusSnapshot() {
+  await ensureUsageStatsLoaded();
+  const cfg = await getEffectiveTtsConfig();
+  const now = Date.now();
+  while (geminiCallTimestamps.length > 0 && now - geminiCallTimestamps[0] > 60_000) {
+    geminiCallTimestamps.shift();
+  }
+
+  const formatHealth = (provider: TtsProviderId) => {
+    const h = providerHealthMap.get(provider);
+    const active = Boolean(h && h.cooldownUntil > now);
+    return {
+      cooling_down: active,
+      cooldown_reason: active ? h?.cooldownReason || 'other' : null,
+      cooldown_remaining_sec: active && h ? Math.ceil((h.cooldownUntil - now) / 1000) : 0,
+      cooldown_until_iso: active && h ? new Date(h.cooldownUntil).toISOString() : null,
+      last_status: h?.lastStatus ?? null,
+      last_error: h?.lastError ?? null,
+      last_error_at: h?.lastErrorAt ?? null,
+      last_success_at: h?.lastSuccessAt ?? null,
+    };
+  };
+
+  return {
+    prioritas: cfg.prioritas,
+    configured: {
+      gemini: Boolean(cfg.gemini_api_key),
+      google_cloud: Boolean(cfg.google_api_key),
+      azure: Boolean(cfg.azure_speech_key),
+    },
+    gemini_model_requested: cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL,
+    gemini_model_active:
+      resolvedGeminiModel && resolvedGeminiModel.requested === (cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL)
+        ? resolvedGeminiModel.actual
+        : usageStats.active_model || cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL,
+    gemini_voice_pria: cfg.gemini_voice_pria,
+    gemini_voice_wanita: cfg.gemini_voice_wanita,
+    usage: {
+      ...usageStats,
+      gemini_rpm_last_60s: geminiCallTimestamps.length,
+    },
+    health: {
+      gemini: formatHealth('gemini'),
+      'google-cloud': formatHealth('google-cloud'),
+      azure: formatHealth('azure'),
+    },
+    mem_cache_entries: memCache.size,
+  };
 }
 
 async function getEffectiveTtsConfig(): Promise<TtsEngineConfig> {
@@ -295,6 +575,7 @@ async function callGeminiTts(
   voiceName: string
 ): Promise<{ status: number; pcm?: Buffer; sampleRate?: number; errText?: string }> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  recordGeminiAttempt();
   const res = await fetch(url, {
     method: 'POST',
     headers: {
@@ -385,7 +666,11 @@ async function synthesizeGemini(
     }
 
     if (result.status !== 200 || !result.pcm) {
-      if (result.status !== 200) markProviderCooldown('gemini', result.status);
+      if (result.status !== 200) {
+        markProviderCooldown('gemini', result.status, result.errText);
+      } else {
+        recordProviderError('gemini', 200, result.errText || 'Gemini TTS mengembalikan audio kosong');
+      }
       throw new Error(
         `Gemini TTS HTTP ${result.status}: ${String(result.errText || 'audio kosong').slice(0, 220)}`
       );
@@ -398,6 +683,7 @@ async function synthesizeGemini(
   if (wav.length <= 1024) {
     throw new Error('Gemini TTS mengembalikan audio kosong');
   }
+  usageStats.active_model = model;
   return wav;
 }
 
@@ -432,8 +718,8 @@ async function synthesizeGoogleCloud(
     });
 
     if (!res.ok) {
-      markProviderCooldown('google-cloud', res.status);
       const errText = await res.text().catch(() => '');
+      markProviderCooldown('google-cloud', res.status, errText);
       throw new Error(`Google Cloud TTS HTTP ${res.status}: ${errText.slice(0, 180)}`);
     }
 
@@ -471,8 +757,8 @@ async function synthesizeAzureSpeech(
   });
 
   if (!res.ok) {
-    markProviderCooldown('azure', res.status);
     const errText = await res.text().catch(() => '');
+    markProviderCooldown('azure', res.status, errText);
     throw new Error(`Azure Speech HTTP ${res.status}: ${errText.slice(0, 180)}`);
   }
 
@@ -520,16 +806,13 @@ export async function synthesizeTtsAudio(params: {
   forceProvider?: TtsProviderId | null;
   refresh?: boolean;
 }): Promise<TtsSynthesisResult> {
+  await ensureUsageStatsLoaded();
   const cleanText = String(params.text || '').trim().replace(/\s+/g, ' ');
   const rawLang = String(params.lang || 'id').trim().toLowerCase();
   const lang: 'id' | 'ar' | 'jv' | 'en' =
     rawLang === 'ar' || rawLang === 'en' || rawLang === 'jv' ? rawLang : 'id';
   const voice = normalizeTtsVoice(params.voice);
   const cfg = await getEffectiveTtsConfig();
-
-  const canUseGemini = Boolean(cfg.gemini_api_key) && !isProviderCoolingDown('gemini');
-  const canUseGoogle = Boolean(cfg.google_api_key) && lang !== 'jv' && !isProviderCoolingDown('google-cloud');
-  const canUseAzure = Boolean(cfg.azure_speech_key) && !isProviderCoolingDown('azure');
 
   let chain: TtsProviderId[];
   if (params.forceProvider) {
@@ -544,29 +827,36 @@ export async function synthesizeTtsAudio(params: {
 
   for (const provider of chain) {
     if (provider === 'gemini') {
-      if (!params.forceProvider && !canUseGemini) continue;
-      if (params.forceProvider && !cfg.gemini_api_key) {
-        throw new Error('Gemini API Key (Google AI Studio) belum dikonfigurasi.');
+      if (!cfg.gemini_api_key) {
+        if (params.forceProvider) {
+          throw new Error('Gemini API Key (Google AI Studio) belum dikonfigurasi.');
+        }
+        continue;
       }
     }
     if (provider === 'google-cloud') {
-      if (!params.forceProvider && !canUseGoogle) continue;
-      if (params.forceProvider && (!cfg.google_api_key || lang === 'jv')) {
-        throw new Error(
-          lang === 'jv'
-            ? 'Google Cloud TTS tidak mendukung suara Jawa mandiri (jv-ID); gunakan Azure Speech.'
-            : 'Google Cloud TTS API Key belum dikonfigurasi.'
-        );
+      if (!cfg.google_api_key || lang === 'jv') {
+        if (params.forceProvider) {
+          throw new Error(
+            lang === 'jv'
+              ? 'Google Cloud TTS tidak mendukung suara Jawa mandiri (jv-ID); gunakan Azure Speech.'
+              : 'Google Cloud TTS API Key belum dikonfigurasi.'
+          );
+        }
+        continue;
       }
     }
     if (provider === 'azure') {
-      if (!params.forceProvider && !canUseAzure) continue;
-      if (params.forceProvider && !cfg.azure_speech_key) {
-        throw new Error('Azure Speech Key belum dikonfigurasi.');
+      if (!cfg.azure_speech_key) {
+        if (params.forceProvider) {
+          throw new Error('Azure Speech Key belum dikonfigurasi.');
+        }
+        continue;
       }
     }
 
-    // 1. Cek cache dulu (hemat kuota!) — pertahankan format kunci awal agar rekaman Gemini yang sudah berhasil tetap terpakai
+    // 1. Cek cache dulu (hemat kuota!) — tetap layani audio cache alami meski provider sedang cooldown!
+    //    Pertahankan format kunci awal agar rekaman Gemini yang sudah berhasil tetap terpakai.
     const cacheVoiceText =
       provider === 'gemini'
         ? `${voice === 'wanita' ? cfg.gemini_voice_wanita : cfg.gemini_voice_pria}|${cleanText}`
@@ -574,6 +864,7 @@ export async function synthesizeTtsAudio(params: {
     if (!params.refresh) {
       const cached = await readCachedAudio(provider, lang, voice, cacheVoiceText);
       if (cached) {
+        recordProviderSuccess(provider, true);
         return {
           buffer: cached,
           provider,
@@ -584,7 +875,12 @@ export async function synthesizeTtsAudio(params: {
       }
     }
 
-    // 2. Sintesis baru
+    // 2. Bila tidak ada di cache dan provider sedang cooldown (limit/auth), lewati sintesis baru
+    if (!params.forceProvider && provider !== 'fallback-translate' && isProviderCoolingDown(provider)) {
+      continue;
+    }
+
+    // 3. Sintesis baru
     try {
       let buffer: Buffer;
       if (provider === 'gemini') {
@@ -598,6 +894,15 @@ export async function synthesizeTtsAudio(params: {
       }
 
       await writeCachedAudio(provider, lang, voice, cacheVoiceText, buffer);
+      recordProviderSuccess(
+        provider,
+        false,
+        provider === 'gemini'
+          ? resolvedGeminiModel && resolvedGeminiModel.requested === (cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL)
+            ? resolvedGeminiModel.actual
+            : cfg.gemini_model || DEFAULT_GEMINI_TTS_MODEL
+          : undefined
+      );
       return {
         buffer,
         provider,

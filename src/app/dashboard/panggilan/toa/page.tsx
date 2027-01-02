@@ -418,9 +418,15 @@ class AudioQueue {
 
     const segments = parseTtsSegments(p.segmen_tts);
     if (modeSuara !== 'tts_only' && rawNada !== 'tanpa_bel' && (isBell || useChime) && vol > 0) {
-      // Prefetch seluruh segmen audio secara paralel saat lonceng berbunyi agar transisi antar bahasa nyaris tanpa jeda
+      // Prefetch berurutan saat lonceng berbunyi agar multi-bahasa tidak memicu batas RPM gratis Gemini (HTTP 429)
       const prefetchPromise = segments.length > 1
-        ? Promise.all(segments.map((seg) => prefetchTtsBuffer(seg.teks, seg.bahasa, reqJenis)))
+        ? (async () => {
+            const list: Array<{ buffer: ArrayBuffer | null; nativeVoice: boolean; filtered: boolean }> = [];
+            for (const seg of segments) {
+              list.push(await prefetchTtsBuffer(seg.teks, seg.bahasa, reqJenis));
+            }
+            return list;
+          })()
         : null;
       await playBellChimeWeb(rawNada, vol, getAudioContext());
       if (segments.length === 0 && !teksBersih) return;
@@ -449,9 +455,13 @@ class AudioQueue {
     }
 
     if (segments.length === 0 && !teksBersih) return;
-    const prefetched = segments.length > 1
-      ? await Promise.all(segments.map((seg) => prefetchTtsBuffer(seg.teks, seg.bahasa, reqJenis)))
-      : null;
+    let prefetched: Array<{ buffer: ArrayBuffer | null; nativeVoice: boolean; filtered: boolean }> | null = null;
+    if (segments.length > 1) {
+      prefetched = [];
+      for (const seg of segments) {
+        prefetched.push(await prefetchTtsBuffer(seg.teks, seg.bahasa, reqJenis));
+      }
+    }
 
     for (let i = 0; i < repeat; i++) {
       if (segments.length > 1 && prefetched) {

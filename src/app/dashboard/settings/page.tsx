@@ -168,6 +168,39 @@ export default function SettingsPage() {
     cache?: string;
     detail?: string;
   } | null>(null);
+  const [ttsStatus, setTtsStatus] = useState<{
+    prioritas: string;
+    configured: { gemini: boolean; google_cloud: boolean; azure: boolean };
+    gemini_model_requested: string;
+    gemini_model_active: string;
+    gemini_voice_pria: string;
+    gemini_voice_wanita: string;
+    usage: {
+      date_pt: string;
+      gemini_requests_today: number;
+      gemini_success_today: number;
+      gemini_cache_hits_today: number;
+      gemini_429_today: number;
+      gemini_rpm_last_60s: number;
+      last_error_status: number | null;
+      last_error_message: string | null;
+      last_error_at: string | null;
+      last_success_at: string | null;
+      last_provider_used: string | null;
+      active_model: string | null;
+    };
+    health: {
+      gemini: {
+        cooling_down: boolean;
+        cooldown_reason: string | null;
+        cooldown_remaining_sec: number;
+        last_status: number | null;
+        last_error: string | null;
+      };
+    };
+    mem_cache_entries: number;
+  } | null>(null);
+  const [loadingTtsStatus, setLoadingTtsStatus] = useState(false);
   const settingsCardRef = useRef<HTMLDivElement>(null);
   const settingsSubmitRowRef = useRef<HTMLDivElement>(null);
   const [isSettingsCardVisible, setIsSettingsCardVisible] = useState(false);
@@ -296,7 +329,23 @@ export default function SettingsPage() {
       .catch(() => {});
     fetchSettings();
     fetchGSheetStatus();
+    fetchTtsStatus();
   }, []);
+
+  const fetchTtsStatus = async () => {
+    setLoadingTtsStatus(true);
+    try {
+      const res = await fetch(`/api/tts/status?t=${Date.now()}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json?.data) {
+        setTtsStatus(json.data);
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      setLoadingTtsStatus(false);
+    }
+  };
 
   const fetchSettings = async () => {
     try {
@@ -2583,6 +2632,7 @@ export default function SettingsPage() {
                 });
               } finally {
                 setTestingTtsKey(null);
+                fetchTtsStatus();
               }
             };
 
@@ -2932,6 +2982,126 @@ export default function SettingsPage() {
                       )}
                     </div>
                   )}
+                </div>
+
+                {/* Pantauan Kuota & Status Gemini TTS (Gratis) */}
+                <div className="p-4 rounded-xl bg-violet-50/50 dark:bg-violet-950/15 border border-violet-200/80 dark:border-violet-800/50 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-bold text-gray-800 dark:text-gray-100 block">
+                        Pantauan Kuota &amp; Status Gemini TTS (Gratis)
+                      </span>
+                      <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                        {ttsStatus?.usage?.date_pt
+                          ? `Hitungan hari ini (${ttsStatus.usage.date_pt} PT · reset tengah malam waktu Pasifik / ~14:00–15:00 WIB)`
+                          : 'Memantau pemakaian asli, status cooldown, dan pesan batas dari Google.'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {(() => {
+                        const gh = ttsStatus?.health?.gemini;
+                        if (!ttsStatus) return null;
+                        if (gh?.cooling_down) {
+                          const rem = gh.cooldown_remaining_sec || 0;
+                          const remLabel = rem >= 60 ? `${Math.ceil(rem / 60)} mnt` : `${rem} dtk`;
+                          const text =
+                            gh.cooldown_reason === 'daily_quota'
+                              ? `Batas Harian (jeda ~${remLabel})`
+                              : gh.cooldown_reason === 'minute_quota'
+                              ? `Limit Per Menit (jeda ~${remLabel})`
+                              : gh.cooldown_reason === 'auth'
+                              ? `Error Key/Akses (jeda ~${remLabel})`
+                              : `Cooldown (~${remLabel})`;
+                          return (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300">
+                              {text}
+                            </span>
+                          );
+                        }
+                        if (ttsStatus.configured?.gemini) {
+                          return (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300">
+                              Normal / Siap
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400">
+                            Key Kosong
+                          </span>
+                        );
+                      })()}
+                      <button
+                        type="button"
+                        onClick={fetchTtsStatus}
+                        disabled={loadingTtsStatus}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-violet-200 dark:border-violet-700 bg-white dark:bg-gray-800 text-violet-700 dark:text-violet-300 text-[11px] font-bold hover:bg-violet-50 dark:hover:bg-violet-950/40 disabled:opacity-60 cursor-pointer"
+                      >
+                        <RefreshCw size={12} className={loadingTtsStatus ? 'animate-spin' : ''} />
+                        Muat ulang
+                      </button>
+                    </div>
+                  </div>
+
+                  {ttsStatus && (
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="p-2.5 rounded-lg bg-white dark:bg-gray-800/80 border border-gray-200/80 dark:border-gray-700 text-center">
+                          <p className="text-[10px] font-semibold text-gray-500 dark:text-gray-400">Request Hari Ini</p>
+                          <p className="text-base font-black text-violet-700 dark:text-violet-300 tabular-nums mt-0.5">
+                            {ttsStatus.usage.gemini_requests_today}
+                          </p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white dark:bg-gray-800/80 border border-gray-200/80 dark:border-gray-700 text-center">
+                          <p className="text-[10px] font-semibold text-gray-500 dark:text-gray-400">60 Detik Terakhir</p>
+                          <p className="text-base font-black text-indigo-700 dark:text-indigo-300 tabular-nums mt-0.5">
+                            {ttsStatus.usage.gemini_rpm_last_60s}
+                          </p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white dark:bg-gray-800/80 border border-gray-200/80 dark:border-gray-700 text-center">
+                          <p className="text-[10px] font-semibold text-gray-500 dark:text-gray-400">Hemat via Cache</p>
+                          <p className="text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
+                            {ttsStatus.usage.gemini_cache_hits_today}
+                          </p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white dark:bg-gray-800/80 border border-gray-200/80 dark:border-gray-700 text-center">
+                          <p className="text-[10px] font-semibold text-gray-500 dark:text-gray-400">Kena Limit (429)</p>
+                          <p className={`text-base font-black tabular-nums mt-0.5 ${ttsStatus.usage.gemini_429_today > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-gray-700 dark:text-gray-200'}`}>
+                            {ttsStatus.usage.gemini_429_today}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="text-[11px] text-gray-600 dark:text-gray-300 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span>
+                          Model aktif: <code className="font-mono font-semibold">{ttsStatus.gemini_model_active}</code>
+                        </span>
+                        <span>
+                          Audio cache di RAM: <strong className="tabular-nums">{ttsStatus.mem_cache_entries}</strong>
+                        </span>
+                        <a
+                          href="https://aistudio.google.com/rate-limit"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-bold text-violet-700 dark:text-violet-300 underline"
+                        >
+                          Cek Sisa Kuota Resmi di AI Studio
+                          <ExternalLink size={11} />
+                        </a>
+                      </div>
+
+                      {ttsStatus.usage.last_error_message && (
+                        <div className="px-3 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 text-[11px] text-rose-800 dark:text-rose-200 break-words">
+                          <strong>Error Gemini terakhir{ttsStatus.usage.last_error_status ? ` (HTTP ${ttsStatus.usage.last_error_status})` : ''}:</strong>{' '}
+                          {ttsStatus.usage.last_error_message}
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  <p className="text-[10.5px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                    Google Gemini API tidak mengirim angka &quot;sisa kuota&quot; lewat header respons, sehingga panel ini menghitung pemakaian &amp; kejadian limit (429) langsung dari server. Audio yang sudah tersimpan di cache tetap bisa diputar alami meski kuota sedang cooldown. Untuk melihat sisa kuota &amp; batas resmi per model, buka tautan <strong>AI Studio</strong> di atas.
+                  </p>
                 </div>
               </div>
             );

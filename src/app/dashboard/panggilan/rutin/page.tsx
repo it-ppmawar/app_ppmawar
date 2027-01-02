@@ -59,6 +59,7 @@ import {
   renderBellTemplate,
   sanitizeBahasaList,
   stopBellTtsPreviewWeb,
+  TtsPreviewMeta,
   TtsSegment,
 } from '@/lib/panggilan/bellChimes';
 import MultiBahasaPicker from '@/components/panggilan/MultiBahasaPicker';
@@ -151,6 +152,7 @@ export default function BellRutinPage() {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [previewingNada, setPreviewingNada] = useState<string | null>(null);
   const [previewingTts, setPreviewingTts] = useState<string | null>(null);
+  const [lastTtsMeta, setLastTtsMeta] = useState<TtsPreviewMeta | null>(null);
 
   const [routines, setRoutines] = useState<BellRoutineRecord[]>([]);
   const [autoSync, setAutoSync] = useState<BellAutoSyncConfig>(DEFAULT_BELL_AUTO_SYNC_CONFIG);
@@ -287,8 +289,12 @@ export default function BellRutinPage() {
       return;
     }
     setPreviewingTts(key);
+    setLastTtsMeta(null);
     try {
-      await playBellTtsPreviewWeb(params);
+      await playBellTtsPreviewWeb({
+        ...params,
+        onTtsMeta: (meta) => setLastTtsMeta(meta),
+      });
     } catch (err: any) {
       if (err?.isFiltered) {
         setErrorMsg(err.message || 'Teks mengandung kata yang tidak pantas.');
@@ -315,8 +321,12 @@ export default function BellRutinPage() {
       return;
     }
     setPreviewingTts(key);
+    setLastTtsMeta(null);
     try {
-      await playBellTtsSequencePreviewWeb(params);
+      await playBellTtsSequencePreviewWeb({
+        ...params,
+        onTtsMeta: (meta) => setLastTtsMeta(meta),
+      });
     } catch (err: any) {
       if (err?.isFiltered) {
         setErrorMsg(err.message || 'Teks mengandung kata yang tidak pantas.');
@@ -860,6 +870,42 @@ export default function BellRutinPage() {
                     : `Putar Default ${getBellBahasaLabel(stripBahasaList[0])}`}
                 </button>
               </div>
+              {lastTtsMeta && (
+                <div
+                  className={`mx-auto max-w-xl px-3 py-2 rounded-xl border text-[11px] flex flex-wrap items-center justify-center gap-1.5 ${
+                    lastTtsMeta.nativeVoice
+                      ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                  }`}
+                >
+                  {lastTtsMeta.nativeVoice ? (
+                    <CheckCircle2 size={13} className="shrink-0" />
+                  ) : (
+                    <AlertCircle size={13} className="shrink-0" />
+                  )}
+                  <span className="font-bold">
+                    {lastTtsMeta.provider === 'gemini'
+                      ? 'Gemini TTS (Natural)'
+                      : lastTtsMeta.provider === 'google-cloud'
+                      ? 'Google Cloud TTS'
+                      : lastTtsMeta.provider === 'azure'
+                      ? 'Azure Speech Neural'
+                      : lastTtsMeta.provider === 'webspeech'
+                      ? 'Suara Browser (Fallback)'
+                      : 'Fallback Hangat (Kuota/Cooldown Gemini)'}
+                  </span>
+                  {lastTtsMeta.cache !== '-' && (
+                    <span className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-gray-900/50 border border-current/20 font-mono text-[10px]">
+                      Cache: {lastTtsMeta.cache}
+                    </span>
+                  )}
+                  {!lastTtsMeta.nativeVoice && (
+                    <span className="w-full text-center text-[10.5px] opacity-90">
+                      Batas gratis Gemini sedang tercapai atau cooldown; cek pantauan kuota di Pengaturan → Kualitas Suara TTS.
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

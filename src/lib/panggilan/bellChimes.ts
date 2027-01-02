@@ -979,6 +979,12 @@ export function connectTtsVoiceNode(
   return gain;
 }
 
+export interface TtsPreviewMeta {
+  provider: string;
+  nativeVoice: boolean;
+  cache: string;
+}
+
 export async function playBellTtsPreviewWeb(params: {
   text: string;
   bahasa?: BahasaBell;
@@ -989,6 +995,8 @@ export async function playBellTtsPreviewWeb(params: {
   rate?: number;
   prefetchedBuffer?: ArrayBuffer | null;
   prefetchedNativeVoice?: boolean;
+  prefetchedMeta?: TtsPreviewMeta | null;
+  onTtsMeta?: (meta: TtsPreviewMeta) => void;
 }): Promise<void> {
   if (typeof window === 'undefined') return;
   stopBellTtsPreviewWeb();
@@ -1015,6 +1023,9 @@ export async function playBellTtsPreviewWeb(params: {
     let isNativeVoice = Boolean(params.prefetchedNativeVoice);
     if (params.prefetchedBuffer) {
       arrayBuffer = params.prefetchedBuffer.slice(0);
+      if (params.prefetchedMeta) {
+        params.onTtsMeta?.(params.prefetchedMeta);
+      }
     } else {
       const ttsUrl = `/api/tts?text=${encodeURIComponent(textToPlay)}&lang=${encodeURIComponent(targetLang)}&voice=${encodeURIComponent(voiceParam)}&_t=${Date.now()}`;
       const res = await fetch(ttsUrl, { cache: 'no-store' });
@@ -1029,7 +1040,10 @@ export async function playBellTtsPreviewWeb(params: {
         }
         throw new Error(`HTTP ${res.status}`);
       }
+      const provider = res.headers.get('X-TTS-Provider') || 'tidak diketahui';
       isNativeVoice = res.headers.get('X-TTS-Voice-Native') === '1';
+      const cache = res.headers.get('X-TTS-Cache') || '-';
+      params.onTtsMeta?.({ provider, nativeVoice: isNativeVoice, cache });
       arrayBuffer = await res.arrayBuffer();
     }
 
@@ -1073,6 +1087,7 @@ export async function playBellTtsPreviewWeb(params: {
       throw err;
     }
     console.warn('[playBellTtsPreviewWeb] Proxy gagal, fallback ke WebSpeech:', err);
+    params.onTtsMeta?.({ provider: 'webspeech', nativeVoice: false, cache: '-' });
     if ('speechSynthesis' in window) {
       await new Promise<void>((resolve) => {
         window.speechSynthesis.cancel();
@@ -1120,7 +1135,12 @@ async function prefetchPreviewBuffer(
   text: string,
   bahasa: BahasaBell,
   jenisSuara: JenisSuaraBell = 'pria'
-): Promise<{ buffer: ArrayBuffer | null; nativeVoice: boolean; filteredError: Error | null }> {
+): Promise<{
+  buffer: ArrayBuffer | null;
+  nativeVoice: boolean;
+  meta: TtsPreviewMeta | null;
+  filteredError: Error | null;
+}> {
   const isArabicScript = /[\u0600-\u06FF]/.test(text);
   const targetLang = isArabicScript ? 'ar' : (bahasa === 'ar' || bahasa === 'en' || bahasa === 'jv') ? bahasa : 'id';
   const voiceParam = jenisSuara === 'wanita' ? 'wanita' : 'pria';
@@ -1134,18 +1154,26 @@ async function prefetchPreviewBuffer(
           return {
             buffer: null,
             nativeVoice: false,
+            meta: null,
             filteredError: Object.assign(new Error(errJson.error || 'Teks ditolak oleh filter ucapan.'), {
               isFiltered: true,
             }),
           };
         }
       }
-      return { buffer: null, nativeVoice: false, filteredError: null };
+      return { buffer: null, nativeVoice: false, meta: null, filteredError: null };
     }
+    const provider = res.headers.get('X-TTS-Provider') || 'tidak diketahui';
     const nativeVoice = res.headers.get('X-TTS-Voice-Native') === '1';
-    return { buffer: await res.arrayBuffer(), nativeVoice, filteredError: null };
+    const cache = res.headers.get('X-TTS-Cache') || '-';
+    return {
+      buffer: await res.arrayBuffer(),
+      nativeVoice,
+      meta: { provider, nativeVoice, cache },
+      filteredError: null,
+    };
   } catch {
-    return { buffer: null, nativeVoice: false, filteredError: null };
+    return { buffer: null, nativeVoice: false, meta: null, filteredError: null };
   }
 }
 
@@ -1156,6 +1184,7 @@ export async function playBellTtsSequencePreviewWeb(params: {
   modeSuara?: ModeSuaraId;
   volume?: number;
   rate?: number;
+  onTtsMeta?: (meta: TtsPreviewMeta) => void;
 }): Promise<void> {
   if (typeof window === 'undefined') return;
   const token = ++activeSequenceToken;
@@ -1166,11 +1195,25 @@ export async function playBellTtsSequencePreviewWeb(params: {
   const nadaBel: NadaBelId = params.nadaBel || 'chime_default';
   const volume = Math.min(Math.max(Number(params.volume ?? 0.9), 0.05), 1);
 
-  // Prefetch seluruh segmen bahasa paralel saat lonceng berbunyi agar jeda antar bahasa nyaris hilang
+  // Prefetch berurutan (bukan Promise.all) agar multi-bahasa tidak memicu batas RPM gratis Gemini (HTTP 429)
+  const prefetchSequentially = async () => {
+    const results: Array<{
+      buffer: ArrayBuffer | null;
+      nativeVoice: boolean;
+      meta: TtsPreviewMeta | null;
+      filteredError: Error | null;
+    }> = [];
+    for (const seg of segments) {
+      if (token !== activeSequenceToken) break;
+      const item = await prefetchPreviewBuffer(seg.teks, seg.bahasa, params.jenisSuara);
+      results.push(item);
+      if (item.filteredError) break;
+    }
+    return results;
+  };
+
   const prefetchPromise =
-    modeSuara !== 'bell_only' && segments.length > 0
-      ? Promise.all(segments.map((s) => prefetchPreviewBuffer(s.teks, s.bahasa, params.jenisSuara)))
-      : null;
+    modeSuara !== 'bell_only' && segments.length > 0 ? prefetchSequentially() : null;
 
   if (modeSuara !== 'tts_only' && nadaBel !== 'tanpa_bel') {
     await playBellChimeWeb(nadaBel, volume);
@@ -1178,6 +1221,7 @@ export async function playBellTtsSequencePreviewWeb(params: {
   if (token !== activeSequenceToken || modeSuara === 'bell_only' || segments.length === 0) return;
 
   const prefetched = prefetchPromise ? await prefetchPromise : [];
+  if (token !== activeSequenceToken) return;
   const filteredHit = prefetched.find((p) => p.filteredError);
   if (filteredHit?.filteredError) {
     throw filteredHit.filteredError;
@@ -1195,6 +1239,8 @@ export async function playBellTtsSequencePreviewWeb(params: {
       rate: params.rate,
       prefetchedBuffer: prefetched[i]?.buffer ?? null,
       prefetchedNativeVoice: prefetched[i]?.nativeVoice ?? false,
+      prefetchedMeta: prefetched[i]?.meta ?? null,
+      onTtsMeta: params.onTtsMeta,
     });
     if (token !== activeSequenceToken) return;
     if (i < segments.length - 1) {
