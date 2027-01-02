@@ -669,31 +669,41 @@ export default function BellRutinPage() {
       <div className="bg-gradient-to-br from-amber-500 via-orange-600 to-red-600 rounded-2xl p-5 text-white shadow-xl shadow-orange-500/20 relative overflow-hidden">
         <div className="absolute -top-8 -right-8 w-36 h-36 bg-white/10 rounded-full pointer-events-none" />
         <div className="relative z-10">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:flex sm:items-start sm:justify-between gap-3">
+            <div className="col-start-1 row-start-1 sm:flex sm:items-start sm:gap-3 min-w-0">
               <Link
                 href="/dashboard/panggilan"
-                className="bg-white/20 hover:bg-white/30 p-2 rounded-xl transition-colors"
+                className="hidden sm:inline-flex bg-white/20 hover:bg-white/30 p-2 rounded-xl transition-colors shrink-0"
                 title="Kembali ke Panggilan Santri"
               >
                 <ArrowLeft size={18} />
               </Link>
-              <div>
-                <h1 className="text-xl font-black tracking-tight flex items-center gap-2">
-                  <BellRing size={20} /> Jadwal Bell Madrasah
+              <div className="min-w-0">
+                <h1 className="text-xl font-black tracking-tight block sm:flex sm:items-center sm:gap-2 leading-snug">
+                  <BellRing size={20} className="inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
+                  Jadwal Bell Madrasah
                 </h1>
-                <p className="text-orange-100 text-xs mt-0.5">
-                  Lonceng otomatis tersinkron ke APK PpMawar TOA & notifikasi aplikasi
+                <p className="text-orange-100 text-xs mt-1 sm:mt-0.5 leading-relaxed">
+                  Lonceng otomatis tersinkron ke APK PpMawar TOA &amp; notifikasi aplikasi
                 </p>
               </div>
             </div>
-            <button
-              onClick={fetchAll}
-              className="p-2 bg-white/20 hover:bg-white/30 rounded-xl transition-colors"
-              title="Muat ulang"
-            >
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-            </button>
+            <div className="col-start-2 row-start-1 flex flex-col gap-2 shrink-0">
+              <button
+                onClick={fetchAll}
+                className="p-2 bg-white/20 hover:bg-white/30 rounded-xl transition-colors flex items-center justify-center"
+                title="Muat ulang"
+              >
+                <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+              </button>
+              <Link
+                href="/dashboard/panggilan"
+                className="sm:hidden p-2 bg-white/20 hover:bg-white/30 rounded-xl transition-colors flex items-center justify-center"
+                title="Kembali ke Panggilan Santri"
+              >
+                <ArrowLeft size={16} />
+              </Link>
+            </div>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold">
@@ -763,15 +773,17 @@ export default function BellRutinPage() {
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 onClick={openCreateForm}
-                className="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white font-bold text-sm shadow-lg shadow-orange-500/20 active:scale-95 transition-all"
+                className="block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 py-3 px-3 sm:px-4 rounded-2xl bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white font-bold text-sm leading-snug shadow-lg shadow-orange-500/20 active:scale-95 transition-all"
               >
-                <Plus size={18} /> Tambah Jadwal Bell
+                <Plus size={18} className="inline-block align-[-0.2em] mr-1.5 sm:mr-0 shrink-0" />
+                Tambah Jadwal Bell
               </button>
               <button
                 onClick={handleOpenImport}
-                className="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700 text-amber-800 dark:text-amber-200 font-bold text-sm hover:bg-amber-100 dark:hover:bg-amber-900/50 active:scale-95 transition-all"
+                className="block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 py-3 px-3 sm:px-4 rounded-2xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700 text-amber-800 dark:text-amber-200 font-bold text-sm leading-snug hover:bg-amber-100 dark:hover:bg-amber-900/50 active:scale-95 transition-all"
               >
-                <Download size={16} /> Impor Jam Unik
+                <Download size={16} className="inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0" />
+                Impor Jam Unik
               </button>
             </div>
           )}
@@ -779,8 +791,9 @@ export default function BellRutinPage() {
           {/* Quick Nada Bel & Language Default Preview Strip */}
           <div className="bg-white dark:bg-gray-800 rounded-2xl p-4 border border-gray-100 dark:border-gray-700 shadow-sm space-y-3">
             <div>
-              <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 mb-2.5 flex items-center gap-1.5">
-                <Volume2 size={13} className="text-orange-500" /> Dengar Contoh Nada Lonceng
+              <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 mb-2.5 block sm:flex sm:items-center sm:gap-1.5 leading-snug">
+                <Volume2 size={13} className="text-orange-500 inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0" />
+                Dengar Contoh Nada Lonceng
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {NADA_BEL_OPTIONS.filter((n) => n.id !== 'tanpa_bel').map((opt) => (
@@ -802,8 +815,9 @@ export default function BellRutinPage() {
             </div>
 
             <div className="pt-3 border-t border-gray-100 dark:border-gray-700 space-y-2.5">
-              <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
-                <Volume2 size={13} className="text-orange-500" /> Dengar Contoh Format Default Bahasa (Kombinasi)
+              <p className="text-[11px] font-black uppercase tracking-wider text-gray-400 block sm:flex sm:items-center sm:gap-1.5 leading-snug">
+                <Volume2 size={13} className="text-orange-500 inline-block align-[-0.18em] mr-1.5 sm:mr-0 shrink-0" />
+                Dengar Contoh Format Default Bahasa (Kombinasi)
               </p>
               <MultiBahasaPicker
                 value={stripBahasaList}
@@ -1011,9 +1025,9 @@ export default function BellRutinPage() {
         <div className="space-y-4">
           <div className="bg-white dark:bg-gray-800 rounded-2xl p-5 border border-gray-100 dark:border-gray-700 shadow-sm space-y-4">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 items-start">
-              <h2 className="col-start-1 row-start-1 font-black text-base text-gray-900 dark:text-gray-100 flex items-center gap-2 min-w-0">
-                <Sparkles size={18} className="text-orange-500 shrink-0" />
-                <span>Sinkron Otomatis Jadwal Madin, Qur&apos;an & Kegiatan</span>
+              <h2 className="col-start-1 row-start-1 font-black text-base text-gray-900 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2 min-w-0 leading-snug">
+                <Sparkles size={18} className="text-orange-500 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
+                Sinkron Otomatis Jadwal Madin, Qur&apos;an &amp; Kegiatan
               </h2>
               <button
                 disabled={!canManage}
@@ -1357,8 +1371,9 @@ export default function BellRutinPage() {
 
           {/* Global target & audio settings for auto-sync */}
           <div className="bg-white dark:bg-gray-800 rounded-2xl p-5 border border-gray-100 dark:border-gray-700 shadow-sm space-y-4 text-xs">
-            <h3 className="font-bold text-sm text-gray-900 dark:text-gray-100 flex items-center gap-2">
-              <Settings2 size={16} className="text-orange-500" /> Target TOA & Notifikasi (Sinkron Otomatis)
+            <h3 className="font-bold text-sm text-gray-900 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2 leading-snug">
+              <Settings2 size={16} className="text-orange-500 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
+              Target TOA &amp; Notifikasi (Sinkron Otomatis)
             </h3>
 
             <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-900/40 border border-gray-200/70 dark:border-gray-700">
@@ -1586,9 +1601,13 @@ export default function BellRutinPage() {
               <button
                 onClick={handleSaveAutoSync}
                 disabled={saving}
-                className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-red-500 text-white font-black text-sm shadow-lg shadow-orange-500/20 active:scale-95 transition-all disabled:opacity-60"
+                className="w-full block text-center sm:flex sm:items-center sm:justify-center sm:gap-2 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-orange-500 to-red-500 text-white font-black text-sm leading-snug shadow-lg shadow-orange-500/20 active:scale-95 transition-all disabled:opacity-60"
               >
-                {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
+                {saving ? (
+                  <Loader2 size={18} className="inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0 animate-spin" />
+                ) : (
+                  <Save size={18} className="inline-block align-[-0.2em] mr-2 sm:mr-0 shrink-0" />
+                )}
                 Simpan Pengaturan Sinkronisasi Otomatis
               </button>
             )}
@@ -1601,8 +1620,8 @@ export default function BellRutinPage() {
         <div className="space-y-4">
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-              <h2 className="font-bold text-sm text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                <Clock size={16} className="text-orange-500" />
+              <h2 className="font-bold text-sm text-gray-800 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2 leading-snug">
+                <Clock size={16} className="text-orange-500 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
                 Antrean Bell Hari Ini ({nowWib.hari})
               </h2>
               <span className="text-xs font-bold text-gray-400">{todaySchedule.length} jadwal</span>
@@ -1643,8 +1662,8 @@ export default function BellRutinPage() {
 
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-              <h2 className="font-bold text-sm text-gray-800 dark:text-gray-100 flex items-center gap-2">
-                <History size={16} className="text-gray-400" />
+              <h2 className="font-bold text-sm text-gray-800 dark:text-gray-100 block sm:flex sm:items-center sm:gap-2 leading-snug">
+                <History size={16} className="text-gray-400 inline-block align-[-0.18em] mr-2 sm:mr-0 shrink-0" />
                 Riwayat Eksekusi Terbaru
               </h2>
               <span className="text-xs font-bold text-gray-400">{logs.length}</span>

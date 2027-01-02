@@ -1479,7 +1479,7 @@ export default function SettingsPage() {
             {/* Status Bot & Webhook Banner */}
             <div className="p-4 bg-gradient-to-r from-sky-50 via-blue-50 to-indigo-50 dark:from-sky-950/30 dark:via-blue-950/20 dark:to-indigo-950/30 rounded-2xl border border-sky-200/80 dark:border-sky-800/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1.5 min-w-0">
-                <div className="leading-snug sm:flex sm:items-center sm:justify-between sm:gap-2">
+                <div className="text-center sm:text-left leading-relaxed sm:leading-snug sm:flex sm:items-center sm:justify-between sm:gap-2">
                   <span className="inline text-[11px] sm:text-xs font-bold text-sky-950 dark:text-sky-200 mr-1.5 sm:mr-0 break-words">
                     🤖 <strong>{botInfo?.first_name || 'PPMA Notifikasi Bot'}</strong> (@{botInfo?.username || settings.telegram_bot_username})
                   </span>
